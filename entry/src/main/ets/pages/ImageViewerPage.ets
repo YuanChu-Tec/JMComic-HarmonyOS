@@ -1,12 +1,10 @@
 import { image } from '@kit.ImageKit';
-import { http } from '@kit.NetworkKit';
 import { ApiService } from '../network/ApiService';
 import { DownloadService, ChapterDownloadInfo } from '../network/DownloadService';
 import { CacheManager } from '../common/CacheManager';
-import { ImageDecodeUtils } from '../common/ImageDecodeUtils';
-import { DecodedImageCache } from '../common/DecodedImageCache';
-import { APP_HEADERS_IMAGE } from '../common/Constants';
-import { JmImageInfo, FavoriteAlbumItem, PictureData } from '../models/Album';
+import { ComicLibrary, LibraryContext } from '../common/ComicLibrary';
+import { JmImageInfo, FavoriteAlbumItem, PictureData } from '../models/dto/ApiDto';
+import { AlbumDao } from '../storage/AlbumDao';
 import { navPop } from '../common/NavHelper';
 import { ImageViewerParams } from '../common/RouteParams';
 
@@ -59,7 +57,7 @@ struct ImageViewerPage {
   @State hasPrevChapter: boolean = false;
   @State hasNextChapter: boolean = false;
   @State isZoomed: boolean = false;
-  // 阅读模式：'scroll' 竖向滚动(下) / 'paged_ltr' 横向从左往右(西漫) / 'paged_rtl' 横向从右往左(日漫)
+  // 阅读模式：'scroll' 竖向滚动(下) / 'paged_ltr' 横向从左往右(国漫) / 'paged_rtl' 横向从右往左(日漫)
   @State readerMode: string = 'scroll';
   @State isPagedMode: boolean = false;
   @State isRtl: boolean = false;
@@ -77,11 +75,16 @@ struct ImageViewerPage {
   private scrambleId: number = 0;
   private albumId: number = 0;
   private albumName: string = '';
+  private photoName: string = '';
   private chapters: ChapterInfo[] = [];
   private currentChapterIndex: number = 0;
   private apiService: ApiService = ApiService.getInstance();
   private cache: CacheManager | null = null;
-  private decodedCache: DecodedImageCache | null = null;
+  private library: ComicLibrary | null = null;
+  // 当前章节上下文（阅读/下载/导出共用的图片仓库路径依据）
+  private libraryCtx: LibraryContext | null = null;
+  // 服务器最新元数据里的图片 URL（按文件名索引，供新版本下载用）
+  private currentImageUrls: Map<string, string> = new Map<string, string>();
   private totalImages: number = 0;
   private scrollScroller: Scroller = new Scroller();
   private listScroller: Scroller = new Scroller();
@@ -115,7 +118,8 @@ struct ImageViewerPage {
       this.scrambleId = params.scrambleId;
       this.albumId = params.albumId;
       this.albumName = params.albumName || '';
-      this.titleText = params.photoName || '';
+      this.photoName = params.photoName || '';
+      this.titleText = this.photoName;
       this.currentChapterIndex = params.currentChapterIndex ?? 0;
       if (params.chaptersStr) {
         try {
@@ -146,13 +150,18 @@ struct ImageViewerPage {
     if (this.favCheckedAlbumId === this.albumId) return;
     this.favCheckedAlbumId = this.albumId;
     try {
+      let local = await AlbumDao.load(this.albumId);
+      if (local !== null) {
+        this.isFavorited = local.isFavorite;
+      }
       let resp = await this.apiService.getFavorites(1, '0');
       if (resp.code === 200 && resp.data && resp.data.list) {
         let found = resp.data.list.some((item: FavoriteAlbumItem): boolean => {
           return String(item.id) === String(this.albumId);
         });
-        if (found) {
-          this.isFavorited = true;
+        if (found !== this.isFavorited) {
+          this.isFavorited = found;
+          await AlbumDao.setFavorite(this.albumId, found);
         }
       }
     } catch (err) {
@@ -172,6 +181,8 @@ struct ImageViewerPage {
       let result = await this.apiService.toggleFavorite(this.albumId.toString());
       if (result.status === 'ok') {
         this.isFavorited = !this.isFavorited;
+        await AlbumDao.setFavorite(this.albumId, this.isFavorited);
+        await AlbumDao.clearFeedPrefix('fav:');
         this.showToast(this.isFavorited ? '已加入收藏' : '已取消收藏');
       } else {
         this.showToast('收藏操作失败，请重试');
@@ -216,58 +227,82 @@ struct ImageViewerPage {
   async loadImagesWithCache(): Promise<void> {
     this.isLoading = true;
     this.errorText = '';
+    let gen = this.chapterGeneration;
 
     try {
       this.cache = await CacheManager.getInstance();
-      // 读取用户上次选择的阅读模式（竖向滚动 / 横向翻页方向）
       let mode = this.cache.getReaderMode();
       this.readerMode = mode;
       this.isPagedMode = (mode !== 'scroll');
       this.isRtl = (mode === 'paged_rtl');
-      this.decodedCache = await DecodedImageCache.getInstance();
+      this.library = await ComicLibrary.getInstance();
 
-      let cached = this.cache!.loadChapterData(this.photoId);
+      // ① 本地秒显：先用仓库当前版本的元数据构造列表，立即显示已缓存 PNG
+      let localCtx = this.library.getCurrentContext(this.photoId);
+      let localLoaded = false;
+      if (localCtx && localCtx.imgNames.length > 0) {
+        this.applyContext(localCtx, false);
+        localLoaded = true;
+        console.info(`[ImageViewer] local instant load: ${this.photoId}, cached=${this.library.cachedImageCount(localCtx)}/${localCtx.imgNames.length}`);
+      }
+
+      // ② 本地 PNG 齐全就不再请求服务器元数据：换版/补页只由「清空图片仓库」主动驱动，
+      //    不在每次进章节时比对网络。本地缺页才拉一次元数据补齐。
+      let localComplete = false;
+      if (localCtx !== null) {
+        localComplete = localLoaded && this.library.cachedImageCount(localCtx) >= localCtx.imgNames.length;
+      }
       let data: PictureData | null = null;
-
-      if (cached) {
+      if (localComplete) {
+        console.info(`[ImageViewer] local complete, skip server meta: ${this.photoId}`);
+      } else {
         try {
-          data = JSON.parse(cached) as PictureData;
-          console.info(`[ImageViewer] loaded chapter data from cache: ${this.photoId}`);
-        } catch {
-          console.warn(`[ImageViewer] parse cached chapter data failed, fetching from API`);
+          // 元数据只落 ComicLibrary 的 meta.json（整章下载完成后由 commit 写入），不在库里另存一份
+          data = await this.apiService.getChapterPictures(this.photoId, this.scrambleId);
+        } catch (err) {
+          if (!localLoaded) {
+            // ArkTS 限制：不能把任意类型抛出去，统一包成 Error
+            throw err instanceof Error ? err : new Error(String(err));
+          }
+          console.warn(`[ImageViewer] server meta fetch failed, continue with local: ${JSON.stringify(err)}`);
         }
       }
 
-      if (!data) {
-        data = await this.apiService.getChapterPictures(this.photoId, this.scrambleId);
-        try {
-          this.cache!.saveChapterData(this.photoId, JSON.stringify(data));
-          console.info(`[ImageViewer] saved chapter data to cache: ${this.photoId}`);
-        } catch (e) {
-          console.warn(`[ImageViewer] save cache failed: ${JSON.stringify(e)}`);
-        }
+      if (gen !== this.chapterGeneration) return;
+      if (!data || !data.pictures || !data.pictures.images) {
+        this.isLoading = false;
+        return;
       }
 
-      if (data && data.pictures && data.pictures.images) {
-        this.images = data.pictures.images;
-        this.imageDataSource.reload(this.images);
-        this.totalImages = this.images.length;
+      // ③ 用最新服务器元数据构造目标上下文
+      let imgNames: string[] = [];
+      for (let img of data.pictures.images) {
+        imgNames.push(img.img_name);
+      }
+      let freshScramble = data.pictures.scramble_id || this.scrambleId;
+      let targetCtx: LibraryContext = {
+        albumId: this.albumId,
+        albumName: this.albumName,
+        photoId: this.photoId,
+        chapterName: this.photoName || data.pictures.name || '',
+        scrambleId: freshScramble,
+        fingerprint: ComicLibrary.chapterFingerprint(freshScramble, imgNames),
+        imgNames: imgNames,
+      } as LibraryContext;
+
+      // 服务器最新 URL 入表，供缺页/预加载使用
+      for (let img of data.pictures.images) {
+        this.currentImageUrls.set(img.img_name, img.img_url || img.download_url);
+      }
+
+      if (localLoaded) {
+        // 不比对指纹：本地能显示就用本地的。服务器改页序/增删页都不会打断当前阅读，
+        // 想要最新版本走设置页「清空图片仓库」后重新进入。
         this.titleText = data.pictures.name || this.titleText;
-        if (data.pictures.scramble_id) {
-          this.scrambleId = data.pictures.scramble_id;
-        }
-        // 初始化 PixelMap 数组
-        let arr: (image.PixelMap | null)[] = [];
-        for (let i = 0; i < this.totalImages; i++) {
-          arr.push(null);
-        }
-        this.decodedPixelMaps = arr;
-        // 启动后台预加载器
-        this.preloadIndex = 0;
-        this.preloadActive = true;
-        this.startPreloader();
-        // 恢复上次阅读位置
-        this.restoreReadPosition();
+        console.info(`[ImageViewer] keep local images: ${this.photoId}`);
+      } else {
+        // 本地无数据：按服务器列表建立页面并开始下载
+        this.applyContext(targetCtx, true);
       }
     } catch (err) {
       let errMsg = err instanceof Error ? err.message : JSON.stringify(err);
@@ -277,6 +312,37 @@ struct ImageViewerPage {
       this.isLoading = false;
     }
     this.cache?.markChapterRead(this.albumId, this.photoId);
+  }
+
+  /**
+   * 把某个上下文应用到页面：构造图片占位列表 + 初始化 PixelMap 数组 + 预加载 + 恢复位置
+   * @param withUrls true=用真实 URL（新版本下载用），false=仅文件名（本地秒显用）
+   */
+  private applyContext(ctx: LibraryContext, withUrls: boolean): void {
+    let imgs: JmImageInfo[] = [];
+    for (let name of ctx.imgNames) {
+      imgs.push({
+        img_name: name,
+        img_url: withUrls ? this.currentImageUrls.get(name) || '' : '',
+        download_url: withUrls ? this.currentImageUrls.get(name) || '' : '',
+      } as JmImageInfo);
+    }
+    // URL 由服务器元数据统一填充到 currentImageUrls，预加载/降级时按文件名取用
+    this.images = imgs;
+    this.imageDataSource.reload(this.images);
+    this.totalImages = this.images.length;
+    this.libraryCtx = ctx;
+    this.scrambleId = ctx.scrambleId;
+
+    let arr: (image.PixelMap | null)[] = [];
+    for (let i = 0; i < this.totalImages; i++) {
+      arr.push(null);
+    }
+    this.decodedPixelMaps = arr;
+    this.preloadIndex = 0;
+    this.preloadActive = true;
+    this.startPreloader();
+    this.restoreReadPosition();
   }
 
   aboutToDisappear(): void {
@@ -294,12 +360,11 @@ struct ImageViewerPage {
   }
 
   /**
-   * 循环切换阅读方向：下滑动(竖向) -> 右翻页(西漫LTR) -> 左翻页(日漫RTL) -> 下滑动
-   * 箭头指示当前翻页/滑动方向；切换后重新定位到当前页，避免布局变化导致位置错乱。
+   * 循环切换阅读方向：下滑动(竖向) -> 右翻页(国漫LTR) -> 左翻页(日漫RTL) -> 下滑动
+   * 切换后重新定位到当前页，避免布局变化导致位置错乱。
    */
   cycleReaderMode(): void {
-    let order: string[] = ['scroll', 'paged_ltr', 'paged_rtl'];
-    let next = order[(order.indexOf(this.readerMode) + 1) % order.length];
+    let next = this.nextReaderMode();
     let idx = this.currentVisibleIndex;
     let gen = this.chapterGeneration;
     this.readerMode = next;
@@ -309,28 +374,35 @@ struct ImageViewerPage {
     if (next !== 'scroll') {
       // 进入/切换横向翻页：按 RTL 映射设置初始索引，挂载时直接定位；翻转 swiperToggle 重建 Swiper
       this.swiperInitialIndex = this.isRtl ? (this.totalImages - 1 - idx) : idx;
+      // guard 期间锁定目标页，避免 Swiper 重建瞬间以 0 索引上报把页码冲回首页
+      this.restorePageTarget = idx;
       this.restoreGuard = true;
       this.swiperToggle = !this.swiperToggle;
       setTimeout(() => {
         if (gen === this.chapterGeneration) {
           this.restoreGuard = false;
+          this.restorePageTarget = -1;
         }
       }, 400);
     } else {
-      setTimeout(() => {
-        if (gen === this.chapterGeneration) {
-          this.listScroller.scrollToIndex(idx, false, ScrollAlign.START);
-        }
-      }, 60);
+      // 从翻页切回竖向滚动：List 重新挂载，挂载瞬间会以 start=0 上报，
+      // 必须先上 guard 再分段校正，否则页码会先退到第 1 页再跳回来
+      this.scrollListTo(idx, gen);
     }
   }
 
-  /** 底栏模式切换钮文案：显示点击后将进入的目标模式 */
-  private nextModeLabel(): string {
-    if (this.readerMode === 'scroll') {
-      return '翻页模式';
-    }
+  /** 按既定顺序算出下一个阅读模式：切换动作与按钮文案共用同一处推断，避免各自猜顺序导致错位 */
+  private nextReaderMode(): string {
+    let order: string[] = ['scroll', 'paged_ltr', 'paged_rtl'];
+    return order[(order.indexOf(this.readerMode) + 1) % order.length];
+  }
+
+  /** 底栏模式钮文案：显示当前所处模式，点击后按「滚动 -> 国漫 -> 日漫」循环切换 */
+  private currentModeLabel(): string {
     if (this.readerMode === 'paged_ltr') {
+      return '国漫模式';
+    }
+    if (this.readerMode === 'paged_rtl') {
       return '日漫模式';
     }
     return '滚动模式';
@@ -398,9 +470,18 @@ struct ImageViewerPage {
     }
 
     if (!valid) return;
+    console.info(`[ImageViewer] restored read position: ${target + 1}/${this.totalImages}`);
+    this.scrollListTo(target, gen);
+  }
+
+  /**
+   * 竖向滚动定位到目标页。
+   * 图片解码前后 item 高度会变化，单次 scrollToIndex 容易落偏，故按 80/400ms 两段校正；
+   * 定位期间保持 restoreGuard，屏蔽 List 挂载瞬间 start=0 的上报（否则页码会被冲回首页）。
+   */
+  private scrollListTo(target: number, gen: number): void {
     this.restoreGuard = true;
     this.currentVisibleIndex = target;
-    // 图片解码前后 item 高度会变化，需要重复校正落点
     let delays: number[] = [80, 400];
     for (let d of delays) {
       let isLast: boolean = (d === delays[delays.length - 1]);
@@ -412,7 +493,6 @@ struct ImageViewerPage {
         this.listScroller.scrollToIndex(target, false, ScrollAlign.START);
         this.loadPixelMap(target);
         this.preloadNearbyPixelMaps(target);
-        console.info(`[ImageViewer] restored read position: ${target + 1}/${this.totalImages}`);
         if (isLast) {
           this.currentVisibleIndex = target;
           // 落点稳定后再开放索引上报与写盘
@@ -451,8 +531,10 @@ struct ImageViewerPage {
       // Swiper 下标 -> 自然页码（RTL 反转）
       let natural = this.isRtl ? (this.totalImages - 1 - index) : index;
       if (this.restoreGuard) {
-        // 恢复阶段：仅同步索引，定位已由 Swiper 初始索引完成，无需逐步翻页
-        this.currentVisibleIndex = natural;
+        // 恢复阶段：定位由初始索引完成，期间只维持目标页，不采信重建瞬间的瞬时索引
+        if (this.restorePageTarget >= 0) {
+          this.currentVisibleIndex = this.restorePageTarget;
+        }
         return;
       }
       if (natural >= 0 && natural !== this.currentVisibleIndex) {
@@ -499,6 +581,32 @@ struct ImageViewerPage {
         this.decodedPixelMaps.splice(natural, 1, null);
       }
     })
+  }
+
+  /**
+   * 由首/末可见项算出当前页。
+   *
+   * 末尾几页总高不足一屏时，滚到底也只能把 start 停在 total-3，页码永远到不了末页，
+   * 所以当末页已在视野内、且 List 确实无法再向下滚动时，直接把当前页判为末页。
+   * 单看「末页已可见」会误报：末页刚露出 1px 就把页码跳到末页，比停在倒数第三页更别扭。
+   */
+  private resolveVisibleIndex(start: number, end: number): number {
+    if (start >= this.totalImages - 1) {
+      return this.totalImages - 1;
+    }
+    if (end >= this.totalImages - 1 && this.listScroller.isAtEnd()) {
+      return this.totalImages - 1;
+    }
+    return start;
+  }
+
+  /** 页码唯一的下发点：更新显示 + 防抖写盘 */
+  private reportVisibleIndex(index: number): void {
+    if (index < 0 || index === this.currentVisibleIndex) {
+      return;
+    }
+    this.currentVisibleIndex = index;
+    this.scheduleSavePosition(index);
   }
 
   /** 防抖保存阅读位置（快速滑动时不频繁落盘） */
@@ -553,7 +661,11 @@ struct ImageViewerPage {
     this.swiperToggle = !this.swiperToggle;
     this.preloadActive = false;
     this.photoId = chapter.photoId;
-    this.titleText = chapter.photoName || '';
+    // 新章节数据尚未加载完成前清空上下文，避免命中上一章的仓库目录
+    this.libraryCtx = null;
+    this.currentImageUrls.clear();
+    this.photoName = chapter.photoName || '';
+    this.titleText = this.photoName;
     this.currentChapterIndex = index;
     this.currentVisibleIndex = 0;
     this.images = [];
@@ -585,10 +697,8 @@ struct ImageViewerPage {
     while (this.preloadIndex < this.totalImages) {
       let idx = this.preloadIndex;
       this.preloadIndex++;
-      // 已有磁盘缓存则跳过
-      if (this.decodedCache && this.decodedCache.hasCached(this.photoId, idx)) {
-        continue;
-      }
+      // 注意：这里不能用 hasImage 跳过——本地缺页时 ensureImage 要按「页」补下载，
+      // 已有页由它内部直接复用，不会重复请求
       this.preloadInFlight++;
       this.preloadToDisk(idx);
       return;
@@ -596,68 +706,32 @@ struct ImageViewerPage {
     // 全部完成
     if (this.preloadInFlight <= 0) {
       this.preloadActive = false;
+      // 整章处理完毕：提交元数据（记录这组 PNG 已对应最新内容）
+      if (this.library && this.libraryCtx) {
+        this.library.commitChapter(this.libraryCtx);
+      }
       console.info('[Preloader] all images preloaded');
     }
   }
 
   private async preloadToDisk(index: number): Promise<void> {
-    let gen = this.chapterGeneration;
     try {
-      // 再次检查磁盘缓存（可能其他任务已写入）
-      if (this.decodedCache && this.decodedCache.hasCached(this.photoId, index)) {
+      if (!this.library || !this.libraryCtx) return;
+
+      let name = this.images[index].img_name;
+      let url = this.currentImageUrls.get(name) || '';
+      if (!url || url.length === 0) {
+        // 本地秒显场景下还没有服务器 URL；此时磁盘上的图就是唯一可用版本，直接留用
         return;
       }
-
-      let img = this.images[index];
-      let url = img.img_url || img.download_url;
-      if (!url || url.length === 0) return;
-
-      // 1. 下载原始字节
-      let request = http.createHttp();
-      let response = await request.request(url, {
-        method: http.RequestMethod.GET,
-        expectDataType: http.HttpDataType.ARRAY_BUFFER,
-        header: APP_HEADERS_IMAGE,
-        connectTimeout: 15000,
-        readTimeout: 30000,
-      });
-      if (gen !== this.chapterGeneration) { request.destroy(); return; }
-      if (response.responseCode !== 200) { request.destroy(); return; }
-
-      let arrayBuffer = response.result as ArrayBuffer;
-      request.destroy();
-
-      // 2. 创建 PixelMap
-      let imageSource = image.createImageSource(arrayBuffer);
-      let decodeOpts: image.DecodingOptions = {
-        desiredPixelFormat: image.PixelMapFormat.RGBA_8888,
-      };
-      let pixelMap = await imageSource.createPixelMap(decodeOpts);
-      imageSource.release();
-      if (gen !== this.chapterGeneration) { pixelMap.release(); return; }
-
-      // 3. 拼图解码
-      let imgNameNoExt = img.img_name.replace(/\.[^.]+$/, '');
-      let num = await ImageDecodeUtils.getSegmentationNum(
-        this.scrambleId,
-        parseInt(this.photoId),
-        imgNameNoExt
-      );
-      if (gen !== this.chapterGeneration) { pixelMap.release(); return; }
-
-      if (num > 0) {
-        pixelMap = await ImageDecodeUtils.decodeImage(pixelMap, num);
-      }
-      if (gen !== this.chapterGeneration) { pixelMap.release(); return; }
-
-      // 4. 写 PNG 到磁盘
-      if (this.decodedCache) {
-        await this.decodedCache.saveDecodedImage(this.photoId, index, pixelMap);
-      }
-
-      // 5. 释放内存（磁盘已有备份）
-      pixelMap.release();
-      console.info(`[Preloader] saved ${index + 1}/${this.totalImages}`);
+      let img: JmImageInfo = {
+        img_name: name,
+        img_url: url,
+        download_url: url,
+      } as JmImageInfo;
+      // ensureImage 内部判断：该页内容没变且已落盘 → 直接复用；变了 → 下载并原子覆盖
+      await this.library.ensureImage(this.libraryCtx, index, img);
+      console.info(`[Preloader] ensured ${index + 1}/${this.totalImages}`);
     } catch (err) {
       console.error(`[Preloader] error at ${index}: ${JSON.stringify(err)}`);
     } finally {
@@ -680,8 +754,8 @@ struct ImageViewerPage {
 
     try {
       // 从磁盘 PNG 加载（毫秒级）
-      if (this.decodedCache && this.decodedCache.hasCached(this.photoId, index)) {
-        let pm = await this.decodedCache.loadDecodedImage(this.photoId, index);
+      if (this.library && this.libraryCtx && this.library.hasImage(this.libraryCtx, index)) {
+        let pm = this.library ? await this.library.loadPixelMap(this.libraryCtx!, index) : null;
         if (gen !== this.chapterGeneration) {
           if (pm) pm.release();
           return;
@@ -700,51 +774,29 @@ struct ImageViewerPage {
   }
 
   private async fallbackLoadFromNetwork(index: number, gen: number): Promise<void> {
-    let img = this.images[index];
-    let url = img.img_url || img.download_url;
+    if (!this.library || !this.libraryCtx) return;
+    let name = this.images[index].img_name;
+    let url = this.currentImageUrls.get(name) || '';
     if (!url || url.length === 0) return;
 
     console.info(`[ImageViewer] fallback network load: ${index + 1}/${this.totalImages}`);
-
-    let request = http.createHttp();
-    let response = await request.request(url, {
-      method: http.RequestMethod.GET,
-      expectDataType: http.HttpDataType.ARRAY_BUFFER,
-      header: APP_HEADERS_IMAGE,
-      connectTimeout: 15000,
-      readTimeout: 30000,
-    });
-    if (gen !== this.chapterGeneration) { request.destroy(); return; }
-    if (response.responseCode !== 200) { request.destroy(); return; }
-
-    let arrayBuffer = response.result as ArrayBuffer;
-    request.destroy();
-
-    let imageSource = image.createImageSource(arrayBuffer);
-    let pixelMap = await imageSource.createPixelMap({
-      desiredPixelFormat: image.PixelMapFormat.RGBA_8888,
-    });
-    imageSource.release();
-    if (gen !== this.chapterGeneration) { pixelMap.release(); return; }
-
-    let imgNameNoExt = img.img_name.replace(/\.[^.]+$/, '');
-    let num = await ImageDecodeUtils.getSegmentationNum(
-      this.scrambleId,
-      parseInt(this.photoId),
-      imgNameNoExt
-    );
-    if (gen !== this.chapterGeneration) { pixelMap.release(); return; }
-
-    if (num > 0) {
-      pixelMap = await ImageDecodeUtils.decodeImage(pixelMap, num);
+    let img: JmImageInfo = {
+      img_name: name,
+      img_url: url,
+      download_url: url,
+    } as JmImageInfo;
+    // ensureImage 内部完成下载+解码+落盘，并发去重
+    await this.library.ensureImage(this.libraryCtx, index, img);
+    if (gen !== this.chapterGeneration) return;
+    // 从仓库读回显示
+    let pm = await this.library.loadPixelMap(this.libraryCtx, index);
+    if (gen !== this.chapterGeneration) {
+      if (pm) pm.release();
+      return;
     }
-    if (gen !== this.chapterGeneration) { pixelMap.release(); return; }
-
-    // 写入磁盘缓存 + 显示
-    if (this.decodedCache) {
-      this.decodedCache.saveDecodedImage(this.photoId, index, pixelMap);
+    if (pm) {
+      this.decodedPixelMaps.splice(index, 1, pm);
     }
-    this.decodedPixelMaps.splice(index, 1, pixelMap);
   }
 
   // ═══════════════════════════════════════════════════════
@@ -820,10 +872,11 @@ struct ImageViewerPage {
   private bottomBar() {
     Column({ space: 12 }) {
       Row({ space: 10 }) {
-        Text(`${this.currentVisibleIndex + 1}`)
+        // 日漫(RTL)下滑条反向：最小值在右、最大值在左，左侧数字随之改为总页数
+        Text(this.isRtl ? `${this.totalImages}` : `${this.currentVisibleIndex + 1}`)
           .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#FFFFFF')
+          .fontWeight(this.isRtl ? FontWeight.Normal : FontWeight.Medium)
+          .fontColor(this.isRtl ? '#99FFFFFF' : '#FFFFFF')
           .width(34)
           .textAlign(TextAlign.End)
         Slider({
@@ -842,9 +895,11 @@ struct ImageViewerPage {
           .onChange((value: number) => {
             this.seekTo(Math.max(0, Math.round(value) - 1));
           })
-        Text(`${this.totalImages}`)
+        // 反向时当前页落在滑条右端，与右侧数字（起始侧）对应
+        Text(this.isRtl ? `${this.currentVisibleIndex + 1}` : `${this.totalImages}`)
           .fontSize(13)
-          .fontColor('#99FFFFFF')
+          .fontWeight(this.isRtl ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(this.isRtl ? '#FFFFFF' : '#99FFFFFF')
           .width(34)
           .textAlign(TextAlign.Start)
       }
@@ -867,7 +922,7 @@ struct ImageViewerPage {
         .backgroundColor(this.hasPrevChapter ? '#14FFFFFF' : '#0DFFFFFF')
         .onClick(() => this.goPrevChapter())
 
-        Text(this.nextModeLabel())
+        Text(this.currentModeLabel())
           .fontSize(13)
           .fontWeight(FontWeight.Medium)
           .fontColor('#FFFFFF')
@@ -1063,17 +1118,18 @@ struct ImageViewerPage {
             .scrollBarColor('#BBBBBB')
             .scrollBarWidth(6)
             .cachedCount(10)
-            .onScrollIndex((start: number) => {
+            .onScrollIndex((start: number, end: number) => {
               // 首可见项变化时回调，是当前页码唯一准确的来源
               if (this.restoreGuard) {
                 return;
               }
-              if (start >= 0 && start !== this.currentVisibleIndex) {
-                this.currentVisibleIndex = start;
-                this.scheduleSavePosition(start);
-              }
+              this.reportVisibleIndex(this.resolveVisibleIndex(start, end));
             })
             .onReachEnd(() => {
+              // 末页保底：isAtEnd 要到滚动的最后一帧才为真，onScrollIndex 可能来不及修正
+              if (!this.restoreGuard) {
+                this.reportVisibleIndex(this.totalImages - 1);
+              }
               // 滚到底不自动切章：唤起工具栏由用户决定去向（参考 Cimoc 阅读器）
               if (!this.showControls) {
                 this.toggleControls();

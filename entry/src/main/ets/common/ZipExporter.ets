@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { zlib } from '@kit.BasicServicesKit';
 import { DownloadService } from '../network/DownloadService';
+import { ComicLibrary } from './ComicLibrary';
 
 /** 批量导出的专辑引用（下载管理页构建） */
 export interface AlbumExportRef {
@@ -12,8 +13,8 @@ export interface AlbumExportRef {
 /**
  * 下载内容 zip 导出器
  *
- * 将专辑下载目录（filesDir/JMComic/download/{专辑名}_{专辑ID}）用 zlib.compressFile
- * 整目录打包（zip 内保留「章节/序号」层级），再经 DocumentViewPicker.save 由用户
+ * 将统一图片仓库中的专辑目录（filesDir/JMComic/library/{专辑名}_{专辑ID}）用
+ * zlib.compressFile 整目录打包（zip 内保留「章节/序号」层级），再经 DocumentViewPicker.save 由用户
  * 选择保存位置——系统文件保存对话框无需申请任何存储权限。
  *
  * 支持单专辑导出与多专辑批量导出（一次保存对话框返回多个 URI，逐个复制落盘）。
@@ -35,6 +36,8 @@ export class ZipExporter {
         return null;
       }
       ZipExporter.copyToUri(zipPath, uris[0]);
+      // 导出时间由调用方写 pref（exported_{albumId}），清理规则据此判断；
+      // 章节清单只记磁盘事实，不再存导出时间
       return `压缩包已保存：${safeName}.zip`;
     } finally {
       ZipExporter.cleanupZip(zipPath);
@@ -88,23 +91,21 @@ export class ZipExporter {
     }
   }
 
-  /** 打包专辑目录为临时 zip（cacheDir/zip_export 下，唯一文件名防并发覆盖） */
+  /** 打包专辑当前版本图片为临时 zip（cacheDir/zip_export 下，唯一文件名防并发覆盖） */
   private static async buildAlbumZip(context: common.UIAbilityContext,
     albumId: number, albumName: string, zipFileName: string): Promise<string> {
-    let svc = await DownloadService.getInstance();
-    let albumDir = svc.getAlbumDir(albumId, albumName);
-    if (!fileIo.accessSync(albumDir)) {
-      throw new Error('专辑下载目录不存在');
-    }
-    let names = await fileIo.listFile(albumDir);
-    if (names.length === 0) {
-      throw new Error('专辑下载内容为空');
-    }
-
+    let library = await ComicLibrary.getInstance();
     let stageDir = `${context.cacheDir}/zip_export`;
     if (!fileIo.accessSync(stageDir)) {
       fileIo.mkdirSync(stageDir, true);
     }
+    // 从版本化仓库构建扁平 staging：{章节}/{序号}.png
+    let albumStage = `${stageDir}/stage_${albumId}_${zipFileName}`;
+    let chapters = await library.buildExportStage(albumId, albumName, albumStage);
+    if (chapters === 0) {
+      throw new Error('专辑下载内容为空');
+    }
+
     let zipPath = `${stageDir}/${zipFileName}`;
     if (fileIo.accessSync(zipPath)) {
       fileIo.unlinkSync(zipPath);
@@ -116,7 +117,8 @@ export class ZipExporter {
       level: zlib.CompressLevel.COMPRESS_LEVEL_NO_COMPRESSION
     };
     // 整目录打包：zip 内保留「章节名/序号.png」层级
-    await zlib.compressFile(albumDir, zipPath, opts);
+    await zlib.compressFile(albumStage, zipPath, opts);
+    await fileIo.rmdir(albumStage);
     return zipPath;
   }
 
