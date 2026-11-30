@@ -62,6 +62,13 @@ export class ApiService {
   private userSession: UserSession = new UserSession();
   private isInitialized: boolean = false;
   private initialCookies: string = '';
+  private reloginHandler: (() => Promise<boolean>) | null = null;
+  private reloginPromise: Promise<boolean> | null = null;
+
+  /** 注册会话过期时的静默重登回调（由上层注入，避免循环依赖） */
+  setReloginHandler(handler: () => Promise<boolean>): void {
+    this.reloginHandler = handler;
+  }
 
   /**
    * 获取 ApiService 单例实例
@@ -258,11 +265,11 @@ export class ApiService {
         // 检查是否是 HTTP 401 错误（认证失败）
         if (lastErr.message.includes('HTTP 401')) {
           console.error(`[ApiService] ✗ ${domain}${path}: 认证失败 (HTTP 401)`);
-          // 如果是登录请求，直接抛出友好提示
           if (path === API_LOGIN) {
             throw new Error('账号或密码错误，请检查后重试');
           }
-          // 其他请求的 401，继续尝试下一个域名
+          // 非登录接口遇到 HTTP 401 属于会话过期，不标记域名故障，直接抛出触发静默重登
+          throw new Error('AUTH_EXPIRED: HTTP 401');
         } else {
           console.warn(`[ApiService] ✗ ${domain}${path} (attempt ${attempt + 1}/${maxDomainSwitches}): ${lastErr.message}`);
         }
@@ -293,13 +300,20 @@ export class ApiService {
 
   /**
    * 搜索漫画
-   * 对应 QT: GetSearchReq2 — GET /search?search_query=xxx&page=N&o=mr
+   * 对应 QT: GetSearchReq2 — GET /search?search_query=xxx&page=N&o=mr&t=a
    *
    * @param keyword 搜索关键词
    * @param page 页码 (从 1 开始)
+   * @param order 排序方式：mr(最新)/mv(最多观看)/tf(最多喜欢)/mp(最多图片)/mv_t/mv_w/mv_m
+   * @param time 时间范围：a(全部)/t(今天)/w(本周)/m(本月)
    * @returns 搜索结果
    */
-  async search(keyword: string, page: number = 1): Promise<JmApiResponse<SearchResultData>> {
+  async search(
+    keyword: string,
+    page: number = 1,
+    order: string = 'mr',
+    time: string = 'a'
+  ): Promise<JmApiResponse<SearchResultData>> {
     let ts = CryptoUtils.timestamp();
     let headers = await this.buildTokenHeaders(ts);
 
@@ -307,8 +321,8 @@ export class ApiService {
     queryParams['main_tag'] = '0';
     queryParams['search_query'] = keyword;
     queryParams['page'] = page.toString();
-    queryParams['o'] = 'mr';
-    queryParams['t'] = 'a';
+    queryParams['o'] = order || 'mr';
+    queryParams['t'] = time || 'a';
     let queryString = ApiService.buildFormBody(queryParams);
 
     let path = `${API_SEARCH}?${queryString}`;
@@ -498,6 +512,56 @@ export class ApiService {
     };
   }
 
+  // ─── 会话保活与静默重登 ───
+
+  private async tryRelogin(): Promise<boolean> {
+    if (!this.reloginHandler) return false;
+    if (this.reloginPromise !== null) {
+      return await this.reloginPromise;
+    }
+    this.reloginPromise = (async (): Promise<boolean> => {
+      try {
+        return await this.reloginHandler!();
+      } catch {
+        return false;
+      } finally {
+        this.reloginPromise = null;
+      }
+    })();
+    return await this.reloginPromise;
+  }
+
+  private static isAuthExpiredMessage(msg: string): boolean {
+    let lower = msg.toLowerCase();
+    return msg.includes('AUTH_EXPIRED')
+      || msg.includes('HTTP 401')
+      || msg.includes('請先登入')
+      || msg.includes('请先登录')
+      || (msg.includes('登入') && (msg.includes('失效') || msg.includes('過期')))
+      || (msg.includes('登录') && (msg.includes('失效') || msg.includes('过期')))
+      || lower.includes('unauthorized');
+  }
+
+  private static isAuthExpiredResp<T>(resp: JmApiResponse<T>): boolean {
+    return resp.code === 401 || (resp.code !== 200 && ApiService.isAuthExpiredMessage(resp.message || ''));
+  }
+
+  private async callWithRelogin<T>(fn: () => Promise<T>, isAuthResp?: (res: T) => boolean): Promise<T> {
+    try {
+      let res = await fn();
+      if (isAuthResp && isAuthResp(res) && this.isLoggedIn() && await this.tryRelogin()) {
+        return await fn();
+      }
+      return res;
+    } catch (err) {
+      let msg = (err as Error).message || '';
+      if (ApiService.isAuthExpiredMessage(msg) && this.isLoggedIn() && await this.tryRelogin()) {
+        return await fn();
+      }
+      throw (err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
   // ─── 收藏系统 ───
 
   /**
@@ -505,19 +569,22 @@ export class ApiService {
    * 对应 Java: JmApiClient.getFavorites(FavoriteQuery)
    * 对应 Python: JmApiClient.favorite_folder()
    *
-   * API: GET /favorite?page=N&folder_id=N (需要登录 cookies)
+   * API: GET /favorite?page=N&folder_id=N&o=mr|mp (需要登录 cookies)
    *
    * @param page 页码（从1开始）
    * @param folderId 收藏夹ID，'0'表示全部
+   * @param order 排序方式：'mr' 按收藏时间，'mp' 按更新时间
    * @returns 收藏夹一页数据
    */
-  async getFavorites(page: number = 1, folderId: string = '0'): Promise<JmApiResponse<FavoritePageData>> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
+  async getFavorites(page: number = 1, folderId: string = '0', order: string = 'mr'): Promise<JmApiResponse<FavoritePageData>> {
+    return await this.callWithRelogin<JmApiResponse<FavoritePageData>>(async (): Promise<JmApiResponse<FavoritePageData>> => {
+      let ts = CryptoUtils.timestamp();
+      let headers = await this.buildTokenHeaders(ts);
 
-    let path = `${API_FAVORITE}?page=${page}&folder_id=${folderId}`;
-    let respStr = await this.requestApi(path, 'GET', null, headers);
-    return await this.decryptResponse<FavoritePageData>(respStr, ts);
+      let path = `${API_FAVORITE}?page=${page}&folder_id=${folderId}&o=${order}`;
+      let respStr = await this.requestApi(path, 'GET', null, headers);
+      return await this.decryptResponse<FavoritePageData>(respStr, ts);
+    }, (r: JmApiResponse<FavoritePageData>): boolean => ApiService.isAuthExpiredResp(r));
   }
 
   /**
@@ -532,15 +599,17 @@ export class ApiService {
    * @returns 操作结果 {status: "ok", msg: "..."}
    */
   async toggleFavorite(albumId: string): Promise<FavoriteActionResult> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
+    let resp = await this.callWithRelogin<JmApiResponse<FavoriteActionResult>>(async (): Promise<JmApiResponse<FavoriteActionResult>> => {
+      let ts = CryptoUtils.timestamp();
+      let headers = await this.buildTokenHeaders(ts);
 
-    let bodyParams: Record<string, string> = {};
-    bodyParams['aid'] = albumId;
-    let body = ApiService.buildFormBody(bodyParams);
+      let bodyParams: Record<string, string> = {};
+      bodyParams['aid'] = albumId;
+      let body = ApiService.buildFormBody(bodyParams);
 
-    let respStr = await this.requestApi(API_FAVORITE, 'POST', body, headers);
-    let resp = await this.decryptResponse<FavoriteActionResult>(respStr, ts);
+      let respStr = await this.requestApi(API_FAVORITE, 'POST', body, headers);
+      return await this.decryptResponse<FavoriteActionResult>(respStr, ts);
+    }, (r: JmApiResponse<FavoriteActionResult>): boolean => ApiService.isAuthExpiredResp(r));
     if (resp.code !== 200) {
       throw new Error(resp.message || '收藏操作失败');
     }
@@ -557,12 +626,14 @@ export class ApiService {
    * @returns 观看记录分页数据 {list: JmAlbumInfo[]}
    */
   async getWatchList(page: number = 1): Promise<JmApiResponse<WatchListData>> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
+    return await this.callWithRelogin<JmApiResponse<WatchListData>>(async (): Promise<JmApiResponse<WatchListData>> => {
+      let ts = CryptoUtils.timestamp();
+      let headers = await this.buildTokenHeaders(ts);
 
-    let path = `${API_WATCH_LIST}?page=${page}`;
-    let respStr = await this.requestApi(path, 'GET', null, headers);
-    return await this.decryptResponse<WatchListData>(respStr, ts);
+      let path = `${API_WATCH_LIST}?page=${page}`;
+      let respStr = await this.requestApi(path, 'GET', null, headers);
+      return await this.decryptResponse<WatchListData>(respStr, ts);
+    }, (r: JmApiResponse<WatchListData>): boolean => ApiService.isAuthExpiredResp(r));
   }
 
   /**
@@ -575,15 +646,17 @@ export class ApiService {
    * @param albumId 作品ID（字符串形式，与列表项 id 对应）
    */
   async deleteWatchRecord(albumId: string): Promise<void> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
+    let resp = await this.callWithRelogin<JmApiResponse<WatchListData>>(async (): Promise<JmApiResponse<WatchListData>> => {
+      let ts = CryptoUtils.timestamp();
+      let headers = await this.buildTokenHeaders(ts);
 
-    let params: Record<string, string> = {};
-    params['id'] = albumId;
-    let body = ApiService.buildFormBody(params);
+      let params: Record<string, string> = {};
+      params['id'] = albumId;
+      let body = ApiService.buildFormBody(params);
 
-    let respStr = await this.requestApi(API_WATCH_LIST, 'POST', body, headers);
-    let resp = await this.decryptResponse<WatchListData>(respStr, ts);
+      let respStr = await this.requestApi(API_WATCH_LIST, 'POST', body, headers);
+      return await this.decryptResponse<WatchListData>(respStr, ts);
+    }, (r: JmApiResponse<WatchListData>): boolean => ApiService.isAuthExpiredResp(r));
     if (resp.code !== 200) {
       throw new Error(resp.message || '删除观看记录失败');
     }
@@ -607,28 +680,38 @@ export class ApiService {
     folderName: string = '',
     albumId: string = ''
   ): Promise<FavoriteActionResult> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
+    let resp = await this.callWithRelogin<JmApiResponse<FavoriteActionResult>>(async (): Promise<JmApiResponse<FavoriteActionResult>> => {
+      let ts = CryptoUtils.timestamp();
+      let headers = await this.buildTokenHeaders(ts);
 
-    let params: Record<string, string> = {};
-    params['type'] = type;
-    if (folderId) {
-      params['folder_id'] = folderId;
-    }
-    if (folderName) {
-      params['folder_name'] = folderName;
-    }
-    if (albumId) {
-      params['aid'] = albumId;
-    }
+      let params: Record<string, string> = {};
+      params['type'] = type;
+      if (folderId) {
+        params['folder_id'] = folderId;
+      }
+      if (folderName) {
+        params['folder_name'] = folderName;
+      }
+      if (albumId) {
+        params['aid'] = albumId;
+      }
 
-    let body = ApiService.buildFormBody(params);
-    let respStr = await this.requestApi(API_FAVORITE_FOLDER, 'POST', body, headers);
-    let resp = await this.decryptResponse<FavoriteActionResult>(respStr, ts);
+      let body = ApiService.buildFormBody(params);
+      let respStr = await this.requestApi(API_FAVORITE_FOLDER, 'POST', body, headers);
+      return await this.decryptResponse<FavoriteActionResult>(respStr, ts);
+    }, (r: JmApiResponse<FavoriteActionResult>): boolean => ApiService.isAuthExpiredResp(r));
     if (resp.code !== 200) {
       throw new Error(resp.message || '收藏夹操作失败');
     }
     return resp.data;
+  }
+
+  /**
+   * 将已收藏的漫画移动到指定收藏夹
+   * API: POST /favorite_folder  body: type=move&folder_id=FID&aid=albumId
+   */
+  async moveFavoriteToFolder(albumId: string, folderId: string): Promise<FavoriteActionResult> {
+    return await this.manageFavoriteFolder(FavoriteFolderType.MOVE, folderId, '', albumId);
   }
 
   // ─── 登录系统 ───
@@ -751,6 +834,7 @@ export class ApiService {
    */
   logout(): void {
     this.userSession.logout();
+    HttpClient.deleteCookie('AVS');
     AppStorage.setOrCreate('isLoggedIn', false);
     console.info('[ApiService] logout');
   }
@@ -812,20 +896,22 @@ export class ApiService {
    * @param commentId 父评论ID (可选，回复时传入)
    */
   async sendComment(albumId: string, comment: string, commentId: string = ''): Promise<string> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
+    let resp = await this.callWithRelogin<JmApiResponse<SendCommentData>>(async (): Promise<JmApiResponse<SendCommentData>> => {
+      let ts = CryptoUtils.timestamp();
+      let headers = await this.buildTokenHeaders(ts);
 
-    let bodyParams: Record<string, string> = {};
-    bodyParams['comment'] = comment;
-    bodyParams['aid'] = albumId;
-    if (commentId) {
-      bodyParams['comment_id'] = commentId;
-    }
-    let body = ApiService.buildFormBody(bodyParams);
+      let bodyParams: Record<string, string> = {};
+      bodyParams['comment'] = comment;
+      bodyParams['aid'] = albumId;
+      if (commentId) {
+        bodyParams['comment_id'] = commentId;
+      }
+      let body = ApiService.buildFormBody(bodyParams);
 
-    let respStr = await this.requestApi(API_COMMENT, 'POST', body, headers);
-    console.info(`[sendComment] raw resp: ${respStr.substring(0, 600)}`);
-    let resp = await this.decryptResponse<SendCommentData>(respStr, ts);
+      let respStr = await this.requestApi(API_COMMENT, 'POST', body, headers);
+      console.info(`[sendComment] raw resp: ${respStr.substring(0, 600)}`);
+      return await this.decryptResponse<SendCommentData>(respStr, ts);
+    }, (r: JmApiResponse<SendCommentData>): boolean => ApiService.isAuthExpiredResp(r));
     let sendData: SendCommentData | null = resp.data as SendCommentData;
     console.info(`[sendComment] code=${resp.code} message=${resp.message} data=${JSON.stringify(sendData)}`);
     if (resp.code !== 200) {

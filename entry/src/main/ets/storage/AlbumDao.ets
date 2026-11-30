@@ -269,7 +269,7 @@ export class AlbumDao {
    */
   private static fieldsDue(album: ComicAlbum): boolean {
     if (AlbumDao.fieldTtlMs < 0) return true;
-    if (album.title === '') return true;
+    if (album.title === '' || album.fetchedAt === 0) return true;
     let lastAt = AlbumDao.instance?.readFieldsAt(album.id) ?? 0;
     return lastAt <= 0 || Date.now() - lastAt >= AlbumDao.fieldTtlMs;
   }

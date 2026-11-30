@@ -32,6 +32,10 @@ export class CacheManager {
   static readonly IMMEDIATE_REFRESH_MINUTES: number = -1;
   /** 内容项未单独设置时的默认重建间隔（分钟） */
   static readonly DEFAULT_CONTENT_TTL_MINUTES: number = 60;
+  /** 搜索结果每页显示作品数配置：默认 20，允许范围 10–80 */
+  static readonly DEFAULT_SEARCH_PAGE_SIZE: number = 20;
+  static readonly MIN_SEARCH_PAGE_SIZE: number = 10;
+  static readonly MAX_SEARCH_PAGE_SIZE: number = 80;
   /**
    * 刷新内容 3 项的重建间隔：只放设置过的 kind，缺省即默认值。
    * 静态内存副本，供同步的过期判定直接读。
@@ -82,10 +86,18 @@ export class CacheManager {
       : minutes * 60 * 1000;
   }
 
+  /** 某内容项的默认重建间隔（分钟）：漫画字段默认立即刷新，封面/章节图片默认 60 分钟 */
+  static defaultContentMinutesOf(kind: string): number {
+    if (kind === CacheManager.CONTENT_FIELD) {
+      return CacheManager.IMMEDIATE_REFRESH_MINUTES;
+    }
+    return CacheManager.DEFAULT_CONTENT_TTL_MINUTES;
+  }
+
   /** 某内容项生效的重建间隔（分钟）：有设置用设置值，否则用默认值 */
   static contentMinutesOf(kind: string): number {
     let override = CacheManager.contentTtlOverrides.get(kind);
-    return override === undefined ? CacheManager.DEFAULT_CONTENT_TTL_MINUTES : override;
+    return override === undefined ? CacheManager.defaultContentMinutesOf(kind) : override;
   }
 
   // ─── 通用方法 ───
@@ -130,6 +142,11 @@ export class CacheManager {
 
   clearSearchHistory(): void {
     this.putObject('search_history', [] as string[]);
+  }
+
+  removeSearchHistory(keyword: string): void {
+    let history = this.getSearchHistory().filter((k: string) => k !== keyword);
+    this.putObject('search_history', history);
   }
 
   // ─── 评论列表缓存（整页 JSON，评论暂不入实体表）───
@@ -196,6 +213,44 @@ export class CacheManager {
 
   getLastOrder(): string {
     return this.getString('pref_order', 'mr');
+  }
+
+  // ─── 收藏设置 ───
+
+  /** 收藏漫画时是否弹窗选择收藏夹；默认关闭（直接收藏到默认文件夹） */
+  isFavoriteSelectFolderEnabled(): boolean {
+    return this.getString('pref_favorite_select_folder') === '1';
+  }
+
+  setFavoriteSelectFolderEnabled(enabled: boolean): void {
+    this.put('pref_favorite_select_folder', enabled ? '1' : '0');
+  }
+
+  /** 收藏列表排序方式：'mr' 按收藏时间（默认），'mp' 按更新时间 */
+  getFavoriteOrder(): string {
+    let v = this.getString('pref_favorite_order', 'mr');
+    return v === 'mp' ? 'mp' : 'mr';
+  }
+
+  setFavoriteOrder(order: string): void {
+    this.put('pref_favorite_order', order === 'mp' ? 'mp' : 'mr');
+  }
+
+  /** 搜索结果每页显示作品数（默认 20，范围 10–80） */
+  getSearchPageSize(): number {
+    let v = this.settings.getNumber('pref_search_page_size', CacheManager.DEFAULT_SEARCH_PAGE_SIZE);
+    if (v < CacheManager.MIN_SEARCH_PAGE_SIZE || v > CacheManager.MAX_SEARCH_PAGE_SIZE) {
+      return CacheManager.DEFAULT_SEARCH_PAGE_SIZE;
+    }
+    return Math.floor(v);
+  }
+
+  setSearchPageSize(size: number): void {
+    let clamped = Math.max(
+      CacheManager.MIN_SEARCH_PAGE_SIZE,
+      Math.min(CacheManager.MAX_SEARCH_PAGE_SIZE, Math.floor(size))
+    );
+    this.put('pref_search_page_size', `${clamped}`);
   }
 
   // ─── 刷新内容间隔 ───

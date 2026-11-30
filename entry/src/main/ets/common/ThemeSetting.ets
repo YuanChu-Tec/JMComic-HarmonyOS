@@ -46,6 +46,7 @@ export struct ThemeSetting {
         // 预填充：选中索引与显示文案均由已保存模式推导（两处同步，缺一就是空下拉）
         .selected(this.currentIndex())
         .value(this.optionLabels[this.currentIndex()])
+        .font({ size: 13 })
         .fontColor($r('app.color.text_secondary'))
         .selectedOptionFontColor($r('app.color.brand'))
         .optionFontColor($r('app.color.text_primary'))
@@ -55,9 +56,9 @@ export struct ThemeSetting {
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
-    .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .backgroundColor($r('app.color.bg_card'))
     .borderRadius(12)
-    .margin({ top: 16 })
+    .margin({ top: 8 })
   }
 }

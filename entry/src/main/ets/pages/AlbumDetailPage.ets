@@ -9,11 +9,12 @@ import { PhotoViewModel, AlbumViewModel } from '../models/Album';
 import { ComicAlbum, detailFromAlbum } from '../models/ComicAlbum';
 import { AlbumDao } from '../storage/AlbumDao';
 import { JmAlbumDetail, JmPhotoInfo, JmTagInfo, JmRelatedWork,
-  JmAlbumSeries, CategoryBean, FavoriteAlbumItem,
+  JmAlbumSeries, CategoryBean, FavoriteAlbumItem, FavoriteFolderItem,
 } from '../models/dto/ApiDto';
 import { navPush, navPop, navReplace } from '../common/NavHelper';
 import { AlbumDetailParams, ImageViewerParams, SearchPageParams, CommentPageParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { FavoriteFolderDialog, loadLatestFavoriteFolders, normalizeFavoriteFolders } from '../common/FavoriteFolderDialog';
 
 interface SeriesItem {
   id: number;
@@ -43,6 +44,8 @@ struct AlbumDetailPage {
   @State hasRead: boolean = false;
   /** 首次使用下载功能时的引导半模态 */
   @State showDownloadGuideSheet: boolean = false;
+  /** 收藏夹选择弹窗控制器（NavDestination 页必须可空并在回调中创建） */
+  private favFolderDialog: CustomDialogController | null = null;
   // 智感握姿按钮落位（Index 全局策略层唯一写入：0=右下默认位，2=左下），本页只读消费
   @StorageLink('gripBtnPos') btnPos: number = 0;
   private lastReadChapterId: string = '';
@@ -190,14 +193,21 @@ struct AlbumDetailPage {
     try {
       // 查第一页全部收藏，判断当前album是否在列表中
       let resp = await this.apiService.getFavorites(1, '0');
-      if (resp.code === 200 && resp.data && resp.data.list) {
-        let found = resp.data.list.some((item: FavoriteAlbumItem) => {
-          return String(item.id) === String(this.albumId);
-        });
-        if (found !== this.isFavorited) {
-          this.isFavorited = found;
-          // 校验结果写回库，避免下次读库时被旧值覆盖
-          await AlbumDao.setFavorite(this.albumId, found);
+      if (resp.code === 200 && resp.data) {
+        let username = this.apiService.getUserSession().username;
+        if (username && resp.data.folder_list) {
+          let cache = await CacheManager.getInstance();
+          cache.saveFavoriteFolders(username, normalizeFavoriteFolders(resp.data.folder_list));
+        }
+        if (resp.data.list) {
+          let found = resp.data.list.some((item: FavoriteAlbumItem) => {
+            return String(item.id) === String(this.albumId);
+          });
+          if (found !== this.isFavorited) {
+            this.isFavorited = found;
+            // 校验结果写回库，避免下次读库时被旧值覆盖
+            await AlbumDao.setFavorite(this.albumId, found);
+          }
         }
       }
     } catch (err) {
@@ -227,18 +237,132 @@ struct AlbumDetailPage {
       this.showToast('请先登录后再收藏');
       return;
     }
+    let cache = await CacheManager.getInstance();
+    if (!cache.isFavoriteSelectFolderEnabled()) {
+      if (this.isFavorited) {
+        await this.executeCancelFavorite();
+      } else {
+        await this.executeFavoriteToFolder('0', '默认收藏夹', false);
+      }
+      return;
+    }
+
+    this.favLoading = true;
+    let folders: FavoriteFolderItem[] = [];
+    try {
+      folders = await loadLatestFavoriteFolders(this.apiService, cache);
+    } finally {
+      this.favLoading = false;
+    }
+
+    this.favFolderDialog = new CustomDialogController({
+      builder: FavoriteFolderDialog({
+        folders: folders,
+        mode: 'collect',
+        alreadyFavorited: this.isFavorited,
+        onConfirm: (folderId: string, folderName: string) => {
+          if (this.isFavorited) {
+            this.executeMoveFavoriteOnly(folderId, folderName);
+          } else {
+            this.executeFavoriteToFolder(folderId, folderName, true);
+          }
+        },
+        onRemoveFavorite: () => {
+          this.executeCancelFavorite();
+        }
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: true
+    });
+    this.favFolderDialog.open();
+  }
+
+  /** 取消收藏 */
+  private async executeCancelFavorite(): Promise<void> {
+    if (this.favLoading) return;
     this.favLoading = true;
     try {
       let result = await this.apiService.toggleFavorite(this.albumId.toString());
       if (result.status === 'ok') {
-        this.isFavorited = !this.isFavorited;
-        // 收藏态写回库（详情页读库渲染，内存改了库不改会被旧值覆盖）
-        await AlbumDao.setFavorite(this.albumId, this.isFavorited);
-        // 收藏列表的本地分页随之作废，下次进入重新联网
+        this.isFavorited = false;
+        await AlbumDao.setFavorite(this.albumId, false);
         await AlbumDao.clearFeedPrefix('fav:');
-        this.showToast(this.isFavorited ? '已加入收藏' : '已取消收藏');
+        let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
+        AppStorage.setOrCreate('feedRefreshTick', tick + 1);
+        this.showToast('已取消收藏');
       } else {
         this.showToast('收藏操作失败，请重试');
+      }
+    } catch (err) {
+      console.error('[AlbumDetailPage] toggleFavorite error:', JSON.stringify(err));
+      this.showToast('收藏操作失败，请重试');
+    } finally {
+      this.favLoading = false;
+    }
+  }
+
+  /** 已收藏状态直接移动到指定收藏夹 */
+  private async executeMoveFavoriteOnly(folderId: string, folderName: string): Promise<void> {
+    if (this.favLoading) return;
+    this.favLoading = true;
+    try {
+      let moveRes = await this.apiService.moveFavoriteToFolder(this.albumId.toString(), folderId);
+      if (moveRes.status && moveRes.status !== 'ok') {
+        this.showToast(moveRes.msg || '移动收藏夹失败');
+        return;
+      }
+      await AlbumDao.clearFeedPrefix('fav:');
+      let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
+      AppStorage.setOrCreate('feedRefreshTick', tick + 1);
+      this.showToast(folderId === '0' ? '已移动至「默认收藏夹」' : `已移动至「${folderName}」`);
+    } catch (err) {
+      console.error('[AlbumDetailPage] moveFavoriteToFolder error:', JSON.stringify(err));
+      this.showToast('移动收藏夹失败，请重试');
+    } finally {
+      this.favLoading = false;
+    }
+  }
+
+  /** 执行收藏并（可选）移动到指定收藏夹 */
+  private async executeFavoriteToFolder(
+    folderId: string,
+    folderName: string,
+    showFolderInToast: boolean
+  ): Promise<void> {
+    if (this.favLoading) return;
+    this.favLoading = true;
+    try {
+      let result = await this.apiService.toggleFavorite(this.albumId.toString());
+      if (result.status !== 'ok') {
+        this.showToast('收藏操作失败，请重试');
+        return;
+      }
+      this.isFavorited = true;
+      let moveFailed = false;
+      if (folderId !== '0') {
+        try {
+          let moveRes = await this.apiService.moveFavoriteToFolder(this.albumId.toString(), folderId);
+          if (moveRes.status && moveRes.status !== 'ok') {
+            moveFailed = true;
+          }
+        } catch (moveErr) {
+          console.warn('[AlbumDetailPage] moveFavoriteToFolder failed:', JSON.stringify(moveErr));
+          moveFailed = true;
+        }
+      }
+      // 收藏态写回库（详情页读库渲染，内存改了库不改会被旧值覆盖）
+      await AlbumDao.setFavorite(this.albumId, true);
+      // 收藏列表的本地分页随之作废，下次进入重新联网
+      await AlbumDao.clearFeedPrefix('fav:');
+      let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
+      AppStorage.setOrCreate('feedRefreshTick', tick + 1);
+      if (moveFailed) {
+        this.showToast(`已加入默认收藏夹，移动到「${folderName}」失败`);
+      } else if (showFolderInToast && folderId !== '0') {
+        this.showToast(`已收藏至「${folderName}」`);
+      } else {
+        this.showToast('已加入收藏');
       }
     } catch (err) {
       console.error('[AlbumDetailPage] toggleFavorite error:', JSON.stringify(err));

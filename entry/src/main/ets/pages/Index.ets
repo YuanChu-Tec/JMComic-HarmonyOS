@@ -2,6 +2,13 @@ import { display, uiMaterial, curves } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../common/HoldingHandleUtil';
 import { getLightMaterial, HAIRLINE_BORDER } from '../common/UiEffects';
+import {
+  FavoriteFolderDialog,
+  FavoriteFolderManageDialog,
+  loadLatestFavoriteFolders,
+  normalizeFavoriteFolders
+} from '../common/FavoriteFolderDialog';
+import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
 import {
   AlbumViewModel, JmAlbumInfo, albumToJmAlbumInfo, respToJmAlbumInfo
@@ -407,6 +414,16 @@ struct ProfilePage {
   @State favIsLoading: boolean = false;
   /** 收藏请求在跑：与 favIsLoading 分开，静默刷新时不显示加载态但同样挡重复 */
   private favIsFetching: boolean = false;
+  /** 收藏请求序号：切文件夹或强制刷新时递增，丢弃过期慢响应 */
+  private favRequestSeq: number = 0;
+  /** 收藏排序：'mr' 按收藏时间（默认），'mp' 按更新时间 */
+  @State favOrder: string = 'mr';
+  /** 收藏管理态（长按多选批量移动/取消收藏） */
+  @State favSelectMode: boolean = false;
+  @State favSelectedIds: Set<string> = new Set<string>();
+  @State favBatchBusy: boolean = false;
+  private favFolderDialog: CustomDialogController | null = null;
+  private favManageDialog: CustomDialogController | null = null;
   @State favCurrentPage: number = 1;
   @State favHasMore: boolean = true;
   @State favTotal: number = 0;
@@ -438,6 +455,7 @@ struct ProfilePage {
   async aboutToAppear(): Promise<void> {
     AppStorage.setOrCreate('isLoggedIn', this.apiService.isLoggedIn());
     this.cache = await CacheManager.getInstance();
+    this.favOrder = this.cache.getFavoriteOrder();
     // 按当前会话用户加载收藏/历史（多账号切换时按用户去重刷新）
     this.ensureLoadedForUser();
   }
@@ -445,6 +463,7 @@ struct ProfilePage {
   /** 组件销毁兜底：管理态若未退出，停掉握姿监听防泄漏 */
   aboutToDisappear(): void {
     this.exitWatchSelectMode();
+    this.exitFavSelectMode();
   }
 
   /** 当isLoggedIn变化时（自动登录完成/退出登录），加载或清空用户数据 */
@@ -452,8 +471,9 @@ struct ProfilePage {
     if (this.isLoggedIn) {
       this.ensureLoadedForUser();
     } else {
-      // 登出时若处于历史管理态，对称停掉握姿监听
+      // 登出时若处于管理态，对称退出
       this.exitWatchSelectMode();
+      this.exitFavSelectMode();
       this.loadedUsername = '';
       this.resetUserData();
     }
@@ -484,6 +504,7 @@ struct ProfilePage {
     this.loadedUsername = username;
     // 账号切换前退出管理态：防旧账号选中集残留导致跨账号误删
     this.exitWatchSelectMode();
+    this.exitFavSelectMode();
     this.resetUserData();
     this.favNeedLoad = true;
     this.loadFavorites();
@@ -555,9 +576,9 @@ struct ProfilePage {
     navPush('DownloadPage');
   }
 
-  /** 当前收藏夹在库里的分页前缀（按账号隔离，避免多账号串数据） */
+  /** 当前收藏夹在库里的分页前缀（按账号 + 文件夹 + 排序隔离） */
   private favPrefix(): string {
-    return `fav:${this.loadedUsername}:${this.favCurrentFolderId}:p`;
+    return `fav:${this.loadedUsername}:${this.favCurrentFolderId}:${this.favOrder}:p`;
   }
 
   /** 从库里读出该收藏夹的全部已落库页并渲染 */
@@ -578,7 +599,7 @@ struct ProfilePage {
       this.favAlbums = albums;
     }
     if (this.cache) {
-      let folders = this.cache.loadFavoriteFolders(this.loadedUsername);
+      let folders = normalizeFavoriteFolders(this.cache.loadFavoriteFolders(this.loadedUsername));
       if (folders.length > 0) {
         this.favFolders = folders;
       }
@@ -598,8 +619,9 @@ struct ProfilePage {
     };
   }
 
-  async loadFavorites(): Promise<void> {
-    if (this.favIsFetching) return;
+  async loadFavorites(force: boolean = false): Promise<void> {
+    if (!force && this.favIsFetching) return;
+    let seq = ++this.favRequestSeq;
     this.favIsFetching = true;
     this.favLoadFailed = false;
     let prefix = this.favPrefix();
@@ -611,8 +633,10 @@ struct ProfilePage {
       // 1. 本地优先：首页回放全部已落库页，翻页只看这一页在不在
       if (page === 1) {
         let hasLocal = await this.renderFavoritesFromStore();
+        if (seq !== this.favRequestSeq) return;
         if (hasLocal && !this.isFavStale()) {
           let pages = await AlbumDao.feedPageNumbers(prefix);
+          if (seq !== this.favRequestSeq) return;
           this.favCurrentPage = pages.length > 0 ? pages[pages.length - 1] : 1;
           this.favNeedLoad = false;
           return;
@@ -620,11 +644,13 @@ struct ProfilePage {
         if (hasLocal) {
           // 过期：旧分页作废回第一页重拉，不清 favAlbums，避免整页闪成加载态
           await AlbumDao.clearFeedPrefix(prefix);
+          if (seq !== this.favRequestSeq) return;
           this.favCurrentPage = 1;
           page = 1;
         }
       } else {
         let cached = await AlbumDao.loadFeed(`${prefix}${page}`);
+        if (seq !== this.favRequestSeq) return;
         if (cached.sections.length > 0 && cached.sections[0].albums.length > 0) {
           await this.renderFavoritesFromStore();
           this.favHasMore = cached.sections[0].albums.length >= PAGE_SIZE_FAVORITE;
@@ -632,15 +658,21 @@ struct ProfilePage {
         }
       }
       // 2. 本地缺失才走网络
-      let resp = await this.apiService.getFavorites(page, this.favCurrentFolderId);
+      let resp = await this.apiService.getFavorites(page, this.favCurrentFolderId, this.favOrder);
+      if (seq !== this.favRequestSeq) return;
       if (resp.code === 200 && resp.data) {
         let pageData = resp.data;
         this.favTotal = pageData.total;
         // 3. 先落库（收藏夹清单单独存一条），再从库读回来渲染
         let items: RespJmAlbumInfo[] = pageData.list.map((item: FavoriteAlbumItem) => this.favoriteToInfo(item));
         await AlbumDao.saveFeed(`${prefix}${page}`, items, pageData.total);
-        if (this.cache) {
-          this.cache.saveFavoriteFolders(this.loadedUsername, pageData.folder_list || []);
+        if (seq !== this.favRequestSeq) return;
+        let fetchedFolders = normalizeFavoriteFolders(pageData.folder_list);
+        if (fetchedFolders.length > 0 || this.favCurrentFolderId === '0') {
+          this.favFolders = fetchedFolders;
+          if (this.cache) {
+            this.cache.saveFavoriteFolders(this.loadedUsername, fetchedFolders);
+          }
         }
         await this.renderFavoritesFromStore();
         this.favHasMore = pageData.list.length >= PAGE_SIZE_FAVORITE;
@@ -650,21 +682,250 @@ struct ProfilePage {
         }
       }
     } catch (err) {
+      if (seq !== this.favRequestSeq) return;
       console.error('[ProfilePage] loadFavorites error:', JSON.stringify(err));
       this.favLoadFailed = true;
     } finally {
-      this.favIsFetching = false;
-      this.favIsLoading = false;
+      if (seq === this.favRequestSeq) {
+        this.favIsFetching = false;
+        this.favIsLoading = false;
+      }
     }
   }
 
   onFolderChange(folderId: string): void {
-    if (this.favCurrentFolderId === folderId) return;
-    this.favCurrentFolderId = folderId;
+    let target = String(folderId);
+    if (this.favCurrentFolderId === target) return;
+    this.exitFavSelectMode();
+    this.favCurrentFolderId = target;
     this.favCurrentPage = 1;
     this.favHasMore = true;
-    // 不清列表：旧收藏夹内容留到新收藏夹落库后替换
-    this.loadFavorites();
+    this.favAlbums = [];
+    this.loadFavorites(true);
+  }
+
+  /** 切换收藏排序（按收藏时间 mr / 按更新时间 mp） */
+  private onFavOrderToggle(): void {
+    let next = this.favOrder === 'mr' ? 'mp' : 'mr';
+    this.favOrder = next;
+    this.cache?.setFavoriteOrder(next);
+    this.exitFavSelectMode();
+    this.favCurrentPage = 1;
+    this.favHasMore = true;
+    this.favAlbums = [];
+    this.loadFavorites(true);
+  }
+
+  /** 打开收藏夹管理弹窗（新建 / 重命名 / 删除自定义文件夹） */
+  private async openFolderManageDialog(): Promise<void> {
+    if (!this.cache) {
+      this.cache = await CacheManager.getInstance();
+    }
+    let folders = await loadLatestFavoriteFolders(this.apiService, this.cache);
+    this.favFolders = folders;
+    this.favManageDialog = new CustomDialogController({
+      builder: FavoriteFolderManageDialog({
+        folders: folders,
+        onFoldersChanged: (updated: FavoriteFolderItem[]) => {
+          this.favFolders = updated;
+          if (this.favCurrentFolderId !== '0'
+            && !updated.some((f: FavoriteFolderItem) => f.FID === this.favCurrentFolderId)) {
+            this.favCurrentFolderId = '0';
+          }
+          AlbumDao.clearFeedPrefix(`fav:${this.loadedUsername}:`).then(() => {
+            this.favCurrentPage = 1;
+            this.favHasMore = true;
+            this.favAlbums = [];
+            this.loadFavorites(true);
+          });
+        }
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: true
+    });
+    this.favManageDialog.open();
+  }
+
+  // ─── 收藏管理态（长按多选批量移动/取消收藏） ───
+
+  private enterFavSelectMode(albumId: number): void {
+    if (this.favSelectMode) return;
+    this.favSelectMode = true;
+    this.favSelectedIds = new Set<string>([String(albumId)]);
+  }
+
+  private exitFavSelectMode(): void {
+    if (!this.favSelectMode) return;
+    this.favSelectMode = false;
+    this.favSelectedIds = new Set<string>();
+  }
+
+  private toggleFavSelected(albumId: number): void {
+    let key = String(albumId);
+    let next = new Set<string>(this.favSelectedIds);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    this.favSelectedIds = next;
+  }
+
+  /** 收藏管理态胶囊层：移动文件夹 / 取消收藏 / 取消 */
+  @Builder
+  favGripCapsuleLayer() {
+    Stack() {
+      Row() {
+        this.watchCapsuleButton($r('sys.symbol.square_grid_2x2'), '移动', $r('app.color.text_primary'),
+          (): void => { this.onFavBatchMoveClick(); })
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .height(30)
+          .color($r('sys.color.comp_divider'))
+        this.watchCapsuleButton($r('sys.symbol.trash'), '移出', '#FF5A5F',
+          (): void => { this.onFavBatchRemoveClick(); })
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .height(30)
+          .color($r('sys.color.comp_divider'))
+        this.watchCapsuleButton($r('sys.symbol.xmark'), '取消', $r('app.color.text_primary'),
+          (): void => { this.exitFavSelectMode(); })
+      }
+      .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+      .borderRadius(34)
+      .backgroundBlurStyle(BlurStyle.Thin)
+      .backgroundColor('#33000000')
+      .enabled(!this.favBatchBusy)
+      .opacity(this.favBatchBusy ? 0.5 : 1)
+      .onClick(() => {})
+      .linearGradient({
+        angle: 180,
+        colors: [['#1FFFFFFF', 0], ['#00FFFFFF', 0.4]]
+      })
+      .border({ width: 0.5, color: '#1AFFFFFF' })
+      .offset({ y: -92 })
+      .transition(TransitionEffect.OPACITY
+        .combine(TransitionEffect.translate({ y: 60 }))
+        .animation({ duration: 250, curve: Curve.EaseInOut }))
+    }
+    .width('100%')
+    .height('100%')
+    .alignContent(Alignment.Bottom)
+    .hitTestBehavior(HitTestMode.Transparent)
+  }
+
+  private async onFavBatchMoveClick(): Promise<void> {
+    if (this.favBatchBusy) return;
+    if (this.favSelectedIds.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: '请先选择要移动的漫画', duration: 2000 });
+      return;
+    }
+    if (!this.cache) {
+      this.cache = await CacheManager.getInstance();
+    }
+    let folders = await loadLatestFavoriteFolders(this.apiService, this.cache);
+    this.favFolders = folders;
+    this.favFolderDialog = new CustomDialogController({
+      builder: FavoriteFolderDialog({
+        folders: folders,
+        mode: 'move',
+        onFoldersChanged: (updated: FavoriteFolderItem[]) => {
+          this.favFolders = updated;
+        },
+        onConfirm: (folderId: string, folderName: string) => {
+          this.executeFavBatchMove(folderId, folderName);
+        }
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: true
+    });
+    this.favFolderDialog.open();
+  }
+
+  private async executeFavBatchMove(folderId: string, folderName: string): Promise<void> {
+    if (this.favBatchBusy) return;
+    let targets: string[] = Array.from(this.favSelectedIds);
+    this.favBatchBusy = true;
+    let failed = 0;
+    for (let id of targets) {
+      try {
+        let res = await this.apiService.moveFavoriteToFolder(id, folderId);
+        if (res.status && res.status !== 'ok') {
+          failed++;
+        }
+      } catch (err) {
+        console.warn('[ProfilePage] batch move error:', JSON.stringify(err));
+        failed++;
+      }
+    }
+    this.favBatchBusy = false;
+    await AlbumDao.clearFeedPrefix(`fav:${this.loadedUsername}:`);
+    this.exitFavSelectMode();
+    this.favCurrentPage = 1;
+    this.favHasMore = true;
+    this.favAlbums = [];
+    await this.loadFavorites(true);
+    let okCount = targets.length - failed;
+    if (failed === 0) {
+      this.getUIContext().getPromptAction().showToast({
+        message: `已将 ${okCount} 部漫画移动至「${folderName}」`,
+        duration: 2000
+      });
+    } else {
+      this.getUIContext().getPromptAction().showToast({
+        message: `${okCount} 部移动成功，${failed} 部失败`,
+        duration: 2000
+      });
+    }
+  }
+
+  private async onFavBatchRemoveClick(): Promise<void> {
+    if (this.favBatchBusy) return;
+    if (this.favSelectedIds.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: '请先选择要移出的漫画', duration: 2000 });
+      return;
+    }
+    let count = this.favSelectedIds.size;
+    let ok = await this.confirmDialog('取消收藏', `确定将选中的 ${count} 部漫画移出收藏夹吗？`, '移出');
+    if (!ok) return;
+
+    let targets: string[] = Array.from(this.favSelectedIds);
+    this.favBatchBusy = true;
+    let failed = new Set<string>();
+    for (let id of targets) {
+      try {
+        let res = await this.apiService.toggleFavorite(id);
+        if (res.status !== 'ok') {
+          failed.add(id);
+        } else {
+          await AlbumDao.setFavorite(Number(id), false);
+        }
+      } catch (err) {
+        console.warn('[ProfilePage] batch remove fav error:', JSON.stringify(err));
+        failed.add(id);
+      }
+    }
+    this.favBatchBusy = false;
+    this.favAlbums = this.favAlbums.filter((a: AlbumViewModel) => {
+      let key = String(a.id);
+      return targets.indexOf(key) === -1 || failed.has(key);
+    });
+    await AlbumDao.clearFeedPrefix(`fav:${this.loadedUsername}:`);
+    this.favCurrentPage = 1;
+    if (failed.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: `已移出 ${count} 部收藏`, duration: 2000 });
+      this.exitFavSelectMode();
+    } else {
+      this.getUIContext().getPromptAction().showToast({
+        message: `${count - failed.size} 部已移出，${failed.size} 部失败`,
+        duration: 2000
+      });
+      this.favSelectedIds = new Set<string>(failed);
+    }
   }
 
   /** 观看历史在库里的分页前缀（按账号隔离） */
@@ -704,7 +965,9 @@ struct ProfilePage {
 
   onFeedRefreshTick(): void {
     if (!this.isLoggedIn) return;
-    this.loadFavorites();
+    this.favCurrentPage = 1;
+    this.favHasMore = true;
+    this.loadFavorites(true);
     this.loadWatchHistory();
   }
 
@@ -723,7 +986,7 @@ struct ProfilePage {
     let failed = true;
     try {
       let favPrefix = this.favPrefix();
-      let favResp = await this.apiService.getFavorites(1, this.favCurrentFolderId);
+      let favResp = await this.apiService.getFavorites(1, this.favCurrentFolderId, this.favOrder);
       if (favResp.code === 200 && favResp.data) {
         let pageData = favResp.data;
         let items: RespJmAlbumInfo[] = pageData.list.map((item: FavoriteAlbumItem) => this.favoriteToInfo(item));
@@ -733,8 +996,12 @@ struct ProfilePage {
         this.favTotal = pageData.total;
         this.favCurrentPage = 1;
         this.favHasMore = pageData.list.length >= PAGE_SIZE_FAVORITE;
-        if (this.cache) {
-          this.cache.saveFavoriteFolders(this.loadedUsername, pageData.folder_list || []);
+        let fetchedFolders = normalizeFavoriteFolders(pageData.folder_list);
+        if (fetchedFolders.length > 0 || this.favCurrentFolderId === '0') {
+          this.favFolders = fetchedFolders;
+          if (this.cache) {
+            this.cache.saveFavoriteFolders(this.loadedUsername, fetchedFolders);
+          }
         }
         await this.renderFavoritesFromStore();
         failed = false;
@@ -1057,6 +1324,7 @@ struct ProfilePage {
           Tabs({ controller: this.tabsController, barPosition: BarPosition.Start }) {
             // 收藏 Tab
             TabContent() {
+              Stack() {
               List() {
                 ListItem() {
                   Column() {
@@ -1082,14 +1350,50 @@ struct ProfilePage {
                               .borderRadius(14)
                               .margin({ right: 8 })
                               .onClick(() => this.onFolderChange(folder.FID))
-                          })
+                          }, (folder: FavoriteFolderItem) => `${folder.FID}|${this.favCurrentFolderId === folder.FID ? 1 : 0}`)
                         }
-                        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+                        .padding({ left: 16, right: 16, top: 12, bottom: 6 })
                       }
                       .width('100%')
                       .scrollable(ScrollDirection.Horizontal)
                       .scrollBar(BarState.Off)
                     }
+
+                    // 收藏工具栏：总数 + 排序切换 + 文件夹管理
+                    Row({ space: 8 }) {
+                      Text(this.favTotal > 0 ? `共 ${this.favTotal} 部` : '我的收藏')
+                        .fontSize(12)
+                        .fontColor($r('app.color.text_tertiary'))
+                        .layoutWeight(1)
+
+                      Row({ space: 4 }) {
+                        Text(this.favOrder === 'mr' ? '按收藏时间' : '按更新时间')
+                          .fontSize(12)
+                          .fontColor($r('app.color.text_secondary'))
+                        SymbolGlyph($r('sys.symbol.chevron_down'))
+                          .fontSize(12)
+                          .fontColor([$r('app.color.text_tertiary')])
+                      }
+                      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                      .backgroundColor($r('app.color.bg_card'))
+                      .borderRadius(12)
+                      .onClick(() => this.onFavOrderToggle())
+
+                      Row({ space: 4 }) {
+                        SymbolGlyph($r('sys.symbol.gearshape'))
+                          .fontSize(12)
+                          .fontColor([$r('app.color.text_secondary')])
+                        Text('文件夹')
+                          .fontSize(12)
+                          .fontColor($r('app.color.text_secondary'))
+                      }
+                      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                      .backgroundColor($r('app.color.bg_card'))
+                      .borderRadius(12)
+                      .onClick(() => this.openFolderManageDialog())
+                    }
+                    .width('100%')
+                    .padding({ left: 16, right: 16, top: 6, bottom: 6 })
 
                     // 收藏列表
                     if (this.favAlbums.length === 0 && this.favIsLoading) {
@@ -1127,10 +1431,19 @@ struct ProfilePage {
                       Grid() {
                         ForEach(this.favAlbums, (album: AlbumViewModel) => {
                           GridItem() {
-                            this.FavAlbumCard(album, false, false)
+                            this.FavAlbumCard(album, this.favSelectMode, this.favSelectedIds.has(String(album.id)))
                           }
-                          .onClick(() => this.onAlbumClick(album))
-                        }, (album: AlbumViewModel) => `${album.id}`)
+                          .onClick(() => {
+                            if (this.favSelectMode) {
+                              this.toggleFavSelected(album.id);
+                            } else {
+                              this.onAlbumClick(album);
+                            }
+                          })
+                          .gesture(LongPressGesture({ repeat: false, duration: 500 })
+                            .onAction(() => this.enterFavSelectMode(album.id)))
+                        }, (album: AlbumViewModel) =>
+                          `${album.id}|${this.favSelectMode ? 1 : 0}|${this.favSelectedIds.has(String(album.id)) ? 1 : 0}`)
                       }
                       .columnsTemplate(this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr')
                       .columnsGap(10)
@@ -1177,6 +1490,19 @@ struct ProfilePage {
                 if (this.favHasMore && !this.favIsFetching) {
                   this.favCurrentPage++;
                   this.loadFavorites();
+                }
+              })
+
+                if (this.favSelectMode) {
+                  this.favGripCapsuleLayer()
+                }
+              }
+              .width('100%')
+              .height('100%')
+              .alignContent(Alignment.Bottom)
+              .onVisibleAreaChange([0.0, 0.1], (isVisible: boolean) => {
+                if (!isVisible) {
+                  this.exitFavSelectMode();
                 }
               })
             }
@@ -1317,8 +1643,9 @@ struct ProfilePage {
             }
           })
           .onChange(() => {
-            // 离开历史 Tab 时退出管理态（胶囊随 TabContent 隐藏收尾）
+            // 离开历史/收藏 Tab 时退出管理态（胶囊随 TabContent 隐藏收尾）
             this.exitWatchSelectMode();
+            this.exitFavSelectMode();
           })
         } else {
           // ── 未登录状态 ──
@@ -2384,6 +2711,29 @@ struct Index {
     } catch (err) {
       console.warn('[Index] account init failed:', JSON.stringify(err));
     }
+    // 注册会话过期时的静默重登回调（供 ApiService 在长时使用 401/会话失效时自动续期）
+    this.apiService.setReloginHandler(async (): Promise<boolean> => {
+      let creds = accountManager.getActiveCredentials();
+      if (creds === null) {
+        accountManager.clearSessionSnapshot();
+        this.apiService.logout();
+        return false;
+      }
+      try {
+        HttpClient.deleteCookie('AVS');
+        let session = await this.apiService.login(creds.username, creds.password);
+        await accountManager.recordLogin(creds.username, creds.password, session, true);
+        return true;
+      } catch (err) {
+        let msg = (err as Error).message || '';
+        let networkIssue = msg.includes('网络') || msg.includes('超时');
+        if (!networkIssue) {
+          accountManager.clearSessionSnapshot();
+          this.apiService.logout();
+        }
+        return false;
+      }
+    });
     // 用户关掉「自动登录」时，快照与凭据都不参与启动，直接停在未登录
     let autoLogin = accountManager.isAutoLoginEnabled();
     let snapshot = autoLogin ? accountManager.loadSessionSnapshot() : null;

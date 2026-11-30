@@ -30,6 +30,14 @@ export class HttpClient {
   }
 
   /**
+   * 删除指定 Cookie（用于登出或重登前清理旧会话）
+   */
+  static deleteCookie(name: string): void {
+    HttpClient.globalCookies.delete(name);
+    console.info(`[HttpClient] Deleted cookie: ${name}`);
+  }
+
+  /**
    * 清除所有 Cookies（用于登出或重新初始化）
    */
   static clearAllCookies(): void {
@@ -92,13 +100,12 @@ export class HttpClient {
         let name = cookiePart.substring(0, equalIndex).trim();
         let value = cookiePart.substring(equalIndex + 1).trim();
         if (name && value) {
-          // 关键修复：只有当该 cookie 不存在时才设置，或者允许更新某些特定的 cookie
-          // 对于重要的认证 cookies（如 AVS），保留已有的值
-          if (!HttpClient.globalCookies.has(name)) {
-            HttpClient.setCookie(name, value);
+          // 关键修复：对于重要的认证 cookies（如 AVS），已存在时不覆盖，避免未鉴权接口下发访客 AVS 顶掉登录态；
+          // 其他 cookies（如 __cflb、ipcountry 等）允许覆盖更新为最新值。
+          if (name === 'AVS' && HttpClient.globalCookies.has('AVS')) {
+            console.info(`[HttpClient] Cookie AVS already exists, keeping existing value`);
           } else {
-            // 如果已存在，记录日志但不覆盖（避免错误的 cookies 覆盖正确的）
-            console.info(`[HttpClient] Cookie ${name} already exists, keeping existing value`);
+            HttpClient.setCookie(name, value);
           }
         }
       }
