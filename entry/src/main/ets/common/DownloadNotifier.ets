@@ -1,16 +1,18 @@
 import { common, wantAgent } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
 
-/** 全局下载汇总进度快照（DownloadService 构建传入），实况通知内容来源 */
+/** 全局下载汇总进度快照（DownloadService 构建传入），实况/进度通知内容来源 */
 export interface DownloadAggregateStats {
-  /** 队列内章节总数（含排队/下载中/暂停/失败/已完成） */
+  /** 当前专辑章节总数 */
   totalChapters: number;
-  /** 已完成章节数 */
+  /** 当前专辑已完成章节数 */
   doneChapters: number;
-  /** 全部章节图片总数 */
-  totalImages: number;
-  /** 已落盘图片总数 */
-  doneImages: number;
+  /** 当前章节已落盘图片数 */
+  currentImages: number;
+  /** 当前章节图片总数 */
+  currentTotalImages: number;
+  /** 平滑计算后的总进度百分比（0–100） */
+  percent: number;
   /** 当前正在下载的章节名 */
   currentChapter: string;
 }
@@ -18,9 +20,10 @@ export interface DownloadAggregateStats {
 /**
  * 下载系统通知（静默形态：仅通知栏展示，不弹窗打断，点击回到应用）
  *
- * 后台下载口径（2026-11-26）：DownloadService 申请长时任务（DATA_TRANSFER）成功后，
- * 系统代建实况（Live View）通知——三方不能自建实况，只能用返回的同一通知 ID 发布更新
- * 刷新进度；无长时任务时按专辑 ID 发普通进度通知兜底（旧行为）。
+ * 后台下载口径：DownloadService 申请长时任务（DATA_TRANSFER）成功后，
+ * 系统代建实况（Live View）通知——三方不能自建实况，只能用返回的同一通知 ID
+ * 配合对应 slotType/contentType 发布更新刷新进度；不支持实况或无长时任务时，
+ * 自动回退为带 downloadTemplate 进度条的普通通知。
  * 进度更新按最低间隔节流，避免逐图刷新。
  */
 export class DownloadNotifier {
@@ -29,6 +32,29 @@ export class DownloadNotifier {
   private static readonly THROTTLE_MS = 1000;
   /** 长时任务实况通知 ID（申请成功后写入；<0 表示无实况任务，进度走普通通知兜底） */
   static liveNotificationId: number = -1;
+  private static liveSlotType: notificationManager.SlotType | null = null;
+  private static liveContentType: notificationManager.ContentType | null = null;
+  private static templateSupported: boolean | null = null;
+
+  /** 记录长时任务返回的实况通知上下文 */
+  static setLiveTaskNotification(
+    notificationId: number,
+    slotType: notificationManager.SlotType,
+    contentType: notificationManager.ContentType
+  ): void {
+    DownloadNotifier.liveNotificationId = notificationId;
+    DownloadNotifier.liveSlotType = slotType;
+    DownloadNotifier.liveContentType = contentType;
+    DownloadNotifier.lastProgressTick = 0;
+  }
+
+  /** 清空长时任务实况通知上下文 */
+  static clearLiveTaskNotification(): void {
+    DownloadNotifier.liveNotificationId = -1;
+    DownloadNotifier.liveSlotType = null;
+    DownloadNotifier.liveContentType = null;
+    DownloadNotifier.lastProgressTick = 0;
+  }
 
   private static async ensureWantAgent(): Promise<object | null> {
     if (DownloadNotifier.wantAgentObj) {
@@ -41,7 +67,6 @@ export class DownloadNotifier {
           bundleName: context.abilityInfo.bundleName,
           abilityName: context.abilityInfo.name
         }],
-        // actionType/actionFlags 为现行字段名（operationType/wantAgentFlags 已废弃）
         actionType: wantAgent.OperationType.START_ABILITY,
         requestCode: 0,
         actionFlags: [wantAgent.WantAgentFlags.CONSTANT_FLAG]
@@ -53,56 +78,134 @@ export class DownloadNotifier {
     return DownloadNotifier.wantAgentObj;
   }
 
+  private static async checkTemplateSupport(): Promise<boolean> {
+    if (DownloadNotifier.templateSupported !== null) {
+      return DownloadNotifier.templateSupported;
+    }
+    try {
+      DownloadNotifier.templateSupported = await notificationManager.isSupportTemplate('downloadTemplate');
+    } catch (e) {
+      console.warn('[DownloadNotifier] isSupportTemplate error: ' + JSON.stringify(e));
+      DownloadNotifier.templateSupported = true;
+    }
+    return DownloadNotifier.templateSupported;
+  }
+
   /** 普通通知 id：按专辑隔离，同一专辑的进度/完成通知互相覆盖 */
   private static id(albumId: number): number {
     return 200000 + albumId;
   }
 
   /** 发布通知；系统未授权等场景静默失败，不影响下载本身 */
-  private static async publish(request: notificationManager.NotificationRequest): Promise<void> {
+  private static async publish(request: notificationManager.NotificationRequest): Promise<boolean> {
     try {
       let agent = await DownloadNotifier.ensureWantAgent();
       if (agent) {
         request.wantAgent = agent as Record<string, Object>;
       }
       await notificationManager.publish(request);
+      return true;
     } catch (e) {
       console.warn('[DownloadNotifier] publish error: ' + JSON.stringify(e));
+      return false;
     }
   }
 
-  /** 全局汇总进度（实况/普通通知自动二选一），按最低间隔节流 */
-  static notifyAggregateProgress(albumId: number, albumName: string, stats: DownloadAggregateStats): void {
+  /** 全局汇总进度（实况/普通进度条通知自动适配），按最低间隔节流 */
+  static notifyAggregateProgress(
+    albumId: number,
+    albumName: string,
+    stats: DownloadAggregateStats,
+    force: boolean = false
+  ): void {
     let now = Date.now();
-    if (now - DownloadNotifier.lastProgressTick < DownloadNotifier.THROTTLE_MS) {
+    if (!force && now - DownloadNotifier.lastProgressTick < DownloadNotifier.THROTTLE_MS) {
       return;
     }
     DownloadNotifier.lastProgressTick = now;
-    let percent = stats.totalImages > 0 ? Math.round(stats.doneImages / stats.totalImages * 100) : 0;
-    let useLive = DownloadNotifier.liveNotificationId >= 0;
+
+    // 进行中钳位在 [0, 99]，避免 99.6% 四舍五入为 100 导致系统提前隐藏进度条
+    let percent = Math.max(0, Math.min(100, Math.floor(stats.percent)));
+    if (stats.doneChapters < stats.totalChapters && percent >= 100) {
+      percent = 99;
+    }
+
+    let title = `正在下载：${albumName}`;
+    let pagePart = stats.currentTotalImages > 0
+      ? `${stats.currentImages}/${stats.currentTotalImages} 页`
+      : '准备中';
+    let detail = stats.totalChapters > 1
+      ? `第 ${Math.min(stats.doneChapters + 1, stats.totalChapters)}/${stats.totalChapters} 章 · ${pagePart} · ${percent}%`
+      : `${stats.currentChapter} · ${pagePart} · ${percent}%`;
+
+    DownloadNotifier.publishProgress(albumId, title, detail, percent);
+  }
+
+  private static async publishProgress(
+    albumId: number,
+    title: string,
+    detail: string,
+    percent: number
+  ): Promise<void> {
+    let supportTemplate = await DownloadNotifier.checkTemplateSupport();
+    let template: notificationManager.NotificationTemplate | undefined = supportTemplate ? {
+      name: 'downloadTemplate',
+      data: {
+        title: title,
+        fileName: detail,
+        progressValue: percent
+      }
+    } : undefined;
+
+    let isLive = DownloadNotifier.liveNotificationId >= 0
+      && DownloadNotifier.liveContentType === notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW;
+
+    if (isLive) {
+      try {
+        let liveReq: notificationManager.NotificationRequest = {
+          id: DownloadNotifier.liveNotificationId,
+          notificationSlotType: DownloadNotifier.liveSlotType ?? notificationManager.SlotType.LIVE_VIEW,
+          template: template,
+          content: {
+            notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW,
+            systemLiveView: {
+              typeCode: 8,
+              title: title,
+              text: detail,
+              additionalText: `${percent}%`,
+              capsule: {
+                title: `${percent}%`
+              },
+              progress: {
+                maxValue: 100,
+                currentValue: percent,
+                isPercentage: true
+              }
+            }
+          }
+        };
+        let ok = await DownloadNotifier.publish(liveReq);
+        if (ok) return;
+      } catch (e) {
+        console.warn('[DownloadNotifier] build live progress req error: ' + JSON.stringify(e));
+      }
+    }
+
     try {
-      let template: notificationManager.NotificationTemplate = {
-        name: 'downloadTemplate',
-        data: {
-          progressValue: stats.doneImages,
-          progressMaxValue: Math.max(stats.totalImages, 1),
-          isProgressIndeterminate: false
-        }
-      };
-      let req: notificationManager.NotificationRequest = {
-        id: useLive ? DownloadNotifier.liveNotificationId : DownloadNotifier.id(albumId),
+      let normalReq: notificationManager.NotificationRequest = {
+        id: DownloadNotifier.liveNotificationId >= 0 ? DownloadNotifier.liveNotificationId : DownloadNotifier.id(albumId),
         notificationSlotType: notificationManager.SlotType.CONTENT_INFORMATION,
         template: template,
         content: {
           notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
           normal: {
-            title: `正在下载：${albumName}`,
-            text: `已完成 ${stats.doneChapters}/${stats.totalChapters} 章 · ${percent}%`,
-            additionalText: stats.currentChapter
+            title: title,
+            text: detail,
+            additionalText: `${percent}%`
           }
         }
       };
-      DownloadNotifier.publish(req);
+      await DownloadNotifier.publish(normalReq);
     } catch (e) {
       console.warn('[DownloadNotifier] build progress req error: ' + JSON.stringify(e));
     }

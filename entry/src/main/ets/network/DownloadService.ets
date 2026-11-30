@@ -295,7 +295,11 @@ export class DownloadService {
       let taskNotification: backgroundTaskManager.ContinuousTaskNotification =
         await backgroundTaskManager.startBackgroundRunning(context, ['dataTransfer'], agent);
       this.bgTaskId = taskNotification.continuousTaskId ?? -1;
-      DownloadNotifier.liveNotificationId = taskNotification.notificationId;
+      DownloadNotifier.setLiveTaskNotification(
+        taskNotification.notificationId,
+        taskNotification.slotType,
+        taskNotification.contentType
+      );
       this.registerCancelListener();
       console.info(`[DownloadService] background running started, notificationId=${taskNotification.notificationId}`);
     } catch (e) {
@@ -316,7 +320,7 @@ export class DownloadService {
         }
         console.info('[DownloadService] continuous task canceled by user: ' + JSON.stringify(info));
         this.bgTaskId = -1;
-        DownloadNotifier.liveNotificationId = -1;
+        DownloadNotifier.clearLiveTaskNotification();
         this.bgUserCancelled = true;
         this.pauseAllForTaskCancel();
       });
@@ -345,7 +349,7 @@ export class DownloadService {
     if (this.bgTaskId < 0 && DownloadNotifier.liveNotificationId < 0) return;
     let taskId = this.bgTaskId;
     this.bgTaskId = -1;
-    DownloadNotifier.liveNotificationId = -1;
+    DownloadNotifier.clearLiveTaskNotification();
     let context = getContext() as common.UIAbilityContext;
     try {
       if (taskId >= 0) {
@@ -363,24 +367,30 @@ export class DownloadService {
     }
   }
 
-  /** 构建全局汇总进度快照（以当前正在下载的章节为「当前章节」） */
+  /** 构建当前专辑汇总进度快照（按章节加权平滑计算，避免排队章节未拉取页数时百分比跳变） */
   private buildProgressStats(current: DownloadTask): DownloadAggregateStats {
-    let stats: DownloadAggregateStats = {
-      totalChapters: 0,
-      doneChapters: 0,
-      totalImages: 0,
-      doneImages: 0,
+    let totalChapters = 0;
+    let doneChapters = 0;
+    let weighted = 0;
+    this.tasks.forEach((task: DownloadTask) => {
+      if (task.albumId !== current.albumId) return;
+      totalChapters++;
+      if (task.status === DownloadStatus.DONE) {
+        doneChapters++;
+        weighted += 1;
+      } else if (task.taskId === current.taskId && task.totalImages > 0) {
+        weighted += Math.min(task.completedImages / task.totalImages, 1);
+      }
+    });
+    let percent = totalChapters > 0 ? Math.floor((weighted / totalChapters) * 100) : 0;
+    return {
+      totalChapters: Math.max(totalChapters, 1),
+      doneChapters: doneChapters,
+      currentImages: current.completedImages,
+      currentTotalImages: current.totalImages,
+      percent: percent,
       currentChapter: current.chapterName
     };
-    this.tasks.forEach((task: DownloadTask) => {
-      stats.totalChapters++;
-      if (task.status === DownloadStatus.DONE) {
-        stats.doneChapters++;
-      }
-      stats.totalImages += task.totalImages;
-      stats.doneImages += task.completedImages;
-    });
-    return stats;
   }
 
   /** 实际执行下载一个章节的所有图片（失败时抛出，由队列标记 ERROR） */
@@ -411,6 +421,8 @@ export class DownloadService {
       task.completedImages = 0;
     }
     this.notifyUpdate();
+    DownloadNotifier.notifyAggregateProgress(task.albumId, task.albumName,
+      this.buildProgressStats(task), true);
 
     // 2. 逐张确保图片在统一仓库中（命中阅读缓存/已下载内容时零网络、零复制）
     for (let i = 0; i < images.length; i++) {
@@ -429,15 +441,17 @@ export class DownloadService {
             task.completedImages = i + 1;
             this.notifyUpdate();
           }
+          DownloadNotifier.notifyAggregateProgress(task.albumId, task.albumName,
+            this.buildProgressStats(task), false);
           continue;
         }
 
         await this.downloadImage(ctx, i, img);
         task.completedImages = i + 1;
         this.notifyUpdate();
-        // 实况/普通进度通知：内容为全局汇总（x/y 章 · n/m 页 · 百分比），节流在通知器内部
+        // 实况/普通进度通知：节流在通知器内部
         DownloadNotifier.notifyAggregateProgress(task.albumId, task.albumName,
-          this.buildProgressStats(task));
+          this.buildProgressStats(task), false);
       } catch (err) {
         console.error(`[DownloadService] image failed: ${img.img_name}, ${(err as Error).message}`);
         // 单张失败不中断整体，继续下一张
