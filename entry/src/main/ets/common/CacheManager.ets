@@ -147,6 +147,28 @@ export class CacheManager {
   removeSearchHistory(keyword: string): void {
     let history = this.getSearchHistory().filter((k: string) => k !== keyword);
     this.putObject('search_history', history);
+    this.removeSearchAnchor(keyword);
+  }
+
+  // ─── 搜索断点（上次阅读页） ───
+
+  private searchAnchorKey(keyword: string): string {
+    return `search_anchor:${keyword}`;
+  }
+
+  /** 读上次在该关键词下离开时所在的页；<=0 表示未记录 */
+  loadSearchAnchor(keyword: string): number {
+    let v = this.settings.getNumber(this.searchAnchorKey(keyword), 0);
+    return v > 0 ? Math.floor(v) : 0;
+  }
+
+  /** 记下当前页；作为历史项"第 N 页"纯展示用 */
+  saveSearchAnchor(keyword: string, page: number): void {
+    this.put(this.searchAnchorKey(keyword), `${Math.max(1, Math.floor(page))}`);
+  }
+
+  removeSearchAnchor(keyword: string): void {
+    this.put(this.searchAnchorKey(keyword), '0');
   }
 
   // ─── 评论列表缓存（整页 JSON，评论暂不入实体表）───
@@ -251,6 +273,15 @@ export class CacheManager {
       Math.min(CacheManager.MAX_SEARCH_PAGE_SIZE, Math.floor(size))
     );
     this.put('pref_search_page_size', `${clamped}`);
+  }
+
+  /** 搜索结果模式：false 翻页，true 滑动 */
+  isSearchScrollMode(): boolean {
+    return this.getString('pref_search_scroll_mode', '0') === '1';
+  }
+
+  setSearchScrollMode(enabled: boolean): void {
+    this.put('pref_search_scroll_mode', enabled ? '1' : '0');
   }
 
   // ─── 刷新内容间隔 ───

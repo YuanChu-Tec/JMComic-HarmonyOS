@@ -30,12 +30,18 @@ const DOCK_RIGHT: number = 1;
 const DOCK_BOTTOM: number = 2;
 
 const SNAP_DURATION_MS: number = 320;
+/** 吸附弹簧：响应时间（越小越快） */
+const SNAP_RESPONSE: number = 0.5;
+/** 吸附弹簧：阻尼比（越小回弹越明显，默认 0.825） */
+const SNAP_DAMPING: number = 0.6;
 const EDGE_GAP: number = 12;
 const UNSAVED_OFFSET: number = -99999;
 
 /** 胶囊里一格的数据 */
 export interface SideBarItemData {
   label: string;
+  /** 可选副标题，显示在文案下方（如"共 8502 部"） */
+  subLabel?: string;
   /** 可选系统图标；不传则只显示文字 */
   icon?: Resource;
   /** 不传视为可用 */
@@ -68,6 +74,8 @@ export struct SmartSideBar {
   defaultDock: number = DOCK_RIGHT;
   /** 位置持久化 key 前缀，多个胶囊需要各自不同 */
   storageKey: string = 'smartSideBar';
+  /** 智感握姿落位（Index 全局策略层写入）：2=左手，0=右手/未握持 */
+  @StorageProp('gripBtnPos') @Watch('onGripChanged') gripBtnPos: number = 0;
 
   /** 当前停靠边 */
   @State private dock: number = DOCK_RIGHT;
@@ -113,7 +121,12 @@ export struct SmartSideBar {
       return;
     }
     let hasSaved = this.savedOffset !== UNSAVED_OFFSET;
-    this.dock = hasSaved ? this.savedDock : this.defaultDock;
+    // 没有保存位置时按握姿决定初次落位：左手停左，右手/未握持停默认边
+    let initDock = hasSaved ? this.savedDock : this.defaultDock;
+    if (!hasSaved && this.defaultDock !== DOCK_BOTTOM) {
+      initDock = this.gripBtnPos === 2 ? DOCK_LEFT : this.defaultDock;
+    }
+    this.dock = initDock;
     let w = this.visualWidth();
     let h = this.visualHeight();
     let x = this.screenWidth - EDGE_GAP - w / 2;
@@ -157,7 +170,11 @@ export struct SmartSideBar {
     if (dBottom < min) {
       dock = DOCK_BOTTOM;
     }
+    this.snapToDock(dock);
+  }
 
+  /** 吸附到指定边：拖动松手与握姿换边共用 */
+  private snapToDock(dock: number): void {
     let w = dock === DOCK_BOTTOM ? this.layoutHeight : this.layoutWidth;
     let h = dock === DOCK_BOTTOM ? this.layoutWidth : this.layoutHeight;
     let x = this.centerX;
@@ -173,12 +190,28 @@ export struct SmartSideBar {
       x = Math.max(w / 2 + EDGE_GAP, Math.min(this.screenWidth - w / 2 - EDGE_GAP, x));
     }
 
-    this.getUIContext().animateTo({ duration: SNAP_DURATION_MS, curve: curves.springMotion() }, () => {
+    // 吸附回弹：response 越小越快，dampingFraction 越小弹得越明显
+    this.getUIContext().animateTo({
+      duration: SNAP_DURATION_MS,
+      curve: curves.springMotion(SNAP_RESPONSE, SNAP_DAMPING)
+    }, () => {
       this.dock = dock;
       this.centerX = x;
       this.centerY = y;
     });
     this.persist();
+  }
+
+  /** 智感握姿：左手停左，右手/未握持停右；用户拖到底部时保持不动 */
+  private onGripChanged(): void {
+    if (!this.ready || this.dock === DOCK_BOTTOM) {
+      return;
+    }
+    let target = this.gripBtnPos === 2 ? DOCK_LEFT : DOCK_RIGHT;
+    if (target === this.dock) {
+      return;
+    }
+    this.snapToDock(target);
   }
 
   /** 拖动中：按窗口坐标位移移动，限制在屏幕内 */
@@ -204,9 +237,11 @@ export struct SmartSideBar {
               .strokeWidth(0.5)
               .width(28)
               .color($r('sys.color.comp_divider'))
+              .transition(TransitionEffect.OPACITY.animation({ duration: 200 }))
           }
           SideBarItem({
             label: item.label,
+            subLabel: item.subLabel !== undefined ? item.subLabel : '',
             icon: item.icon !== undefined ? item.icon : null,
             isEnabled: this.itemEnabled(item),
             itemWidth: this.itemWidth,
@@ -221,7 +256,11 @@ export struct SmartSideBar {
             }
           })
           .rotate({ angle: this.dock === DOCK_BOTTOM ? 90 : 0 })
-        }, (item: SideBarItemData, index: number) => `${index}_${item.label}`)
+          .transition(TransitionEffect.OPACITY.animation({ duration: 200 })
+            .combine(TransitionEffect.scale({ x: 0.9, y: 0.9 })
+              .animation({ duration: 200 })))
+        }, (item: SideBarItemData, index: number) =>
+          `${index}_${item.label}_${item.subLabel ?? ''}_${item.enabled ?? true}`)
       }
       .constraintSize({
         minWidth: this.autoWidth ? 0 : this.itemWidth + 4
@@ -238,6 +277,8 @@ export struct SmartSideBar {
       .border(this.capsuleBorder)
       .rotate({ angle: this.dock === DOCK_BOTTOM ? -90 : 0 })
       .opacity(this.ready ? 1 : 0)
+      // 胶囊整体吞掉点击，避免落在空白处时穿透到下层列表
+      .hitTestBehavior(HitTestMode.Block)
       .position({ x: this.centerX - this.layoutWidth / 2, y: this.centerY - this.layoutHeight / 2 })
       .onAppear(() => {
         this.initPosition();
@@ -286,10 +327,13 @@ export struct SmartSideBar {
  */
 @Component
 export struct SideBarItem {
-  label: string = '';
+  /** @Prop：父组件更新 items 后，文案 / 副标题 / 禁用态要跟着刷新 */
+  @Prop label: string = '';
+  /** 副标题，显示在文案下方 */
+  @Prop subLabel: string = '';
   icon: Resource | null = null;
   /** 避免与 CustomComponent 的 enabled() 属性重名 */
-  isEnabled: boolean = true;
+  @Prop isEnabled: boolean = true;
   itemWidth: number = 56;
   itemHeight: number = 46;
   /** 宽高自适应内容；false 时用 itemWidth / itemHeight 固定 */
@@ -301,6 +345,10 @@ export struct SideBarItem {
   onItemClick: () => void = () => {
   };
 
+  aboutToAppear(): void {
+    console.info(`[SideBarItem] label=${this.label}, subLabel=${this.subLabel}`);
+  }
+
   build() {
     Column({ space: 2 }) {
       if (this.icon !== null) {
@@ -310,7 +358,16 @@ export struct SideBarItem {
       }
       Text(this.label)
         .fontSize(10)
+        .maxLines(2)
+        .textAlign(TextAlign.Center)
         .fontColor(this.isEnabled ? this.labelColor : this.disabledColor)
+      if (this.subLabel.length > 0) {
+        Text(this.subLabel)
+          .fontSize(8)
+          .maxLines(2)
+          .textAlign(TextAlign.Center)
+          .fontColor(this.isEnabled ? this.labelColor : this.disabledColor)
+      }
     }
     // 不直接设宽高：数值作为最小尺寸，auto 时完全由内容撑开
     .constraintSize({
@@ -319,7 +376,8 @@ export struct SideBarItem {
     })
     .padding(this.autoWidth || this.autoHeight ? { left: 8, right: 8, top: 4, bottom: 4 } : 0)
     .justifyContent(FlexAlign.Center)
-    .enabled(this.isEnabled)
+    // 禁用态不能用 .enabled(false)：那会让组件退出命中测试，点击直接穿透到下层列表
+    .hitTestBehavior(HitTestMode.Block)
     .onClick(() => {
       if (this.isEnabled) {
         this.onItemClick();
