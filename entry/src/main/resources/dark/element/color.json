@@ -9,6 +9,10 @@
       "value": "#141414"
     },
     {
+      "name": "bg_page_transparent",
+      "value": "#00141414"
+    },
+    {
       "name": "bg_page_alt",
       "value": "#171717"
     },

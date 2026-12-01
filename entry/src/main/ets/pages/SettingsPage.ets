@@ -10,8 +10,8 @@ import { AppDatabase } from '../storage/AppDatabase';
 /**
  * 设置页面（常用置顶，高级沉底；选择类设置统一左文右 Select 右对齐）
  *
- * - 显示：黑白模式
- * - 收藏与搜索：收藏方式、搜索每页显示作品数
+ * - 显示：黑白模式、详情页智感握姿按钮
+ * - 收藏与搜索：收藏方式、下载时自动收藏、搜索每页显示作品数
  * - 阅读：阅读页码清除、已读记录清除
  * - 存储与缓存：清理临时缓存、图片仓库占用、阅读缓存保留、已导出内容保留
  * - 高级 · 内容刷新：漫画字段、封面、章节图片重建间隔
@@ -23,6 +23,10 @@ struct SettingsPage {
   @State cacheText: string = '计算中…';
   /** 收藏漫画时是否弹窗选择收藏夹 */
   @State favoriteSelectFolder: boolean = false;
+  /** 下载时是否自动收藏（默认关闭） */
+  @State autoFavoriteOnDownload: boolean = false;
+  /** 详情页是否显示智感握姿按钮（默认开启） */
+  @State detailGripCapsule: boolean = true;
   /** 搜索结果每页显示作品数（10–80，默认 20） */
   @State searchPageSize: number = CacheManager.DEFAULT_SEARCH_PAGE_SIZE;
   /** 图片仓库保留策略（0 表示不自动清理） */
@@ -48,6 +52,8 @@ struct SettingsPage {
   async aboutToAppear(): Promise<void> {
     this.cache = await CacheManager.getInstance();
     this.favoriteSelectFolder = this.cache.isFavoriteSelectFolderEnabled();
+    this.autoFavoriteOnDownload = this.cache.isAutoFavoriteOnDownloadEnabled();
+    this.detailGripCapsule = this.cache.isDetailGripCapsuleEnabled();
     this.searchPageSize = this.cache.getSearchPageSize();
     this.readCacheDays = this.cache.getReadCacheDays();
     this.exportedDays = this.cache.isAutoDeleteAfterExport()
@@ -78,6 +84,18 @@ struct SettingsPage {
     if (this.favoriteSelectFolder === enabled) return;
     this.favoriteSelectFolder = enabled;
     this.cache?.setFavoriteSelectFolderEnabled(enabled);
+  }
+
+  private setAutoFavoriteOnDownload(enabled: boolean): void {
+    if (this.autoFavoriteOnDownload === enabled) return;
+    this.autoFavoriteOnDownload = enabled;
+    this.cache?.setAutoFavoriteOnDownloadEnabled(enabled);
+  }
+
+  private setDetailGripCapsule(enabled: boolean): void {
+    if (this.detailGripCapsule === enabled) return;
+    this.detailGripCapsule = enabled;
+    this.cache?.setDetailGripCapsuleEnabled(enabled);
   }
 
   private searchPageSizeIndex(): number {
@@ -383,6 +401,43 @@ struct SettingsPage {
             // ══ 1. 显示 ══
             this.SectionTitle('显示')
             ThemeSetting()
+            Column() {
+              Row() {
+                Column() {
+                  Text('详情页智感握姿按钮')
+                    .fontSize(15)
+                    .fontColor($r('app.color.text_primary'))
+                  Text('在漫画详情页显示随握持切换的悬浮胶囊，支持长按拖拽与贴边收起（默认开启）')
+                    .fontSize(12)
+                    .fontColor($r('app.color.text_tertiary'))
+                    .margin({ top: 4 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                .margin({ right: 12 })
+
+                Select([
+                  { value: '关闭' } as SelectOption,
+                  { value: '开启' } as SelectOption
+                ])
+                  .selected(this.detailGripCapsule ? 1 : 0)
+                  .value(this.detailGripCapsule ? '开启' : '关闭')
+                  .font({ size: 13 })
+                  .fontColor($r('app.color.text_secondary'))
+                  .selectedOptionFontColor($r('app.color.brand'))
+                  .optionFontColor($r('app.color.text_primary'))
+                  .onSelect((index: number) => {
+                    this.setDetailGripCapsule(index === 1);
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+            }
+            .width('100%')
+            .backgroundColor($r('app.color.bg_card'))
+            .borderRadius(12)
+            .margin({ top: 8 })
 
             // ══ 2. 收藏与搜索 ══
             this.SectionTitle('收藏与搜索')
@@ -413,6 +468,40 @@ struct SettingsPage {
                   .optionFontColor($r('app.color.text_primary'))
                   .onSelect((index: number) => {
                     this.setFavoriteSelectFolder(index === 1);
+                  })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+
+              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+
+              Row() {
+                Column() {
+                  Text('下载时自动收藏')
+                    .fontSize(15)
+                    .fontColor($r('app.color.text_primary'))
+                  Text('点击下载时自动收藏作品，收藏方式跟随上方设置（默认关闭）')
+                    .fontSize(12)
+                    .fontColor($r('app.color.text_tertiary'))
+                    .margin({ top: 4 })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                .margin({ right: 12 })
+
+                Select([
+                  { value: '关闭' } as SelectOption,
+                  { value: '开启' } as SelectOption
+                ])
+                  .selected(this.autoFavoriteOnDownload ? 1 : 0)
+                  .value(this.autoFavoriteOnDownload ? '开启' : '关闭')
+                  .font({ size: 13 })
+                  .fontColor($r('app.color.text_secondary'))
+                  .selectedOptionFontColor($r('app.color.brand'))
+                  .optionFontColor($r('app.color.text_primary'))
+                  .onSelect((index: number) => {
+                    this.setAutoFavoriteOnDownload(index === 1);
                   })
               }
               .width('100%')

@@ -35,6 +35,12 @@ export class DownloadNotifier {
   private static liveSlotType: notificationManager.SlotType | null = null;
   private static liveContentType: notificationManager.ContentType | null = null;
   private static templateSupported: boolean | null = null;
+  private static opChain: Promise<void> = Promise.resolve();
+  private static albumEpochs: Map<number, number> = new Map();
+  private static progressSeqs: Map<number, number> = new Map();
+  private static liveSessionEpoch: number = 0;
+  private static templateActiveIds: Set<number> = new Set();
+  private static permissionRequested: boolean = false;
 
   /** 记录长时任务返回的实况通知上下文 */
   static setLiveTaskNotification(
@@ -45,6 +51,7 @@ export class DownloadNotifier {
     DownloadNotifier.liveNotificationId = notificationId;
     DownloadNotifier.liveSlotType = slotType;
     DownloadNotifier.liveContentType = contentType;
+    DownloadNotifier.liveSessionEpoch++;
     DownloadNotifier.lastProgressTick = 0;
   }
 
@@ -53,7 +60,48 @@ export class DownloadNotifier {
     DownloadNotifier.liveNotificationId = -1;
     DownloadNotifier.liveSlotType = null;
     DownloadNotifier.liveContentType = null;
+    DownloadNotifier.liveSessionEpoch++;
     DownloadNotifier.lastProgressTick = 0;
+  }
+
+  /** 幂等请求通知授权（首次下载触发；拒绝后静默失败，不影响下载） */
+  static async ensureNotificationEnabled(): Promise<void> {
+    if (DownloadNotifier.permissionRequested) return;
+    DownloadNotifier.permissionRequested = true;
+    try {
+      let enabled = await notificationManager.isNotificationEnabled();
+      if (!enabled) {
+        let context = getContext() as common.UIAbilityContext;
+        await notificationManager.requestEnableNotification(context);
+      }
+    } catch (e) {
+      console.warn('[DownloadNotifier] request notification enable failed: ' + JSON.stringify(e));
+    }
+  }
+
+  private static enqueue(task: () => Promise<void>): Promise<void> {
+    let next = DownloadNotifier.opChain.then(task, task);
+    DownloadNotifier.opChain = next.catch((): void => {});
+    return next;
+  }
+
+  /** 等待所有已入队的通知操作落盘完成（释放长时任务前调用） */
+  static flush(): Promise<void> {
+    return DownloadNotifier.opChain;
+  }
+
+  private static bumpAlbumEpoch(albumId: number): number {
+    let next = (DownloadNotifier.albumEpochs.get(albumId) ?? 0) + 1;
+    DownloadNotifier.albumEpochs.set(albumId, next);
+    return next;
+  }
+
+  private static async cancelQuietly(id: number): Promise<void> {
+    try {
+      await notificationManager.cancel(id);
+    } catch {
+      // 忽略通知不存在等清理错误
+    }
   }
 
   private static async ensureWantAgent(): Promise<object | null> {
@@ -99,6 +147,7 @@ export class DownloadNotifier {
   /** 发布通知；系统未授权等场景静默失败，不影响下载本身 */
   private static async publish(request: notificationManager.NotificationRequest): Promise<boolean> {
     try {
+      await DownloadNotifier.ensureNotificationEnabled();
       let agent = await DownloadNotifier.ensureWantAgent();
       if (agent) {
         request.wantAgent = agent as Record<string, Object>;
@@ -138,10 +187,21 @@ export class DownloadNotifier {
       ? `第 ${Math.min(stats.doneChapters + 1, stats.totalChapters)}/${stats.totalChapters} 章 · ${pagePart} · ${percent}%`
       : `${stats.currentChapter} · ${pagePart} · ${percent}%`;
 
-    DownloadNotifier.publishProgress(albumId, title, detail, percent);
+    let myEpoch = DownloadNotifier.albumEpochs.get(albumId) ?? 0;
+    let mySeq = (DownloadNotifier.progressSeqs.get(albumId) ?? 0) + 1;
+    DownloadNotifier.progressSeqs.set(albumId, mySeq);
+    let startedWithLive = DownloadNotifier.liveNotificationId >= 0;
+    let myLiveSession = DownloadNotifier.liveSessionEpoch;
+
+    DownloadNotifier.enqueue(async (): Promise<void> => {
+      if ((DownloadNotifier.albumEpochs.get(albumId) ?? 0) !== myEpoch) return;
+      if ((DownloadNotifier.progressSeqs.get(albumId) ?? 0) !== mySeq) return;
+      if (startedWithLive && DownloadNotifier.liveSessionEpoch !== myLiveSession) return;
+      await DownloadNotifier.publishProgressInternal(albumId, title, detail, percent);
+    });
   }
 
-  private static async publishProgress(
+  private static async publishProgressInternal(
     albumId: number,
     title: string,
     detail: string,
@@ -171,16 +231,7 @@ export class DownloadNotifier {
             systemLiveView: {
               typeCode: 8,
               title: title,
-              text: detail,
-              additionalText: `${percent}%`,
-              capsule: {
-                title: `${percent}%`
-              },
-              progress: {
-                maxValue: 100,
-                currentValue: percent,
-                isPercentage: true
-              }
+              text: detail
             }
           }
         };
@@ -192,8 +243,9 @@ export class DownloadNotifier {
     }
 
     try {
+      let notifId = DownloadNotifier.id(albumId);
       let normalReq: notificationManager.NotificationRequest = {
-        id: DownloadNotifier.liveNotificationId >= 0 ? DownloadNotifier.liveNotificationId : DownloadNotifier.id(albumId),
+        id: notifId,
         notificationSlotType: notificationManager.SlotType.CONTENT_INFORMATION,
         template: template,
         content: {
@@ -205,51 +257,117 @@ export class DownloadNotifier {
           }
         }
       };
-      await DownloadNotifier.publish(normalReq);
+      let ok = await DownloadNotifier.publish(normalReq);
+      if (ok && template !== undefined) {
+        DownloadNotifier.templateActiveIds.add(notifId);
+      }
     } catch (e) {
       console.warn('[DownloadNotifier] build progress req error: ' + JSON.stringify(e));
     }
   }
 
-  /** 专辑全部章节下载完成通知（独立于实况通知 ID，不被进度刷新覆盖） */
-  static notifyAlbumDone(albumId: number, albumName: string, totalChapters: number): void {
-    try {
-      let req: notificationManager.NotificationRequest = {
-        id: DownloadNotifier.id(albumId),
-        notificationSlotType: notificationManager.SlotType.CONTENT_INFORMATION,
-        content: {
-          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-          normal: {
-            title: `下载完成：${albumName}`,
-            text: `共 ${totalChapters} 个章节，可到「下载管理」导出压缩包`,
-            additionalText: '完成'
-          }
+  /** 专辑全部章节下载完成通知（串行化：先刷新实况为 100%，再清模板并发布持久完成通知） */
+  static notifyAlbumDone(albumId: number, albumName: string, totalChapters: number): Promise<void> {
+    DownloadNotifier.bumpAlbumEpoch(albumId);
+    DownloadNotifier.lastProgressTick = 0;
+    return DownloadNotifier.enqueue(async (): Promise<void> => {
+      let title = `下载完成：${albumName}`;
+      let text = `共 ${totalChapters} 个章节，可到「下载管理」导出压缩包`;
+
+      if (DownloadNotifier.liveNotificationId >= 0
+        && DownloadNotifier.liveContentType === notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW) {
+        try {
+          let supportTemplate = await DownloadNotifier.checkTemplateSupport();
+          let doneLiveReq: notificationManager.NotificationRequest = {
+            id: DownloadNotifier.liveNotificationId,
+            notificationSlotType: DownloadNotifier.liveSlotType ?? notificationManager.SlotType.LIVE_VIEW,
+            template: supportTemplate ? {
+              name: 'downloadTemplate',
+              data: {
+                title: title,
+                fileName: `共 ${totalChapters} 个章节 · 100%`,
+                progressValue: 100
+              }
+            } : undefined,
+            content: {
+              notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW,
+              systemLiveView: {
+                typeCode: 8,
+                title: title,
+                text: `共 ${totalChapters} 个章节 · 100%`
+              }
+            }
+          };
+          await DownloadNotifier.publish(doneLiveReq);
+        } catch (e) {
+          console.warn('[DownloadNotifier] build done live req error: ' + JSON.stringify(e));
         }
-      };
-      DownloadNotifier.publish(req);
-    } catch (e) {
-      console.warn('[DownloadNotifier] build done req error: ' + JSON.stringify(e));
-    }
+      }
+
+      let notifId = DownloadNotifier.id(albumId);
+      if (DownloadNotifier.templateActiveIds.has(notifId)) {
+        await DownloadNotifier.cancelQuietly(notifId);
+        DownloadNotifier.templateActiveIds.delete(notifId);
+      }
+
+      try {
+        let req: notificationManager.NotificationRequest = {
+          id: notifId,
+          notificationSlotType: notificationManager.SlotType.CONTENT_INFORMATION,
+          content: {
+            notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+            normal: {
+              title: title,
+              text: text,
+              additionalText: '完成'
+            }
+          }
+        };
+        await DownloadNotifier.publish(req);
+      } catch (e) {
+        console.warn('[DownloadNotifier] build done req error: ' + JSON.stringify(e));
+      }
+    });
   }
 
   /** 单章节下载失败通知 */
-  static notifyTaskError(albumId: number, albumName: string, chapterName: string, msg: string): void {
-    try {
-      let req: notificationManager.NotificationRequest = {
-        id: DownloadNotifier.id(albumId),
-        notificationSlotType: notificationManager.SlotType.CONTENT_INFORMATION,
-        content: {
-          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-          normal: {
-            title: `下载失败：${albumName}`,
-            text: `${chapterName}：${msg}`,
-            additionalText: '失败'
+  static notifyTaskError(albumId: number, albumName: string, chapterName: string, msg: string): Promise<void> {
+    DownloadNotifier.bumpAlbumEpoch(albumId);
+    return DownloadNotifier.enqueue(async (): Promise<void> => {
+      let notifId = DownloadNotifier.id(albumId);
+      if (DownloadNotifier.templateActiveIds.has(notifId)) {
+        await DownloadNotifier.cancelQuietly(notifId);
+        DownloadNotifier.templateActiveIds.delete(notifId);
+      }
+      try {
+        let req: notificationManager.NotificationRequest = {
+          id: notifId,
+          notificationSlotType: notificationManager.SlotType.CONTENT_INFORMATION,
+          content: {
+            notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+            normal: {
+              title: `下载失败：${albumName}`,
+              text: `${chapterName}：${msg}`,
+              additionalText: '失败'
+            }
           }
-        }
-      };
-      DownloadNotifier.publish(req);
-    } catch (e) {
-      console.warn('[DownloadNotifier] build error req error: ' + JSON.stringify(e));
-    }
+        };
+        await DownloadNotifier.publish(req);
+      } catch (e) {
+        console.warn('[DownloadNotifier] build error req error: ' + JSON.stringify(e));
+      }
+    });
+  }
+
+  /** 暂停或删除任务时清理该专辑的普通进度通知 */
+  static cancelAlbumProgress(albumId: number): Promise<void> {
+    DownloadNotifier.bumpAlbumEpoch(albumId);
+    return DownloadNotifier.enqueue(async (): Promise<void> => {
+      let notifId = DownloadNotifier.id(albumId);
+      if (DownloadNotifier.templateActiveIds.has(notifId)) {
+        await DownloadNotifier.cancelQuietly(notifId);
+        DownloadNotifier.templateActiveIds.delete(notifId);
+      }
+    });
   }
 }

@@ -23,6 +23,8 @@ struct AlbumCommentPage {
   @State isRefreshing: boolean = false;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  /** 底部输入区实际高度（用于渐变模糊层精确贴合，避免 height('100%') 撑满全屏） */
+  @State inputBarHeight: number = 88;
   private albumId: number = 0;
   private apiService: ApiService = ApiService.getInstance();
   private cache: CacheManager | null = null;
@@ -245,7 +247,7 @@ struct AlbumCommentPage {
 
   build() {
     NavDestination() {
-    Stack() {
+    Stack({ alignContent: Alignment.Bottom }) {
       Column() {
         if (this.isLoading) {
           Column() {
@@ -350,7 +352,7 @@ struct AlbumCommentPage {
             .width('100%')
             // 评论不足一屏时撑满视口并顶部对齐：否则 Scroll 会把矮内容垂直居中
             .constraintSize({ minHeight: '100%' })
-            .padding({ top: this.topSafeHeight + 56 })  // 避免被导航栏遮挡
+            .padding({ top: this.topSafeHeight + 56, bottom: this.bottomSafeHeight + 88 })  // 避开顶栏与底部浮层输入区
             .justifyContent(FlexAlign.Start)
           }
           .layoutWeight(1)
@@ -368,36 +370,88 @@ struct AlbumCommentPage {
           .layoutWeight(1)
           .width('100%')
         }
-
-        // ── 底部评论输入栏 ──
-        Row() {
-          TextInput({ placeholder: '写评论...', text: this.sendText })
-            .layoutWeight(1)
-            .height(40)
-            .fontSize(14)
-            .backgroundColor($r('app.color.bg_page'))
-            .borderRadius(20)
-            .padding({ left: 16, right: 16 })
-            .onChange((value: string) => { this.sendText = value; })
-
-          Stack() {
-            Text('发送')
-              .fontSize(15)
-              .fontColor($r('app.color.brand'))
-              .fontWeight(FontWeight.Medium)
-          }
-          .width(40)
-          .height(40)
-          .onClick(() => this.onSendComment())
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 8, bottom: this.bottomSafeHeight + 28 })
-        .backgroundColor($r('app.color.bg_card'))
-        .border({ width: { top: 0.5 }, color: $r('app.color.divider') })
       }
       .width('100%')
       .height('100%')
       .backgroundColor($r('app.color.bg_page'))
+
+      // ── 底部悬浮评论输入区（平滑渐变遮罩 + 左右留白圆角浮起卡片） ──
+      Stack({ alignContent: Alignment.Bottom }) {
+        // 纯渐变遮罩层：使用与 bg_page 同色系的透明起点，避免 #00000000 插值导致上下发灰不一致
+        Column()
+          .width('100%')
+          .height(this.inputBarHeight)
+          .linearGradient({
+            direction: GradientDirection.Bottom,
+            colors: [
+              [$r('app.color.bg_page_transparent'), 0.0],
+              [$r('app.color.bg_page'), 0.45],
+              [$r('app.color.bg_page'), 1.0]
+            ]
+          })
+          .hitTestBehavior(HitTestMode.None)
+
+        // 外层 Row 用 padding 留出左右 16vp 边距，避免卡片顶满屏幕宽度
+        Row() {
+          Row({ space: 8 }) {
+            TextArea({ placeholder: '写评论...', text: this.sendText })
+              .layoutWeight(1)
+              .constraintSize({ minHeight: 38, maxHeight: 100 })
+              .fontSize(14)
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .caretColor($r('app.color.brand'))
+              .backgroundColor(Color.Transparent)
+              .padding({ left: 6, right: 4, top: 8, bottom: 8 })
+              .enterKeyType(EnterKeyType.Send)
+              .onChange((value: string) => { this.sendText = value; })
+              .onSubmit(() => this.onSendComment())
+
+            Button() {
+              SymbolGlyph($r('sys.symbol.paperplane_fill'))
+                .fontSize(16)
+                .fontColor([this.sendText.trim().length > 0
+                  ? $r('app.color.text_on_accent')
+                  : $r('app.color.text_tertiary')])
+            }
+            .width(34)
+            .height(34)
+            .borderRadius(17)
+            .backgroundColor(this.sendText.trim().length > 0
+              ? $r('app.color.brand')
+              : $r('app.color.bg_secondary'))
+            .shadow({
+              radius: 8,
+              color: this.sendText.trim().length > 0 ? '#4D000000' : '#00000000',
+              offsetY: 2
+            })
+            .enabled(this.sendText.trim().length > 0)
+            .onClick(() => this.onSendComment())
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Bottom)
+          .padding({ left: 10, right: 8, top: 6, bottom: 6 })
+          .backgroundColor($r('app.color.bg_card'))
+          .borderRadius(24)
+          .border(HAIRLINE_BORDER)
+          .shadow({
+            radius: 12,
+            color: '#26000000',
+            offsetY: 3
+          })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 16, bottom: this.bottomSafeHeight + 12 })
+        .onAreaChange((_oldVal: Area, newVal: Area) => {
+          let h = Number(newVal.height);
+          if (h > 0 && Math.abs(h - this.inputBarHeight) > 0.5) {
+            this.inputBarHeight = h;
+          }
+        })
+      }
+      .width('100%')
+      .hitTestBehavior(HitTestMode.Transparent)
+      .zIndex(10)
 
       // ── 顶部导航栏 ──
       Row() {

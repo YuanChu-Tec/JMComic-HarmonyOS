@@ -319,6 +319,39 @@ struct ImageViewerPage {
     }
   }
 
+  /** 下载时自动收藏：遵循用户「收藏方式」设置，已收藏时不重复触发 */
+  private async handleAutoFavoriteOnDownload(cache: CacheManager): Promise<void> {
+    if (!cache.isAutoFavoriteOnDownloadEnabled() || !this.apiService.isLoggedIn() ||
+      this.isFavorited || this.favLoading) {
+      return;
+    }
+    if (!cache.isFavoriteSelectFolderEnabled()) {
+      await this.executeFavoriteToFolder('0', '默认收藏夹', false);
+      return;
+    }
+    this.favLoading = true;
+    let folders: FavoriteFolderItem[] = [];
+    try {
+      folders = await loadLatestFavoriteFolders(this.apiService, cache);
+    } finally {
+      this.favLoading = false;
+    }
+    this.favFolderDialog = new CustomDialogController({
+      builder: FavoriteFolderDialog({
+        folders: folders,
+        mode: 'collect',
+        alreadyFavorited: false,
+        onConfirm: (folderId: string, folderName: string) => {
+          this.executeFavoriteToFolder(folderId, folderName, true);
+        }
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: true
+    });
+    this.favFolderDialog.open();
+  }
+
   /**
    * 握姿胶囊下载入口：整本所有章节加入下载队列（与详情页同管线；scrambleId 由
    * 章节图片接口在下载时取真实值）。阅读中不打断——仅 Toast 反馈，不跳下载管理页。
@@ -341,6 +374,8 @@ struct ImageViewerPage {
         this.showToast('全部章节已在下载队列中', 2500);
       } else {
         this.showToast(`已加入 ${added} 个章节到下载队列`, 2500);
+        let cache = this.cache ?? await CacheManager.getInstance();
+        await this.handleAutoFavoriteOnDownload(cache);
       }
     } catch (e) {
       console.error('[ImageViewer] download error:', JSON.stringify(e));
