@@ -17,29 +17,29 @@ export type HoldingHandCallback = (status: motion.HoldingHandStatus) => void;
 class _HoldingHandleUtil {
   // 缓存系统能力是否可用（防重复注册）
   private isCapabilityAvailable: boolean = false;
-  private callback: HoldingHandCallback | null = null;
+  /** 多订阅：页面按钮、侧边栏等可同时监听，系统事件只注册一次 */
+  private callbacks: Set<HoldingHandCallback> = new Set();
 
   /**
    * 启动握持检测。设备不支持 MultimodalAwareness.Motion（或返回 801）时静默降级（不注册、只告警）。
    */
   start(callback: HoldingHandCallback): void {
+    this.callbacks.add(callback);
     if (!canIUse('SystemCapability.MultimodalAwareness.Motion')) {
       this.isCapabilityAvailable = false;
       hilog.warn(DOMAIN, TAG, '当前设备不支持握持检测 API');
       return;
     }
     if (this.isCapabilityAvailable) {
-      hilog.info(DOMAIN, TAG, '握持检测已在运行中');
       return;
     }
     this.isCapabilityAvailable = true;
-    this.callback = callback;
     try {
       motion.on('holdingHandChanged', (status: motion.HoldingHandStatus) => {
         this.logStatus(status);
-        if (this.callback) {
-          this.callback(status);
-        }
+        this.callbacks.forEach((cb: HoldingHandCallback) => {
+          cb(status);
+        });
       });
       hilog.info(DOMAIN, TAG, '握持检测已启动');
     } catch (e) {
@@ -49,7 +49,16 @@ class _HoldingHandleUtil {
     }
   }
 
-  stop(): void {
+  /** 传 callback 只退订自己；不传则全部退订并关闭系统事件 */
+  stop(callback?: HoldingHandCallback): void {
+    if (callback !== undefined) {
+      this.callbacks.delete(callback);
+      if (this.callbacks.size > 0) {
+        return;
+      }
+    } else {
+      this.callbacks.clear();
+    }
     if (!this.isCapabilityAvailable) {
       return;
     }
@@ -62,7 +71,6 @@ class _HoldingHandleUtil {
       hilog.error(DOMAIN, TAG, `关闭握持事件失败: ${JSON.stringify(error)}`);
     } finally {
       this.isCapabilityAvailable = false;
-      this.callback = null;
     }
   }
 

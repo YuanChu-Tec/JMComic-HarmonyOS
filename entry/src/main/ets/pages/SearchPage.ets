@@ -7,6 +7,7 @@ import { ORDER_NAME_MAP, TIME_NAME_MAP, PAGE_SIZE_SEARCH } from '../common/Const
 import { navPush, navPop } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { SmartSideBar, SideBarItemData } from '../common/SmartSideBar';
 
 const SEARCH_ORDER_OPTIONS: string[] = ['mr', 'mv', 'tf', 'mp', 'mv_t', 'mv_w', 'mv_m'];
 const SEARCH_TIME_OPTIONS: string[] = ['a', 't', 'w', 'm'];
@@ -41,7 +42,8 @@ struct SearchPage {
   private cache: CacheManager | null = null;
   private isPulling: boolean = false;
   private isSearching: boolean = false;
-  private displayPageSize: number = CacheManager.DEFAULT_SEARCH_PAGE_SIZE;
+  /** 一页 = 一个服务端页 = 80 条 */
+  private displayPageSize: number = PAGE_SIZE_SEARCH;
   private serverPageSize: number = PAGE_SIZE_SEARCH;
   private searchRequestSeq: number = 0;
   private resultScroller: Scroller = new Scroller();
@@ -52,7 +54,6 @@ struct SearchPage {
   private async onPageReady(ctx: NavDestinationContext): Promise<void> {
     this.cache = await CacheManager.getInstance();
     this.searchHistory = this.cache.getSearchHistory();
-    this.displayPageSize = this.cache.getSearchPageSize();
     let params = ctx.pathInfo.param as Record<string, string> | null;
     if (params && params.keyword) {
       this.keyword = params.keyword;
@@ -64,13 +65,7 @@ struct SearchPage {
     if (!this.cache) {
       this.cache = await CacheManager.getInstance();
     }
-    let nextSize = this.cache.getSearchPageSize();
-    if (nextSize !== this.displayPageSize) {
-      this.displayPageSize = nextSize;
-      if (this.hasSearched && this.keyword.trim().length > 0 && !/^\d+$/.test(this.keyword.trim())) {
-        this.loadSearchPage(1, false);
-      }
-    }
+    // 每页固定 80 条，与服务端页一一对应，重进按原列表增量刷新
   }
 
   private isFilterActive(): boolean {
@@ -195,67 +190,37 @@ struct SearchPage {
       }
     }
 
-    await this.loadSearchPage(targetPage, false);
+    // 进入目标页立即刷新覆盖该页
+    await this.loadPage(Math.max(1, targetPage), true);
   }
 
-  private async loadSearchPage(uiPage: number, forceNetwork: boolean): Promise<void> {
+  /**
+   * 进入某一页：立即联网重拉该服务端页，落库覆盖，再从库读回渲染。
+   * UI 按 album.id 只增删变化的卡片，不整屏刷新。
+   */
+  private async loadPage(page: number, forceNetwork: boolean): Promise<void> {
     let kw = this.keyword.trim();
     if (kw.length === 0) return;
-
+    let limit = this.totalCount > 0
+      ? Math.max(1, Math.ceil(this.totalCount / this.displayPageSize)) : page;
+    let target = Math.max(1, Math.min(limit, page));
     let seq = ++this.searchRequestSeq;
-    this.currentPage = uiPage;
     this.isSearching = true;
     this.isLoading = true;
     this.searchFailed = false;
-
-    let startIdx = (uiPage - 1) * this.displayPageSize;
-    let endIdx = uiPage * this.displayPageSize;
-
+    this.currentPage = target;
     try {
-      let firstSp = Math.floor(startIdx / Math.max(this.serverPageSize, 1)) + 1;
-      let firstRes = await this.fetchServerPage(kw, firstSp, forceNetwork, seq);
-      if (seq !== this.searchRequestSeq || firstRes === null) return;
-
-      let latestTotal = firstRes.total;
-      let sliced: AlbumViewModel[] = [];
-      let reachedEnd = firstRes.rawCount < this.serverPageSize;
-
-      let firstOffset = (firstSp - 1) * this.serverPageSize;
-      let firstLocalStart = Math.max(0, startIdx - firstOffset);
-      let firstLocalEnd = Math.min(firstRes.albums.length, endIdx - firstOffset);
-      for (let i = firstLocalStart; i < firstLocalEnd; i++) {
-        sliced.push(firstRes.albums[i]);
-      }
-
-      let lastSp = Math.floor((endIdx - 1) / Math.max(this.serverPageSize, 1)) + 1;
-      for (let sp = firstSp + 1; sp <= lastSp && !reachedEnd; sp++) {
-        let spRes = await this.fetchServerPage(kw, sp, forceNetwork, seq);
-        if (seq !== this.searchRequestSeq || spRes === null) return;
-        if (spRes.total > 0) {
-          latestTotal = spRes.total;
-        }
-        if (spRes.rawCount < this.serverPageSize) {
-          reachedEnd = true;
-        }
-        let spOffset = (sp - 1) * this.serverPageSize;
-        let localStart = Math.max(0, startIdx - spOffset);
-        let localEnd = Math.min(spRes.albums.length, endIdx - spOffset);
-        for (let i = localStart; i < localEnd; i++) {
-          sliced.push(spRes.albums[i]);
-        }
-      }
-
-      this.albums = sliced;
-      this.totalCount = latestTotal > 0 ? latestTotal : Math.max(this.totalCount, startIdx + sliced.length);
-      if (latestTotal > 0) {
-        this.totalPages = Math.max(uiPage, Math.ceil(latestTotal / this.displayPageSize));
-      } else {
-        this.totalPages = reachedEnd ? Math.max(uiPage, 1) : uiPage + 1;
+      let res = await this.fetchServerPage(kw, target, forceNetwork, seq);
+      if (seq !== this.searchRequestSeq || res === null) return;
+      this.albums = res.albums;
+      if (res.total > 0) {
+        this.totalCount = res.total;
+        this.totalPages = Math.max(1, Math.ceil(res.total / this.displayPageSize));
       }
       this.resultScroller.scrollTo({ xOffset: 0, yOffset: 0 });
     } catch (err) {
       if (seq !== this.searchRequestSeq) return;
-      console.error('search error:', JSON.stringify(err));
+      console.error('[SearchPage] loadPage error:', JSON.stringify(err));
       this.searchFailed = true;
     } finally {
       if (seq === this.searchRequestSeq) {
@@ -274,7 +239,7 @@ struct SearchPage {
     }
     this.isPulling = true;
     try {
-      await this.loadSearchPage(this.currentPage, true);
+      await this.loadPage(this.currentPage > 0 ? this.currentPage : 1, true);
       if (this.searchFailed) {
         this.showToast('刷新失败，已保留本地内容');
       }
@@ -287,7 +252,7 @@ struct SearchPage {
   private goToPage(page: number): void {
     let target = Math.max(1, Math.min(this.totalPages, page));
     if (target === this.currentPage || this.isSearching) return;
-    this.loadSearchPage(target, false);
+    this.loadPage(target, true);
   }
 
   private openPageJumpDialog(): void {
@@ -314,8 +279,8 @@ struct SearchPage {
     }
     this.filterOrder = order;
     this.filterTime = nextTime;
-    this.serverPageSize = PAGE_SIZE_SEARCH;
-    this.loadSearchPage(1, false);
+    this.albums = [];
+    this.doSearch(false, 1);
   }
 
   private showToast(message: string): void {
@@ -395,7 +360,7 @@ struct SearchPage {
                 .padding({ left: 24, right: 24 })
                 .height(36)
                 .margin({ top: 16 })
-                .onClick(() => this.loadSearchPage(this.currentPage, true))
+                .onClick(() => this.loadPage(this.currentPage, true))
             }
             .width('100%')
             .height('100%')
@@ -593,7 +558,7 @@ struct SearchPage {
                         this.AlbumCard(album)
                       }
                       .onClick(() => this.onAlbumClick(album))
-                    }, (album: AlbumViewModel) => `${this.currentPage}_${album.id}`)
+                    }, (album: AlbumViewModel) => `${album.id}`)
                   }
                   .columnsTemplate(this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr')
                   .columnsGap(10)
@@ -723,6 +688,29 @@ struct SearchPage {
         .backgroundColor($r('app.color.header_bg'))
         .backdropBlur(20)
         .zIndex(10)
+
+        // 搜索态常驻侧栏：上一页 / 设置 / 下一页，方向跟随智感握姿
+        if (this.hasSearched && this.keyword.trim().length > 0
+          && !/^\d+$/.test(this.keyword.trim())) {
+          SmartSideBar({
+            items: [
+              { label: '上一页', enabled: this.currentPage > 1 } as SideBarItemData,
+              { label: '设置', icon: $r('sys.symbol.gearshape') } as SideBarItemData,
+              { label: '下一页', enabled: this.currentPage < this.totalPages } as SideBarItemData
+            ],
+            onItemClick: (index: number) => {
+              if (index === 0) {
+                this.goToPage(this.currentPage - 1);
+              } else if (index === 1) {
+                this.showFilterSheet = true;
+              } else {
+                this.goToPage(this.currentPage + 1);
+              }
+            },
+            defaultDock: 1,
+            storageKey: 'searchSideBar'
+          })
+        }
       }
       .width('100%')
       .height('100%')
