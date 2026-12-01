@@ -214,10 +214,6 @@ export class DownloadService {
     if (this.running) return;
     this.running = true;
 
-    // 下载开始即申请长时任务：官方推荐「退后台前申请」（onBackground），但申请涉及通知授权弹窗
-    // 等异步流程，退后台瞬间才申请有竞态，下载开始即申请最稳；失败降级为仅前台下载
-    await this.ensureBackgroundRunning();
-
     try {
       while (this.hasPendingTasks()) {
         let task = this.getNextQueuedTask();
@@ -233,16 +229,20 @@ export class DownloadService {
             this.notifyUpdate();
             if (this.isAlbumAllDone(task.albumId)) {
               let count = this.albumTaskCount(task.albumId);
-              DownloadNotifier.notifyAlbumDone(task.albumId, task.albumName, count);
+              await DownloadNotifier.notifyAlbumDone(task.albumId, task.albumName, count);
               this.toastAlbumDone(task.albumName);
             }
+          } else if (!this.hasActiveAlbumTasks(task.albumId)) {
+            await DownloadNotifier.cancelAlbumProgress(task.albumId);
           }
         } catch (err) {
           if ((task.status as string) !== (DownloadStatus.PAUSED as string)) {
             task.status = DownloadStatus.ERROR;
             task.errorMsg = (err as Error).message || '未知错误';
             this.notifyUpdate();
-            DownloadNotifier.notifyTaskError(task.albumId, task.albumName, task.chapterName, task.errorMsg);
+            await DownloadNotifier.notifyTaskError(task.albumId, task.albumName, task.chapterName, task.errorMsg);
+          } else if (!this.hasActiveAlbumTasks(task.albumId)) {
+            await DownloadNotifier.cancelAlbumProgress(task.albumId);
           }
         }
         // 注意：单个章节被暂停/删除后不再 break——继续处理其余排队章节。
@@ -250,10 +250,13 @@ export class DownloadService {
         // 表现为「通知写着下载中，实际没有在下」（2026-11-26 修复）
       }
     } finally {
-      this.running = false;
-      // 队列排空立即释放长时任务，实况通知随之撤销
+      // 队列排空立即释放长时任务，实况通知随之撤销（先 flush 确保完成通知已发出）
       if (!this.hasPendingTasks()) {
-        this.stopBackgroundTask();
+        await this.stopBackgroundTask();
+      }
+      this.running = false;
+      if (this.hasPendingTasks()) {
+        this.processQueue();
       }
     }
   }
@@ -272,14 +275,7 @@ export class DownloadService {
     try {
       let context = getContext() as common.UIAbilityContext;
       // 通知授权：首次下载弹系统授权框；拒绝后发布静默失败，不影响下载本身
-      try {
-        let enabled = await notificationManager.isNotificationEnabled();
-        if (!enabled) {
-          await notificationManager.requestEnableNotification(context);
-        }
-      } catch (e) {
-        console.warn('[DownloadService] request notification enable failed: ' + JSON.stringify(e));
-      }
+      await DownloadNotifier.ensureNotificationEnabled();
 
       let info: wantAgent.WantAgentInfo = {
         wants: [{
@@ -344,9 +340,13 @@ export class DownloadService {
     }
   }
 
-  /** 释放长时任务（队列排空时调用）；实况通知随任务撤销 */
-  private stopBackgroundTask(): void {
+  /** 释放长时任务（队列排空时调用）；先等待通知串行队列排空再撤销实况通知 */
+  private async stopBackgroundTask(): Promise<void> {
     if (this.bgTaskId < 0 && DownloadNotifier.liveNotificationId < 0) return;
+    await DownloadNotifier.flush();
+    if (this.hasPendingTasks() || (this.bgTaskId < 0 && DownloadNotifier.liveNotificationId < 0)) {
+      return;
+    }
     let taskId = this.bgTaskId;
     this.bgTaskId = -1;
     DownloadNotifier.clearLiveTaskNotification();
@@ -354,16 +354,12 @@ export class DownloadService {
     try {
       if (taskId >= 0) {
         // 与 string[] 形式 startBackgroundRunning 配对的是带 continuousTaskId 的 stop（API 15+）
-        backgroundTaskManager.stopBackgroundRunning(context, taskId).catch((e: Error) => {
-          console.warn('[DownloadService] stop background running failed: ' + JSON.stringify(e));
-        });
+        await backgroundTaskManager.stopBackgroundRunning(context, taskId);
       } else {
-        backgroundTaskManager.stopBackgroundRunning(context).catch((e: Error) => {
-          console.warn('[DownloadService] stop background running failed: ' + JSON.stringify(e));
-        });
+        await backgroundTaskManager.stopBackgroundRunning(context);
       }
     } catch (e) {
-      console.warn('[DownloadService] stop background running error: ' + JSON.stringify(e));
+      console.warn('[DownloadService] stop background running failed: ' + JSON.stringify(e));
     }
   }
 
@@ -416,38 +412,56 @@ export class DownloadService {
       imgNames: imgNames,
     } as LibraryContext;
     task.totalImages = images.length;
-    // 章节内容与本地进度不符（服务端改版）时重置进度
-    if (task.completedImages > images.length) {
-      task.completedImages = 0;
+    // 先预扫本地仓库（阅读缓存/已下载文件），计算真正缺失的图片索引
+    let missingIndices: number[] = [];
+    if (this.library) {
+      for (let i = 0; i < images.length; i++) {
+        if (!this.library.hasImage(ctx, i)) {
+          missingIndices.push(i);
+        }
+      }
+    } else {
+      for (let i = 0; i < images.length; i++) {
+        missingIndices.push(i);
+      }
     }
+    task.completedImages = images.length - missingIndices.length;
     this.notifyUpdate();
+
+    // 全部图片已命中阅读缓存：跳过长时任务与进度通知，直接提交并标记为已下载
+    if (missingIndices.length === 0) {
+      if (this.library) {
+        this.library.commitChapter(ctx);
+        this.library.markDownloaded(ctx);
+      }
+      return;
+    }
+
+    if ((task.status as string) === (DownloadStatus.PAUSED as string)) {
+      return;
+    }
+    // 确有缺失图片需要网络拉取时才按需申请长时任务
+    await this.ensureBackgroundRunning();
+    if ((task.status as string) === (DownloadStatus.PAUSED as string)) {
+      return;
+    }
+
     DownloadNotifier.notifyAggregateProgress(task.albumId, task.albumName,
       this.buildProgressStats(task), true);
 
-    // 2. 逐张确保图片在统一仓库中（命中阅读缓存/已下载内容时零网络、零复制）
-    for (let i = 0; i < images.length; i++) {
+    // 2. 逐张下载缺失图片并落盘
+    for (let idx of missingIndices) {
       if ((task.status as string) === (DownloadStatus.PAUSED as string)) {
         break;
       }
 
-      let img: JmImageInfo = images[i];
+      let img: JmImageInfo = images[idx];
       task.currentImageName = img.img_name;
       this.notifyUpdate();
 
       try {
-        // 断点续传：仓库中已有该文件则直接计入完成
-        if (this.library && this.library.hasImage(ctx, i)) {
-          if (task.completedImages < i + 1) {
-            task.completedImages = i + 1;
-            this.notifyUpdate();
-          }
-          DownloadNotifier.notifyAggregateProgress(task.albumId, task.albumName,
-            this.buildProgressStats(task), false);
-          continue;
-        }
-
-        await this.downloadImage(ctx, i, img);
-        task.completedImages = i + 1;
+        await this.downloadImage(ctx, idx, img);
+        task.completedImages++;
         this.notifyUpdate();
         // 实况/普通进度通知：节流在通知器内部
         DownloadNotifier.notifyAggregateProgress(task.albumId, task.albumName,
@@ -535,6 +549,16 @@ export class DownloadService {
   private hasPendingTasks(): boolean {
     for (let task of this.tasks.values()) {
       if (task.status === DownloadStatus.QUEUED) return true;
+    }
+    return false;
+  }
+
+  private hasActiveAlbumTasks(albumId: number): boolean {
+    for (let task of this.tasks.values()) {
+      if (task.albumId === albumId
+        && (task.status === DownloadStatus.QUEUED || task.status === DownloadStatus.DOWNLOADING)) {
+        return true;
+      }
     }
     return false;
   }
