@@ -8,6 +8,7 @@
 import { ApiService } from '../network/ApiService';
 import { AlbumDao } from '../storage/AlbumDao';
 import { DataEntry, DataProvider } from './DataRepository';
+import { dataOf, parseTotal, parseTrailingNumber } from './FeedUtil';
 import { FeedSnapshot, feedToSnapshot } from './FeedSnapshot';
 
 export class SearchFeedProvider implements DataProvider {
@@ -39,24 +40,20 @@ export class SearchFeedProvider implements DataProvider {
     if (parsed === null) {
       return;
     }
-    let resp = await this.api.search(parsed.keyword, parsed.serverPage, parsed.order, parsed.time);
-    if (resp.code !== 200 || resp.data === undefined || resp.data === null) {
+    let data = dataOf(await this.api.search(parsed.keyword, parsed.serverPage, parsed.order, parsed.time));
+    if (data === null) {
       return;
     }
-    let total = parseInt(String(resp.data.total ?? '').replace(/,/g, ''), 10) || 0;
-    await AlbumDao.saveFeed(key, resp.data.content, total);
+    await AlbumDao.saveFeed(key, data.content, parseTotal(data.total));
   }
 
   /** 解析 key；返回 null 表示格式不对 */
   private parseKey(key: string): ParsedKey | null {
     // search:<keyword>:<order>:<time>:spN —— keyword 可能含 ':'，从右侧定位 spN
     let marker = ':sp';
+    let sp = parseTrailingNumber(key, marker);
     let idx = key.lastIndexOf(marker);
-    if (idx <= 0) {
-      return null;
-    }
-    let sp = Number(key.substring(idx + marker.length));
-    if (!Number.isFinite(sp) || sp < 1) {
+    if (sp < 1 || idx <= 0) {
       return null;
     }
     let head = key.substring(0, idx);                  // search:<keyword>:<order>:<time>
@@ -74,7 +71,7 @@ export class SearchFeedProvider implements DataProvider {
       keyword: keyword,
       order: order,
       time: time,
-      serverPage: Math.floor(sp)
+      serverPage: sp
     } as ParsedKey;
   }
 }

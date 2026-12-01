@@ -1,12 +1,14 @@
 import { ApiService } from '../network/ApiService';
 import { parseCommentRaw } from '../models/ComicAlbum';
-import { CommentPageData, CommentInfoRaw } from '../models/dto/ApiDto';
+import { CommentInfoRaw } from '../models/dto/ApiDto';
 import { CommentInfo } from '../models/ComicAlbum';
 import { CacheManager } from '../common/CacheManager';
 import { CommentItemComponent } from '../common/CommentItem';
 import { navPop } from '../common/NavHelper';
 import { CommentPageParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { CommentPageProvider, CommentPageSnapshot } from '../repository/CommentPageProvider';
 
 @Component
 struct AlbumCommentPage {
@@ -27,6 +29,7 @@ struct AlbumCommentPage {
   @State inputBarHeight: number = 88;
   private albumId: number = 0;
   private apiService: ApiService = ApiService.getInstance();
+  private repo: DataRepository = DataRepository.getInstance();
   private cache: CacheManager | null = null;
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
@@ -93,15 +96,17 @@ struct AlbumCommentPage {
     }
     this.isPulling = true;
     try {
-      let data: CommentPageData = await this.apiService.getComments('manhua', this.ownerId(), 1);
+      // 旧分页整批作废，否则新第 1 页会和旧分页拼出重复条目
       this.cache?.clearCommentPages('manhua', this.ownerId());
-      if (this.cache) {
-        this.cache.saveCommentPage('manhua', this.ownerId(), 1, JSON.stringify(data.list || []), data.total);
-      }
+      this.repo.clearType('commentPage');
+      let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
+        CommentPageProvider.key('manhua', this.ownerId(), 1), DataPolicy.RefreshBlocking);
       this.currentPage = 1;
-      if (!this.renderFromStore()) {
-        this.totalComments = data.total;
-        this.comments = (data.list || []).map((raw) => parseCommentRaw(raw));
+      if (snap !== null) {
+        this.totalComments = snap.total;
+      }
+      if (!this.renderFromStore() && snap !== null) {
+        this.comments = snap.comments;
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {
@@ -124,15 +129,12 @@ struct AlbumCommentPage {
     this.isLoading = this.comments.length === 0;
     try {
       let page = this.currentPage;
-      let data: CommentPageData = await this.apiService.getComments('manhua', this.ownerId(), page);
-      // 3. 先落库，再从库读回来渲染
-      if (this.cache) {
-        this.cache.saveCommentPage('manhua', this.ownerId(), page, JSON.stringify(data.list || []), data.total);
-      }
-      if (!this.renderFromStore()) {
-        // 落库不可用时兜底，保证页面有内容
-        this.totalComments = data.total;
-        this.comments = (data.list || []).map((raw) => parseCommentRaw(raw));
+      // repository 决定读缓存还是联网：缓存命中（未过期）直接返回
+      let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
+        CommentPageProvider.key('manhua', this.ownerId(), page), DataPolicy.LoadIfMissing);
+      if (!this.renderFromStore() && snap !== null) {
+        this.totalComments = snap.total;
+        this.comments = snap.comments;
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {
@@ -147,22 +149,17 @@ struct AlbumCommentPage {
     if (!this.hasMore || this.isLoadingMore) return;
     this.loadFailed = false;
     let page = this.currentPage + 1;
-    // 1. 本地已有这一页：直接用
-    if (this.cache && this.cache.loadCommentPage('manhua', this.ownerId(), page) !== null) {
-      this.currentPage = page;
-      this.renderFromStore();
-      return;
-    }
-    // 2. 本地缺失才走网络
     this.isLoadingMore = true;
     try {
-      let data: CommentPageData = await this.apiService.getComments('manhua', this.ownerId(), page);
-      if (this.cache) {
-        this.cache.saveCommentPage('manhua', this.ownerId(), page, JSON.stringify(data.list || []), data.total);
+      // repository 决定读缓存还是联网
+      let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
+        CommentPageProvider.key('manhua', this.ownerId(), page), DataPolicy.LoadIfMissing);
+      if (snap === null) {
+        return;
       }
       this.currentPage = page;
       if (!this.renderFromStore()) {
-        this.comments = this.comments.concat((data.list || []).map((raw) => parseCommentRaw(raw)));
+        this.comments = this.comments.concat(snap.comments);
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {

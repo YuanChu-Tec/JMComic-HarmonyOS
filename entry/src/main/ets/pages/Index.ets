@@ -14,10 +14,16 @@ import {
   AlbumViewModel, JmAlbumInfo, albumToJmAlbumInfo, respToJmAlbumInfo
 } from '../models/Album';
 import { parseCommentRaw } from '../models/ComicAlbum';
-import { JmPromoteSection, SearchResultData, CommentPageData, CommentInfoRaw,
-  FavoriteFolderItem, FavoriteAlbumItem, RespJmAlbumInfo,
+import {
+  CommentPageData, CommentInfoRaw, FavoriteFolderItem
 } from '../models/dto/ApiDto';
 import { CacheManager } from '../common/CacheManager';
+import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
+import { MoreFeedSnapshot } from '../repository/FeedUtil';
+import {
+  CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID
+} from '../repository/CommentPageProvider';
 import {
   CATEGORY_ALL, CATEGORY_DOUJIN, CATEGORY_SINGLE, CATEGORY_SHORT,
   CATEGORY_ANOTHER, CATEGORY_HANMAN, CATEGORY_MEIMAN,
@@ -75,12 +81,10 @@ struct HomePage {
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   /** 切回首页时递增：先渲染本地，再联网拉最新 */
   @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
-  private apiService: ApiService = ApiService.getInstance();
+  private repo: DataRepository = DataRepository.getInstance();
   private isTablet: boolean = (display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels) >= 600;
   /** 本地数据的落库时间，用来判断要不要刷新 */
   private localUpdatedAt: number = 0;
-  /** 刷新代号：每发起一轮 +1，晚到的旧响应据此丢弃，避免乱序落库把列表换回去 */
-  private feedSeq: number = 0;
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
 
@@ -118,54 +122,54 @@ struct HomePage {
     this.loadData();
   }
 
-  /** 从库里读并渲染，返回本地是否有可显示内容 */
+  /** 从 repository 读并渲染，返回本地是否有可显示内容 */
   private async renderFromStore(): Promise<boolean> {
-    let latest = await AlbumDao.loadFeed(FEED_HOME_LATEST);
-    let promote = await AlbumDao.loadFeed(FEED_HOME_PROMOTE);
+    let latest = await this.repo.get<HomeFeedSnapshot>('homeFeed',
+      FEED_HOME_LATEST, DataPolicy.LocalOnly);
+    let promote = await this.repo.get<HomeFeedSnapshot>('homeFeed',
+      FEED_HOME_PROMOTE, DataPolicy.LocalOnly);
+    return this.applySnapshots(latest, promote);
+  }
+
+  /** 快照 → 页面状态；latest 单分区，promote 多分区 */
+  private applySnapshots(
+    latest: HomeFeedSnapshot | null,
+    promote: HomeFeedSnapshot | null
+  ): boolean {
     let latestAlbums: JmAlbumInfo[] = [];
-    if (latest.sections.length > 0) {
-      latestAlbums = latest.sections[0].albums.map((album: ComicAlbum) => albumToJmAlbumInfo(album));
+    if (latest !== null && latest.sections.length > 0) {
+      latestAlbums = latest.sections[0].albums;
     }
     let sections: PromoteSectionVM[] = [];
-    for (let section of promote.sections) {
-      if (section.albums.length === 0) continue;
-      // /promote 的首段常常也叫「最新上传」，而首页顶部已经用 /latest 单独渲染了它。
-      // 两块同名列表来自两个接口、内容并不一致，会让人以为「最新上传」在不停切换。
-      if (section.title === '最新上传') continue;
-      sections.push({
-        key: section.key,
-        title: section.title,
-        albums: section.albums.map((album: ComicAlbum) => albumToJmAlbumInfo(album)),
-      });
+    if (promote !== null) {
+      for (let section of promote.sections) {
+        if (section.albums.length === 0) continue;
+        // /promote 的首段常常也叫「最新上传」，而首页顶部已经用 /latest 单独渲染了它。
+        // 两块同名列表来自两个接口、内容并不一致，会让人以为「最新上传」在不停切换。
+        if (section.title === '最新上传') continue;
+        sections.push({
+          key: section.key,
+          title: section.title,
+          albums: section.albums,
+        } as PromoteSectionVM);
+      }
     }
     this.latestAlbums = latestAlbums;
     this.sections = sections;
-    this.localUpdatedAt = Math.max(latest.updatedAt, promote.updatedAt);
+    let latestAt = latest !== null ? latest.updatedAt : 0;
+    let promoteAt = promote !== null ? promote.updatedAt : 0;
+    this.localUpdatedAt = Math.max(latestAt, promoteAt);
     return latestAlbums.length > 0 || sections.length > 0;
   }
 
-  /** 联网刷新：响应先落库，再从库读回来渲染 */
+  /** 联网刷新：repository 负责下载并落库，这里只读回渲染 */
   private async refresh(): Promise<void> {
-    let seq = ++this.feedSeq;
     try {
       let results = await Promise.all([
-        this.apiService.getPromote(),
-        this.apiService.getLatest()
+        this.repo.get<HomeFeedSnapshot>('homeFeed', FEED_HOME_LATEST, DataPolicy.RefreshBlocking),
+        this.repo.get<HomeFeedSnapshot>('homeFeed', FEED_HOME_PROMOTE, DataPolicy.RefreshBlocking)
       ]);
-      let promoteResp = results[0];
-      let latestResp = results[1];
-      // 请求期间又发起了更新的一轮：这轮的响应已过期，不能覆盖库和界面
-      if (seq !== this.feedSeq) {
-        return;
-      }
-      if (promoteResp.code === 200 && promoteResp.data) {
-        await AlbumDao.savePromoteFeed(FEED_HOME_PROMOTE, promoteResp.data as JmPromoteSection[]);
-      }
-      if (latestResp.code === 200 && latestResp.data) {
-        // 最新上传的接口不给总数，total 记 -1（未知）
-        await AlbumDao.saveFeed(FEED_HOME_LATEST, latestResp.data as RespJmAlbumInfo[], -1);
-      }
-      if (!await this.renderFromStore()) {
+      if (!this.applySnapshots(results[0], results[1])) {
         this.loadFailed = true;
       }
     } catch (err) {
@@ -193,35 +197,21 @@ struct HomePage {
       return;
     }
     this.isPulling = true;
-    let seq = ++this.feedSeq;
     try {
       let results = await Promise.all([
-        this.apiService.getPromote(),
-        this.apiService.getLatest()
+        this.repo.get<HomeFeedSnapshot>('homeFeed', FEED_HOME_LATEST, DataPolicy.RefreshBlocking),
+        this.repo.get<HomeFeedSnapshot>('homeFeed', FEED_HOME_PROMOTE, DataPolicy.RefreshBlocking)
       ]);
-      let promoteResp = results[0];
-      let latestResp = results[1];
-      // 请求期间又发起了更新的一轮：这轮的响应已过期，不能覆盖库和界面
-      if (seq !== this.feedSeq) {
+      let latest = results[0];
+      let promote = results[1];
+      if (latest === null && promote === null) {
+        this.showToast('刷新失败，已保留本地内容');
         return;
       }
-      let landed = false;
-      if (promoteResp.code === 200 && promoteResp.data) {
-        await AlbumDao.savePromoteFeedKeepList(FEED_HOME_PROMOTE, promoteResp.data as JmPromoteSection[]);
-        landed = true;
-      }
-      if (latestResp.code === 200 && latestResp.data) {
-        // 最新上传的接口不给总数，total 记 -1（未知）
-        await AlbumDao.saveFeedKeepList(FEED_HOME_LATEST, latestResp.data as RespJmAlbumInfo[], -1);
-        landed = true;
-      }
-      if (landed) {
-        // 源列表成员变了，分区「更多」的旧分页不再对应同一份列表
-        await AlbumDao.clearFeedPrefix(MORE_FEED_PREFIX);
-        await this.renderFromStore();
-      } else {
-        this.showToast('刷新失败，已保留本地内容');
-      }
+      // 源列表成员变了，分区「更多」的旧分页不再对应同一份列表
+      await AlbumDao.clearFeedPrefix(MORE_FEED_PREFIX);
+      this.repo.clearType('moreFeed');
+      this.applySnapshots(latest, promote);
     } catch (err) {
       console.error('[HomePage] pull refresh error:', JSON.stringify(err));
       this.showToast('刷新失败，已保留本地内容');
@@ -446,6 +436,7 @@ struct ProfilePage {
   private tabsController: TabsController = new TabsController();
   private outerScroller: Scroller = new Scroller();
   private apiService: ApiService = ApiService.getInstance();
+  private repo: DataRepository = DataRepository.getInstance();
   private cache: CacheManager | null = null;
   private loadedUsername: string = '';
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
@@ -607,18 +598,6 @@ struct ProfilePage {
     return albums.length > 0;
   }
 
-  /** 收藏项 → 列表项（字段与 RespJmAlbumInfo 兼容，落库用） */
-  private favoriteToInfo(item: FavoriteAlbumItem): RespJmAlbumInfo {
-    return {
-      id: item.id,
-      name: item.name,
-      author: item.author,
-      image: item.image,
-      description: item.description,
-      category: item.category,
-    };
-  }
-
   async loadFavorites(force: boolean = false): Promise<void> {
     if (!force && this.favIsFetching) return;
     let seq = ++this.favRequestSeq;
@@ -648,38 +627,20 @@ struct ProfilePage {
           this.favCurrentPage = 1;
           page = 1;
         }
-      } else {
-        let cached = await AlbumDao.loadFeed(`${prefix}${page}`);
-        if (seq !== this.favRequestSeq) return;
-        if (cached.sections.length > 0 && cached.sections[0].albums.length > 0) {
-          await this.renderFavoritesFromStore();
-          this.favHasMore = cached.sections[0].albums.length >= PAGE_SIZE_FAVORITE;
-          return;
-        }
       }
-      // 2. 本地缺失才走网络
-      let resp = await this.apiService.getFavorites(page, this.favCurrentFolderId, this.favOrder);
+      // 2. repository 决定读本地还是联网：本地有就直接返回，没有才下载落库
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('favoriteFeed',
+        `${prefix}${page}`, DataPolicy.LoadIfMissing);
       if (seq !== this.favRequestSeq) return;
-      if (resp.code === 200 && resp.data) {
-        let pageData = resp.data;
-        this.favTotal = pageData.total;
-        // 3. 先落库（收藏夹清单单独存一条），再从库读回来渲染
-        let items: RespJmAlbumInfo[] = pageData.list.map((item: FavoriteAlbumItem) => this.favoriteToInfo(item));
-        await AlbumDao.saveFeed(`${prefix}${page}`, items, pageData.total);
-        if (seq !== this.favRequestSeq) return;
-        let fetchedFolders = normalizeFavoriteFolders(pageData.folder_list);
-        if (fetchedFolders.length > 0 || this.favCurrentFolderId === '0') {
-          this.favFolders = fetchedFolders;
-          if (this.cache) {
-            this.cache.saveFavoriteFolders(this.loadedUsername, fetchedFolders);
-          }
-        }
-        await this.renderFavoritesFromStore();
-        this.favHasMore = pageData.list.length >= PAGE_SIZE_FAVORITE;
-        // 第一页确认空（该收藏夹本来就没内容）→ 清屏显空态
-        if (page === 1 && items.length === 0) {
-          this.favAlbums = [];
-        }
+      if (snapshot === null) {
+        return;
+      }
+      this.favTotal = snapshot.total;
+      await this.renderFavoritesFromStore();
+      this.favHasMore = snapshot.albums.length >= PAGE_SIZE_FAVORITE;
+      // 第一页确认空（该收藏夹本来就没内容）→ 清屏显空态
+      if (page === 1 && snapshot.albums.length === 0) {
+        this.favAlbums = [];
       }
     } catch (err) {
       if (seq !== this.favRequestSeq) return;
@@ -986,35 +947,27 @@ struct ProfilePage {
     let failed = true;
     try {
       let favPrefix = this.favPrefix();
-      let favResp = await this.apiService.getFavorites(1, this.favCurrentFolderId, this.favOrder);
-      if (favResp.code === 200 && favResp.data) {
-        let pageData = favResp.data;
-        let items: RespJmAlbumInfo[] = pageData.list.map((item: FavoriteAlbumItem) => this.favoriteToInfo(item));
-        // 旧分页不再对应这份收藏夹，整批作废后只写新的第一页
-        await AlbumDao.clearFeedPrefix(favPrefix);
-        await AlbumDao.saveFeedKeepList(`${favPrefix}1`, items, pageData.total);
-        this.favTotal = pageData.total;
+      // 旧分页不再对应这份收藏夹，整批作废后只重拉第一页
+      await AlbumDao.clearFeedPrefix(favPrefix);
+      this.repo.clearType('favoriteFeed');
+      let favSnap = await this.repo.get<MoreFeedSnapshot>('favoriteFeed',
+        `${favPrefix}1`, DataPolicy.RefreshBlocking);
+      if (favSnap !== null) {
+        this.favTotal = favSnap.total;
         this.favCurrentPage = 1;
-        this.favHasMore = pageData.list.length >= PAGE_SIZE_FAVORITE;
-        let fetchedFolders = normalizeFavoriteFolders(pageData.folder_list);
-        if (fetchedFolders.length > 0 || this.favCurrentFolderId === '0') {
-          this.favFolders = fetchedFolders;
-          if (this.cache) {
-            this.cache.saveFavoriteFolders(this.loadedUsername, fetchedFolders);
-          }
-        }
+        this.favHasMore = favSnap.albums.length >= PAGE_SIZE_FAVORITE;
         await this.renderFavoritesFromStore();
         failed = false;
       }
 
       let watchPrefix = this.watchPrefix();
-      let watchResp = await this.apiService.getWatchList(1);
-      if (watchResp.code === 200 && watchResp.data) {
-        let items: RespJmAlbumInfo[] = watchResp.data.list;
-        await AlbumDao.clearFeedPrefix(watchPrefix);
-        await AlbumDao.saveFeedKeepList(`${watchPrefix}1`, items, -1);
+      await AlbumDao.clearFeedPrefix(watchPrefix);
+      this.repo.clearType('watchFeed');
+      let watchSnap = await this.repo.get<MoreFeedSnapshot>('watchFeed',
+        `${watchPrefix}1`, DataPolicy.RefreshBlocking);
+      if (watchSnap !== null) {
         this.watchCurrentPage = 1;
-        this.watchHasMore = items.length > 0;
+        this.watchHasMore = watchSnap.albums.length > 0;
         await this.renderWatchFromStore();
         failed = false;
       }
@@ -1053,27 +1006,19 @@ struct ProfilePage {
           this.watchCurrentPage = 1;
           page = 1;
         }
-      } else {
-        let cached = await AlbumDao.loadFeed(`${prefix}${page}`);
-        if (cached.sections.length > 0 && cached.sections[0].albums.length > 0) {
-          await this.renderWatchFromStore();
-          this.watchHasMore = cached.sections[0].albums.length > 0;
-          return;
-        }
       }
-      // 2. 本地缺失才走网络
-      let resp = await this.apiService.getWatchList(page);
-      if (resp.code === 200 && resp.data) {
-        let items = resp.data.list;
-        // 3. 先落库，再从库读回来渲染
-        await AlbumDao.saveFeed(`${prefix}${page}`, items, -1);
-        await this.renderWatchFromStore();
-        // 无新数据时停止加载
-        this.watchHasMore = items.length > 0;
-        // 第一页确认空（没有任何历史）→ 清屏显空态
-        if (page === 1 && items.length === 0) {
-          this.watchAlbums = [];
-        }
+      // 2. repository 决定读本地还是联网：本地有就直接返回，没有才下载落库
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('watchFeed',
+        `${prefix}${page}`, DataPolicy.LoadIfMissing);
+      if (snapshot === null) {
+        return;
+      }
+      await this.renderWatchFromStore();
+      // 无新数据时停止加载
+      this.watchHasMore = snapshot.albums.length > 0;
+      // 第一页确认空（没有任何历史）→ 清屏显空态
+      if (page === 1 && snapshot.albums.length === 0) {
+        this.watchAlbums = [];
       }
     } catch (err) {
       console.error('[ProfilePage] loadWatchHistory error:', JSON.stringify(err));
@@ -1869,6 +1814,7 @@ struct CategoryPage {
   /** 切回分类页时递增，按新的 TTL 重新判断 */
   @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
   private apiService: ApiService = ApiService.getInstance();
+  private repo: DataRepository = DataRepository.getInstance();
   private cache: CacheManager | null = null;
   /** 本地列表最近一次落库时间，用来判断是否过期 */
   private localUpdatedAt: number = 0;
@@ -1966,46 +1912,29 @@ struct CategoryPage {
     // 否则首屏进网络分支时 isLoading 已是 true，会被自己拦死
     let page = this.currentPage;
     let pageKey = `${this.pagePrefix}${page}`;
-    // 1. 本地已有这一页：直接用
-    let cached = await AlbumDao.loadFeed(pageKey);
-    if (cached.sections.length > 0 && cached.sections[0].albums.length > 0) {
-      await this.renderFromStore();
-      this.hasMore = cached.sections[0].albums.length >= 20;
-      this.isLoading = false;
-      return;
-    }
-    // 2. 本地缺失才走网络
     // 只有页面上还没有内容（首次启动）才进加载态；换分类 / 排序 / 过期重拉时
     // 已有内容就静默替换，翻页（page > 1）仍显示底部加载条
     this.isLoading = page > 1 || this.albums.length === 0;
     this.loadFailed = false;
     try {
-      let resp = await this.apiService.getCategoryList(
-        this.currentCategory,
-        this.currentOrder,
-        page
-      );
-
-      console.info(`[CategoryPage] getCategoryList resp: code=${resp.code}, data type=${typeof resp.data}`);
-      if (resp.code === 200 && resp.data) {
-        let data = resp.data as SearchResultData;
-        console.info(`[CategoryPage] data.total=${data.total}, content length=${data.content?.length}`);
-        // 3. 先落库，再从库读回来渲染
-        await AlbumDao.saveFeed(pageKey, data.content, parseInt(data.total) || 0);
-        if (this.cache) {
-          this.cache.saveLastCategory(this.currentCategory);
-          this.cache.saveLastOrder(this.currentOrder);
-        }
-        await this.renderFromStore();
-        this.hasMore = data.content.length >= 20;
-        // 接口确认第一页就是空（这个分类确实没有内容）→ 清屏显空态，
-        // 否则「本地读不到不清空」会把上一个分类的列表一直留在屏上
-        if (page === 1 && data.content.length === 0) {
-          this.albums = [];
-        }
-      } else {
-        console.error(`[CategoryPage] getCategoryList failed: code=${resp.code}, message=${resp.message}`);
+      // repository 内部决定读本地还是联网：本地有就直接返回，没有才下载落库
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('categoryFeed',
+        pageKey, DataPolicy.LoadIfMissing);
+      if (snapshot === null) {
+        console.error('[CategoryPage] loadAlbums failed: no data');
         this.loadFailed = true;
+        return;
+      }
+      if (this.cache) {
+        this.cache.saveLastCategory(this.currentCategory);
+        this.cache.saveLastOrder(this.currentOrder);
+      }
+      await this.renderFromStore();
+      this.hasMore = snapshot.albums.length >= 20;
+      // 第一页确认空（这个分类确实没有内容）→ 清屏显空态，
+      // 否则「本地读不到不清空」会把上一个分类的列表一直留在屏上
+      if (page === 1 && snapshot.albums.length === 0) {
+        this.albums = [];
       }
     } catch (err) {
       console.error('loadAlbums error:', JSON.stringify(err));
@@ -2054,17 +1983,17 @@ struct CategoryPage {
     }
     this.isPulling = true;
     try {
-      let resp = await this.apiService.getCategoryList(this.currentCategory, this.currentOrder, 1);
-      let data = resp.code === 200 && resp.data ? resp.data as SearchResultData : null;
-      if (data === null) {
+      // 旧分页不再对应这份列表，整批作废后只重拉第一页
+      await AlbumDao.clearFeedPrefix(this.pagePrefix);
+      this.repo.clearType('categoryFeed');
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('categoryFeed',
+        `${this.pagePrefix}1`, DataPolicy.RefreshBlocking);
+      if (snapshot === null) {
         this.getUIContext().getPromptAction().showToast({ message: '刷新失败，已保留本地内容', duration: 2000 });
         return;
       }
-      // 旧分页不再对应这份列表，整批作废后只写新的第一页
-      await AlbumDao.clearFeedPrefix(this.pagePrefix);
-      await AlbumDao.saveFeedKeepList(`${this.pagePrefix}1`, data.content, parseInt(data.total) || 0);
       this.currentPage = 1;
-      this.hasMore = data.content.length >= 20;
+      this.hasMore = snapshot.albums.length >= 20;
       await this.renderFromStore();
     } catch (err) {
       console.error('[CategoryPage] pull refresh error:', JSON.stringify(err));
@@ -2358,6 +2287,7 @@ struct ForumPage {
   ];
 
   private cache: CacheManager | null = null;
+  private repo: DataRepository = DataRepository.getInstance();
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
 
@@ -2409,14 +2339,12 @@ struct ForumPage {
     this.isLoading = this.comments.length === 0;
     try {
       let page = this.currentPage;
-      let data: CommentPageData = await this.apiService.getComments(this.currentMode, '', page);
-      // 3. 先落库，再从库读回来渲染
-      if (this.cache) {
-        this.cache.saveCommentPage(this.currentMode, 'forum', page, JSON.stringify(data.list || []), data.total);
-      }
-      if (!this.renderFromStore()) {
-        this.totalComments = data.total;
-        this.comments = (data.list || []).map((raw) => parseCommentRaw(raw));
+      // repository 决定读缓存还是联网：缓存命中（未过期）直接返回
+      let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
+        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.LoadIfMissing);
+      if (!this.renderFromStore() && snap !== null) {
+        this.totalComments = snap.total;
+        this.comments = snap.comments;
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {
@@ -2431,22 +2359,16 @@ struct ForumPage {
     if (!this.hasMore || this.isLoadingMore) return;
     this.loadFailed = false;
     let page = this.currentPage + 1;
-    // 1. 本地已有这一页：直接用
-    if (this.cache && this.cache.loadCommentPage(this.currentMode, 'forum', page) !== null) {
-      this.currentPage = page;
-      this.renderFromStore();
-      return;
-    }
-    // 2. 本地缺失才走网络
     this.isLoadingMore = true;
     try {
-      let data: CommentPageData = await this.apiService.getComments(this.currentMode, '', page);
-      if (this.cache) {
-        this.cache.saveCommentPage(this.currentMode, 'forum', page, JSON.stringify(data.list || []), data.total);
+      let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
+        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.LoadIfMissing);
+      if (snap === null) {
+        return;
       }
       this.currentPage = page;
       if (!this.renderFromStore()) {
-        this.comments = this.comments.concat((data.list || []).map((raw) => parseCommentRaw(raw)));
+        this.comments = this.comments.concat(snap.comments);
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {
@@ -2478,15 +2400,17 @@ struct ForumPage {
     }
     this.isPulling = true;
     try {
-      let data: CommentPageData = await this.apiService.getComments(this.currentMode, '', 1);
-      this.cache?.clearCommentPages(this.currentMode, 'forum');
-      if (this.cache) {
-        this.cache.saveCommentPage(this.currentMode, 'forum', 1, JSON.stringify(data.list || []), data.total);
-      }
+      // 旧分页整批作废，否则新第 1 页会和旧分页拼出重复条目
+      this.cache?.clearCommentPages(this.currentMode, FORUM_OWNER_ID);
+      this.repo.clearType('commentPage');
+      let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
+        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, 1), DataPolicy.RefreshBlocking);
       this.currentPage = 1;
-      if (!this.renderFromStore()) {
-        this.totalComments = data.total;
-        this.comments = (data.list || []).map((raw) => parseCommentRaw(raw));
+      if (snap !== null) {
+        this.totalComments = snap.total;
+      }
+      if (!this.renderFromStore() && snap !== null) {
+        this.comments = snap.comments;
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {

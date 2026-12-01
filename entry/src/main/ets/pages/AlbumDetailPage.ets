@@ -16,6 +16,8 @@ import { navPush, navPop, navReplace } from '../common/NavHelper';
 import { AlbumDetailParams, ImageViewerParams, SearchPageParams, CommentPageParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
 import { FavoriteFolderDialog, loadLatestFavoriteFolders, normalizeFavoriteFolders } from '../common/FavoriteFolderDialog';
+import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { AlbumDetailSnapshot } from '../repository/AlbumDetailProvider';
 
 interface SeriesItem {
   id: number;
@@ -75,6 +77,7 @@ struct AlbumDetailPage {
   private lastReadChapterId: string = '';
   private albumId: number = 0;
   private apiService: ApiService = ApiService.getInstance();
+  private repo: DataRepository = DataRepository.getInstance();
   private cacheManager: CacheManager | null = null;
   private favCheckedId: number = -1; // 已经做过二次校验的 albumId，避免重复请求
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
@@ -145,30 +148,27 @@ struct AlbumDetailPage {
   }
 
   async loadDetail(force: boolean = false): Promise<void> {
+    let key = `album:${this.albumId}`;
     try {
-      // 1. 本地优先：有章节目录就先渲染，过期才后台刷新
-      let local = await AlbumDao.load(this.albumId);
-      let hasLocal = local !== null && local.chapters.length > 0;
-      if (local !== null) {
-        this.renderAlbum(local);
+      // 1. 本地优先：有章节目录就先渲染，过期才刷新
+      let local = await this.repo.get<AlbumDetailSnapshot>('albumDetail', key, DataPolicy.LocalOnly);
+      let album = local !== null ? local.album : null;
+      let hasLocal = album !== null && album.chapters.length > 0;
+      if (album !== null) {
+        this.renderAlbum(album);
       }
-      this.isLoading = local === null;
+      this.isLoading = album === null;
       // fetchedAt === 0 表示统计与关联推荐从未拉过（清过缓存 / 老版本升级），
       // 此时本地必然没有 related，补一次联网，不等 TTL 到期
-      let relatedMissing = local !== null && local.fetchedAt === 0;
-      if (!force && hasLocal && local !== null && !relatedMissing
-        && Date.now() - local.updatedAt <= CacheManager.feedTtlMs()) {
+      let relatedMissing = album !== null && album.fetchedAt === 0;
+      if (!force && hasLocal && album !== null && !relatedMissing
+        && Date.now() - album.updatedAt <= CacheManager.feedTtlMs()) {
         return;
       }
-      // 2. 本地缺失（或过期）才走网络
-      let resp = await this.apiService.getAlbumDetail(this.albumId);
-      if (resp.code === 200 && resp.data) {
-        // 3. 先落库，再从库读回来渲染
-        await AlbumDao.saveFromDetail(resp.data as JmAlbumDetail);
-        let stored = await AlbumDao.load(this.albumId);
-        if (stored !== null) {
-          this.renderAlbum(stored);
-        }
+      // 2. 需要刷新：repository 负责下载并落库，这里只读回渲染
+      let snap = await this.repo.get<AlbumDetailSnapshot>('albumDetail', key, DataPolicy.RefreshBlocking);
+      if (snap !== null) {
+        this.renderAlbum(snap.album);
       }
     } catch (err) {
       console.error('loadDetail error:', JSON.stringify(err));

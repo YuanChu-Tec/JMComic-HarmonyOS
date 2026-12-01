@@ -3,6 +3,7 @@ import { ApiService } from '../network/ApiService';
 import { DownloadService, ChapterDownloadInfo } from '../network/DownloadService';
 import { CacheManager } from '../common/CacheManager';
 import { ComicLibrary, LibraryContext } from '../common/ComicLibrary';
+import { ChapterMetaService } from '../repository/ChapterMetaService';
 import { JmImageInfo, FavoriteAlbumItem, FavoriteFolderItem, PictureData } from '../models/dto/ApiDto';
 import { AlbumDao } from '../storage/AlbumDao';
 import { navPop } from '../common/NavHelper';
@@ -398,34 +399,15 @@ struct ImageViewerPage {
 
       // ① 本地秒显：先用仓库当前版本的元数据构造列表，立即显示已缓存 PNG
       let localCtx = this.library.getCurrentContext(this.photoId);
-      let localLoaded = false;
       if (localCtx && localCtx.imgNames.length > 0) {
         this.applyContext(localCtx, false);
-        localLoaded = true;
         console.info(`[ImageViewer] local instant load: ${this.photoId}, cached=${this.library.cachedImageCount(localCtx)}/${localCtx.imgNames.length}`);
       }
 
-      // ② 本地 PNG 齐全就不再请求服务器元数据：换版/补页只由「清空图片仓库」主动驱动，
-      //    不在每次进章节时比对网络。本地缺页才拉一次元数据补齐。
-      let localComplete = false;
-      if (localCtx !== null) {
-        localComplete = localLoaded && this.library.cachedImageCount(localCtx) >= localCtx.imgNames.length;
-      }
-      let data: PictureData | null = null;
-      if (localComplete) {
-        console.info(`[ImageViewer] local complete, skip server meta: ${this.photoId}`);
-      } else {
-        try {
-          // 元数据只落 ComicLibrary 的 meta.json（整章下载完成后由 commit 写入），不在库里另存一份
-          data = await this.apiService.getChapterPictures(this.photoId, this.scrambleId);
-        } catch (err) {
-          if (!localLoaded) {
-            // ArkTS 限制：不能把任意类型抛出去，统一包成 Error
-            throw err instanceof Error ? err : new Error(String(err));
-          }
-          console.warn(`[ImageViewer] server meta fetch failed, continue with local: ${JSON.stringify(err)}`);
-        }
-      }
+      // ② 本地 PNG 齐全就不请求服务器元数据：换版/补页只由「清空图片仓库」主动驱动，
+      //    不在每次进章节时比对网络。缺页才拉一次元数据补齐（规则在 ChapterMetaService 里）
+      let data: PictureData | null =
+        await ChapterMetaService.getInstance().ensure(this.library, this.photoId, this.scrambleId, localCtx);
 
       if (gen !== this.chapterGeneration) return;
       if (!data || !data.pictures || !data.pictures.images) {

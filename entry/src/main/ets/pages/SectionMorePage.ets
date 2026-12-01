@@ -1,9 +1,7 @@
 import { display } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { ApiService } from '../network/ApiService';
-import { JmAlbumInfo, albumToJmAlbumInfo } from '../models/Album';
-import { RespJmAlbumInfo, JmPromoteSection } from '../models/dto/ApiDto';
-import { ComicAlbum } from '../models/ComicAlbum';
+
+import { JmAlbumInfo } from '../models/Album';
 import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
 import { AlbumDao } from '../storage/AlbumDao';
 import { CacheManager } from '../common/CacheManager';
@@ -13,6 +11,9 @@ import { navPop } from '../common/NavHelper';
 // 参数形状复用中央定义（原本地 interface SectionMorePageParams）
 import { SectionMoreParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
+import { MoreFeedSnapshot } from '../repository/FeedUtil';
 
 const MORE_TAG: string = 'SectionMore';
 
@@ -39,7 +40,7 @@ struct SectionMorePage {
   private sectionKey: string = '';
   /** 更多页在库里的键前缀：more:{feedKey}:{sectionKey}:p */
   private morePrefix: string = '';
-  private apiService: ApiService = ApiService.getInstance();
+  private repo: DataRepository = DataRepository.getInstance();
   /** 本地列表最近一次落库时间，用来判断是否过期 */
   private localUpdatedAt: number = 0;
   private isTablet: boolean = (display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels) >= 600;
@@ -107,26 +108,29 @@ struct SectionMorePage {
     return Date.now() - this.localUpdatedAt > CacheManager.feedTtlMs();
   }
 
-  /** 从库里拼出整个列表：源列表分区（首屏）+ 已落库的更多页 */
+  /** 从 repository 拼出整个列表：源分区（首屏）+ 已落库的更多页 */
   private async renderFromStore(): Promise<boolean> {
-    let albums: ComicAlbum[] = [];
-    let source = await AlbumDao.loadFeed(this.feedKey);
-    this.localUpdatedAt = source.updatedAt;
-    for (let section of source.sections) {
-      if (section.key === this.sectionKey) {
-        albums = albums.concat(section.albums);
-        break;
+    let albums: JmAlbumInfo[] = [];
+    let source = await this.repo.get<HomeFeedSnapshot>('homeFeed', this.feedKey, DataPolicy.LocalOnly);
+    if (source !== null) {
+      this.localUpdatedAt = source.updatedAt;
+      for (let section of source.sections) {
+        if (section.key === this.sectionKey) {
+          albums = albums.concat(section.albums);
+          break;
+        }
       }
     }
     let pages = await this.loadedPageNumbers();
     for (let page of pages) {
-      let snapshot = await AlbumDao.loadFeed(`${this.morePrefix}${page}`);
-      if (snapshot.sections.length > 0) {
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('moreFeed',
+        `${this.morePrefix}${page}`, DataPolicy.LocalOnly);
+      if (snapshot !== null) {
         this.localUpdatedAt = Math.max(this.localUpdatedAt, snapshot.updatedAt);
-        albums = albums.concat(snapshot.sections[0].albums);
+        albums = albums.concat(snapshot.albums);
       }
     }
-    this.albums = this.dedupeAlbums(albums.map((album: ComicAlbum) => albumToJmAlbumInfo(album)));
+    this.albums = this.dedupeAlbums(albums);
     return this.albums.length > 0;
   }
 
@@ -159,52 +163,17 @@ struct SectionMorePage {
     if (!this.hasMore) return;
     let page = this.currentPage;
     let pageKey = `${this.morePrefix}${page}`;
-    // 1. 本地已有这一页：直接用，不联网
-    let cached = await AlbumDao.loadFeed(pageKey);
-    if (cached.sections.length > 0 && cached.sections[0].albums.length > 0) {
-      await this.renderFromStore();
-      this.currentPage = page + 1;
-      this.isLoading = false;
-      return;
-    }
-    // 2. 本地缺失才走网络
     // 首屏无内容 → 全屏加载态；翻页已有内容 → 只显示底部加载条
     this.isLoading = page > 1 || this.albums.length === 0;
     this.loadFailed = false;
     try {
-      let items: RespJmAlbumInfo[] = [];
-      if (this.source === SECTION_SOURCE_LATEST) {
-        let resp = await this.apiService.getLatest(page);
-        hilog.info(0, MORE_TAG, `latest page=${page} code=${resp.code} dataLen=${resp.data ? (resp.data as RespJmAlbumInfo[]).length : -1}`);
-        if (resp.code === 200 && resp.data) {
-          items = resp.data as RespJmAlbumInfo[];
-        } else {
-          this.loadFailed = true;
-        }
-      } else {
-        let resp = await this.apiService.getPromote(page);
-        let sections = resp.code === 200 && resp.data ? resp.data as JmPromoteSection[] : [];
-        let matched = sections.filter((s: JmPromoteSection) => s.title === this.sectionTitle);
-        hilog.info(0, MORE_TAG, `promote page=${page} code=${resp.code} sections=${sections.map((s: JmPromoteSection) => `${s.title}(${s.content ? s.content.length : 0})`).join('|')} matched=${matched.length}`);
-        if (resp.code === 200 && resp.data) {
-          for (let section of sections) {
-            if (section.title === this.sectionTitle) {
-              items = section.content || [];
-              break;
-            }
-          }
-        } else {
-          this.loadFailed = true;
-        }
-      }
-      if (this.loadFailed) return;
-      if (items.length === 0) {
-        this.hasMore = false;
+      // repository 内部处理：本地有就用本地，没有才下载并落库
+      let before = this.albums.length;
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('moreFeed', pageKey, DataPolicy.LoadIfMissing);
+      if (snapshot === null) {
+        this.loadFailed = true;
         return;
       }
-      // 3. 先落库，再从库读回来渲染
-      let before = this.albums.length;
-      await AlbumDao.saveFeed(pageKey, items, -1);
       await this.renderFromStore();
       this.currentPage = page + 1;
       if (this.albums.length <= before) {
@@ -238,34 +207,17 @@ struct SectionMorePage {
     }
     this.isPulling = true;
     try {
-      let items: RespJmAlbumInfo[] | null = null;
-      if (this.source === SECTION_SOURCE_LATEST) {
-        let resp = await this.apiService.getLatest(0);
-        if (resp.code === 200 && resp.data) {
-          items = resp.data as RespJmAlbumInfo[];
-        }
-      } else {
-        let resp = await this.apiService.getPromote(0);
-        if (resp.code === 200 && resp.data) {
-          items = [];
-          for (let section of resp.data as JmPromoteSection[]) {
-            if (section.title === this.sectionTitle) {
-              items = section.content || [];
-              break;
-            }
-          }
-        }
-      }
-      if (items === null) {
+      // 该分区从第 0 页重拉：先清掉更多页的落库与缓存，再强制下载
+      await AlbumDao.clearFeedPrefix(this.morePrefix);
+      this.repo.clearType('moreFeed');
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('moreFeed',
+        `${this.morePrefix}0`, DataPolicy.Refresh);
+      if (snapshot === null) {
         this.getUIContext().getPromptAction().showToast({ message: '刷新失败，已保留本地内容', duration: 2000 });
         return;
       }
-      await AlbumDao.clearFeedPrefix(this.morePrefix);
-      if (items.length > 0) {
-        await AlbumDao.saveFeedKeepList(`${this.morePrefix}0`, items, -1);
-      }
       this.currentPage = 1;
-      this.hasMore = items.length > 0;
+      this.hasMore = snapshot.albums.length > 0;
       await this.renderFromStore();
     } catch (err) {
       console.error('[SectionMorePage] pull refresh error:', JSON.stringify(err));

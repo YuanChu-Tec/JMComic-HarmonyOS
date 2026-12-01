@@ -8,6 +8,12 @@ import { CacheManager } from '../common/CacheManager';
 import { AppDatabase } from '../storage/AppDatabase';
 import { DataRepository } from '../repository/DataRepository';
 import { SearchFeedProvider } from '../repository/SearchFeedProvider';
+import { HomeFeedProvider, MoreFeedProvider } from '../repository/HomeFeedProvider';
+import {
+  FavoriteFeedProvider, WatchFeedProvider, CategoryFeedProvider
+} from '../repository/UserFeedProvider';
+import { AlbumDetailProvider } from '../repository/AlbumDetailProvider';
+import { CommentPageProvider } from '../repository/CommentPageProvider';
 
 const DOMAIN = 0x0000;
 
@@ -19,6 +25,13 @@ export default class EntryAbility extends UIAbility {
     // 注册数据提供者：页面统一通过 DataRepository 读数据
     let repo = DataRepository.getInstance();
     repo.register(new SearchFeedProvider());
+    repo.register(new HomeFeedProvider());
+    repo.register(new MoreFeedProvider());
+    repo.register(new FavoriteFeedProvider());
+    repo.register(new WatchFeedProvider());
+    repo.register(new CategoryFeedProvider());
+    repo.register(new AlbumDetailProvider());
+    repo.register(new CommentPageProvider());
   }
 
   onConfigurationUpdate(config: Configuration): void {
