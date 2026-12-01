@@ -399,8 +399,10 @@ struct ImageViewerPage {
 
       // ① 本地秒显：先用仓库当前版本的元数据构造列表，立即显示已缓存 PNG
       let localCtx = this.library.getCurrentContext(this.photoId);
+      let localLoaded = false;
       if (localCtx && localCtx.imgNames.length > 0) {
         this.applyContext(localCtx, false);
+        localLoaded = true;
         console.info(`[ImageViewer] local instant load: ${this.photoId}, cached=${this.library.cachedImageCount(localCtx)}/${localCtx.imgNames.length}`);
       }
 

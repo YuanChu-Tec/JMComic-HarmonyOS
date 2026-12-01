@@ -125,13 +125,13 @@ struct AlbumCommentPage {
       this.isLoading = false;
       return;
     }
-    // 2. 本地缺失才走网络；页面上已有评论时静默替换，不再进加载态
+    // 2. 本地缺失或已过期才走网络；页面上已有评论时静默替换，不再进加载态
     this.isLoading = this.comments.length === 0;
     try {
       let page = this.currentPage;
-      // repository 决定读缓存还是联网：缓存命中（未过期）直接返回
+      // 走到这里说明本地没有可用数据（renderFromStore 用 TTL 判断过），强制下载
       let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
-        CommentPageProvider.key('manhua', this.ownerId(), page), DataPolicy.LoadIfMissing);
+        CommentPageProvider.key('manhua', this.ownerId(), page), DataPolicy.RefreshBlocking);
       if (!this.renderFromStore() && snap !== null) {
         this.totalComments = snap.total;
         this.comments = snap.comments;
@@ -149,11 +149,16 @@ struct AlbumCommentPage {
     if (!this.hasMore || this.isLoadingMore) return;
     this.loadFailed = false;
     let page = this.currentPage + 1;
+    // 本地已有这一页（未过期）就直接用，不再请求
+    if (this.cache !== null && this.cache.loadCommentPage('manhua', this.ownerId(), page) !== null) {
+      this.currentPage = page;
+      this.renderFromStore();
+      return;
+    }
     this.isLoadingMore = true;
     try {
-      // repository 决定读缓存还是联网
       let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
-        CommentPageProvider.key('manhua', this.ownerId(), page), DataPolicy.LoadIfMissing);
+        CommentPageProvider.key('manhua', this.ownerId(), page), DataPolicy.RefreshBlocking);
       if (snap === null) {
         return;
       }

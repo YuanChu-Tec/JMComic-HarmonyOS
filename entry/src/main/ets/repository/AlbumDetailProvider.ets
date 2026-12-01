@@ -8,7 +8,7 @@
 import { ApiService } from '../network/ApiService';
 import { AlbumDao } from '../storage/AlbumDao';
 import { ComicAlbum } from '../models/ComicAlbum';
-import { JmAlbumDetail } from '../models/Album';
+import { JmAlbumDetail } from '../models/dto/ApiDto';
 import { DataEntry, DataProvider } from './DataRepository';
 import { dataOf } from './FeedUtil';
 

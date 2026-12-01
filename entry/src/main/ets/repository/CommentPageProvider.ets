@@ -58,7 +58,8 @@ export class CommentPageProvider implements DataProvider {
       return null;
     }
     let cache = await CacheManager.getInstance();
-    let entry = cache.loadCommentPage(parsed.kind, parsed.ownerId, parsed.page);
+    // 用原始读：过期与否由调用方选的策略决定，否则 TTL 为 0 时连刚写入的都读不回来
+    let entry = cache.loadCommentPageRaw(parsed.kind, parsed.ownerId, parsed.page);
     if (entry === null) {
       return null;
     }

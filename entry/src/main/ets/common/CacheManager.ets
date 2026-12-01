@@ -190,6 +190,15 @@ export class CacheManager {
     return entry;
   }
 
+  /**
+   * 不判过期时间，直接返回已落盘的一页。
+   * 给"网络已落库、需要立刻读回"的路径用：过期判断由调用方通过刷新策略表达，
+   * 否则 TTL 为 0 时刚写入的数据会被判过期、读不回来。
+   */
+  loadCommentPageRaw(kind: string, ownerId: string, page: number): CachedPage | null {
+    return this.pages.get(`${CacheManager.commentPrefix(kind, ownerId)}${page}`);
+  }
+
   getCommentPages(kind: string, ownerId: string): number[] {
     return this.pages.pageNumbers(CacheManager.commentPrefix(kind, ownerId));
   }

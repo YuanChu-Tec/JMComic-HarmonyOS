@@ -39,7 +39,7 @@ export class ChapterMetaService {
   async ensure(
     library: ComicLibrary,
     photoId: string,
-    scrambleId: string,
+    scrambleId: number,
     localCtx: LibraryContext | null
   ): Promise<PictureData | null> {
     let localLoaded = localCtx !== null && localCtx.imgNames.length > 0;

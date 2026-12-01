@@ -2339,9 +2339,9 @@ struct ForumPage {
     this.isLoading = this.comments.length === 0;
     try {
       let page = this.currentPage;
-      // repository 决定读缓存还是联网：缓存命中（未过期）直接返回
+      // 走到这里说明本地没有可用数据（renderFromStore 用 TTL 判断过），强制下载
       let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
-        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.LoadIfMissing);
+        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.RefreshBlocking);
       if (!this.renderFromStore() && snap !== null) {
         this.totalComments = snap.total;
         this.comments = snap.comments;
@@ -2359,10 +2359,17 @@ struct ForumPage {
     if (!this.hasMore || this.isLoadingMore) return;
     this.loadFailed = false;
     let page = this.currentPage + 1;
+    // 本地已有这一页（未过期）就直接用，不再请求
+    if (this.cache !== null
+      && this.cache.loadCommentPage(this.currentMode, FORUM_OWNER_ID, page) !== null) {
+      this.currentPage = page;
+      this.renderFromStore();
+      return;
+    }
     this.isLoadingMore = true;
     try {
       let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
-        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.LoadIfMissing);
+        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.RefreshBlocking);
       if (snap === null) {
         return;
       }

@@ -95,11 +95,11 @@ export class MoreFeedProvider implements DataProvider {
       return;
     }
     if (parsed.feedKey === FEED_HOME_LATEST) {
-      let resp = await this.api.getLatest(parsed.page);
-      if (!hasData(resp)) {
+      let data = dataOf(await this.api.getLatest(parsed.page));
+      if (data === null) {
         return;
       }
-      await AlbumDao.saveFeed(key, resp.data, -1);
+      await AlbumDao.saveFeed(key, data, -1);
       return;
     }
     // promote：先从本地首页 feed 里取该分区的标题，再按标题匹配服务器返回的分段
