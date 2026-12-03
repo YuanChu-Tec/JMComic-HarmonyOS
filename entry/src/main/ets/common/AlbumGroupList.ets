@@ -11,14 +11,31 @@ import { AlbumViewModel } from '../models/Album';
 export interface PageGroup {
   page: number;
   albums: AlbumViewModel[];
+  /** 该页的行数据源；跟随数据，不跟随组件实例 */
+  source: AlbumRowDataSource;
 }
 
-/** 行数据源：一页的卡片按列切行后交给 LazyForEach */
+/**
+ * 行数据源：一页的卡片按列切行后交给 LazyForEach。
+ *
+ * 由页面按「数据身份」（关键词 + 筛选 + 页码）持有，而不是由组件实例持有：
+ * 组件被复用或重建都不影响数据，数据更新也只需 setAlbums 一次。
+ */
 export class AlbumRowDataSource implements IDataSource {
   private rows: AlbumViewModel[][] = [];
   private listeners: DataChangeListener[] = [];
 
-  setRows(rows: AlbumViewModel[][]): void {
+  /** 按列数把一页切成行并通知刷新 */
+  setAlbums(albums: AlbumViewModel[], columnCount: number): void {
+    let cols = Math.max(1, columnCount);
+    let rows: AlbumViewModel[][] = [];
+    for (let i = 0; i < albums.length; i += cols) {
+      let row: AlbumViewModel[] = [];
+      for (let j = i; j < i + cols && j < albums.length; j++) {
+        row.push(albums[j]);
+      }
+      rows.push(row);
+    }
     this.rows = rows;
     for (let listener of this.listeners) {
       listener.onDataReloaded();
@@ -109,33 +126,20 @@ export struct AlbumCardView {
   }
 }
 
-/** 一页卡片：ListItemGroup 内按行懒加载，组头不渲染 */
+/**
+ * 一页卡片：ListItemGroup 内按行懒加载，组头不渲染。
+ *
+ * 纯展示：行数据由外部传入的 source 提供，组件自己不持有任何列表状态。
+ * 这样组件被复用（同一 page 不同关键词）时不会拿着旧数据。
+ */
 @Component
 export struct AlbumGroupView {
   page: number = 1;
-  @Prop albums: AlbumViewModel[] = [];
-  columnCount: number = 2;
+  /** 由页面按数据身份持有并维护 */
+  source: AlbumRowDataSource = new AlbumRowDataSource();
   cardWidth: string = '47%';
   onAlbumClick: (album: AlbumViewModel) => void = () => {
   };
-  private source: AlbumRowDataSource = new AlbumRowDataSource();
-
-  aboutToAppear(): void {
-    this.rebuildRows();
-  }
-
-  private rebuildRows(): void {
-    let cols = Math.max(1, this.columnCount);
-    let rows: AlbumViewModel[][] = [];
-    for (let i = 0; i < this.albums.length; i += cols) {
-      let row: AlbumViewModel[] = [];
-      for (let j = i; j < i + cols && j < this.albums.length; j++) {
-        row.push(this.albums[j]);
-      }
-      rows.push(row);
-    }
-    this.source.setRows(rows);
-  }
 
   build() {
     ListItemGroup() {

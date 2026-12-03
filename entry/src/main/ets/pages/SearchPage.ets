@@ -11,7 +11,7 @@ import { navPush, navPop } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
 import { SmartSideBar, SideBarItemData } from '../common/SmartSideBar';
-import { PageGroup, AlbumGroupView } from '../common/AlbumGroupList';
+import { PageGroup, AlbumGroupView, AlbumRowDataSource } from '../common/AlbumGroupList';
 
 /** 距列表尾部还剩多少组时开始预加载下一页 */
 const PRELOAD_GROUPS: number = 1;
@@ -197,10 +197,13 @@ struct SearchPage {
         break;
       }
     }
+    // 数据源跟随数据：同一页复用已有数据源，只换内容；新页才建新的
+    let source = idx >= 0 ? groups[idx].source : new AlbumRowDataSource();
+    source.setAlbums(albums, this.columnCount());
     if (idx >= 0) {
-      groups[idx] = { page: page, albums: albums } as PageGroup;
+      groups[idx] = { page: page, albums: albums, source: source } as PageGroup;
     } else {
-      groups.push({ page: page, albums: albums } as PageGroup);
+      groups.push({ page: page, albums: albums, source: source } as PageGroup);
       groups.sort((a: PageGroup, b: PageGroup) => a.page - b.page);
     }
     this.pageGroups = groups;
@@ -844,12 +847,13 @@ struct SearchPage {
                 ForEach(this.visibleGroups(), (group: PageGroup) => {
                   AlbumGroupView({
                     page: group.page,
-                    albums: group.albums,
-                    columnCount: this.columnCount(),
+                    source: group.source,
                     cardWidth: this.cardWidth(),
                     onAlbumClick: this.handleAlbumClick
                   })
-                }, (group: PageGroup) => `page_${group.page}`)
+                }, (group: PageGroup) =>
+                  // key 带上首条 id：数据换了就重建，避免同页码复用旧组
+                  `${group.page}_${group.albums.length > 0 ? group.albums[0].id : 0}`)
               }
               .width('100%')
               .height('100%')
