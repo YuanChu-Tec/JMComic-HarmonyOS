@@ -710,10 +710,14 @@ export class ComicLibrary {
     }
 
     let src = image.createImageSource(data);
-    let pm = await src.createPixelMap({
-      desiredPixelFormat: image.PixelMapFormat.RGBA_8888
-    } as image.DecodingOptions);
-    src.release();
+    let pm: image.PixelMap;
+    try {
+      pm = await src.createPixelMap({
+        desiredPixelFormat: image.PixelMapFormat.RGBA_8888
+      } as image.DecodingOptions);
+    } finally {
+      src.release();
+    }
     try {
       let nameNoExt = img.img_name.replace(/\.[^.]+$/, '');
       let num = await ImageDecodeUtils.getSegmentationNum(

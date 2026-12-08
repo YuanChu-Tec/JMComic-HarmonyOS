@@ -236,8 +236,10 @@ export class ApiService {
     for (let attempt = 0; attempt < maxDomainSwitches; attempt++) {
       let domain = this.domainManager.getBestApiDomain();
 
-      // 跳过已尝试过的域名（避免循环使用同一域名）
-      if (triedDomains.has(domain)) {
+      // 手动钉住线路时始终重试同一线路（不因 triedDomains 被跳过），
+      // 自动模式才跳过已尝试域名避免循环
+      let pinned = this.domainManager.getSelectedApiIndex() >= 0;
+      if (!pinned && triedDomains.has(domain)) {
         continue;
       }
       triedDomains.add(domain);
@@ -761,13 +763,10 @@ export class ApiService {
     let body = ApiService.buildFormBody(bodyParams);
 
     console.info(`[ApiService] 准备登录, username=${username}, ts=${ts}`);
-    console.info(`[ApiService] 登录 headers: ${JSON.stringify(headers)}`);
-    console.info(`[ApiService] 登录 body: ${body}`);
-    console.info(`[ApiService] 当前 cookies: ${cookiesStr.substring(0, 100)}...`);
-    
+
     let respStr = await this.requestApi(API_LOGIN, 'POST', body, headers);
 
-    console.info(`[ApiService] 登录响应长度: ${respStr.length}, 完整响应: ${respStr}`);
+    console.info(`[ApiService] 登录响应长度: ${respStr.length}`);
     
     // login 响应也是加密的（双层结构），需要解密
     let resp = await this.decryptResponse<JmUserData>(respStr, ts);
@@ -791,7 +790,7 @@ export class ApiService {
     // Python: cookies.update({'AVS': resp.res_data['s']})
     let userData = resp.data as JmUserData;
     if (userData.s && userData.s.length > 0) {
-      console.info(`[ApiService] 从登录响应中提取 AVS: ${userData.s.substring(0, 20)}...`);
+      console.info(`[ApiService] 从登录响应中提取 AVS (len=${userData.s.length})`);
       // 强制更新 AVS cookie（使用 forceSetCookie 而不是 setCookie）
       HttpClient.forceSetCookie('AVS', userData.s);
     } else {
@@ -874,17 +873,6 @@ export class ApiService {
       throw new Error(resp.message || '获取评论失败');
     }
     return resp.data as CommentPageData;
-  }
-
-  /**
-   * 获取我的评论
-   * 对应 QT: GetMyCommentReq2 — GET /forum?mode=undefined&uid=xxx&page=N
-   *
-   * @param uid 用户ID
-   * @param page 页码
-   */
-  async getMyComments(uid: string, page: number = 1): Promise<CommentPageData> {
-    return this.getComments('undefined', '', page);
   }
 
   /**

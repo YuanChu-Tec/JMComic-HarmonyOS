@@ -38,6 +38,10 @@ interface GitHubRelease {
 export class UpdateManager {
   private static instance: UpdateManager | null = null;
 
+  /** 当日缓存：启动检查与 AboutPage 同日复用同一次结果，避免重复请求 GitHub */
+  private cachedDate: string = '';
+  private cachedLatest: string = '';
+
   static getInstance(): UpdateManager {
     if (UpdateManager.instance === null) {
       UpdateManager.instance = new UpdateManager();
@@ -57,8 +61,12 @@ export class UpdateManager {
     }
   }
 
-  /** 拉取最新版本号（已归一化），失败或格式非法返回空串 */
+  /** 拉取最新版本号（已归一化，当日缓存），失败或格式非法返回空串 */
   async fetchLatestVersion(): Promise<string> {
+    let today: string = `${new Date().getFullYear()}-${new Date().getMonth() + 1}-${new Date().getDate()}`;
+    if (this.cachedDate === today && this.cachedLatest !== '') {
+      return this.cachedLatest;
+    }
     let request = http.createHttp();
     try {
       let response = await request.request(LATEST_RELEASE_API, {
@@ -71,7 +79,13 @@ export class UpdateManager {
         return '';
       }
       let data = JSON.parse(response.result as string) as GitHubRelease;
-      return this.normalizeVersion(data.tag_name || data.name || '');
+      let version = this.normalizeVersion(data.tag_name || data.name || '');
+      // 只缓存成功结果；失败当天允许后续入口重试
+      if (version !== '') {
+        this.cachedDate = today;
+        this.cachedLatest = version;
+      }
+      return version;
     } catch (err) {
       console.error('[UpdateManager] 获取最新版本失败: ' + JSON.stringify(err));
       return '';

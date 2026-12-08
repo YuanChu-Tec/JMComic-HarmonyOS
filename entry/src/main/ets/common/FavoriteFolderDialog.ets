@@ -1,3 +1,4 @@
+import { curves } from '@kit.ArkUI';
 import { ApiService } from '../network/ApiService';
 import { CacheManager } from './CacheManager';
 import { FavoriteFolderItem } from '../models/dto/ApiDto';
@@ -125,7 +126,9 @@ export struct FavoriteFolderDialog {
       this.rebuildOptions(latest, created ? created.FID : '0');
       this.onFoldersChanged?.(latest);
       this.newFolderName = '';
-      this.showCreateInput = false;
+      this.getUIContext().animateTo({ duration: 350, curve: curves.springMotion() }, () => {
+        this.showCreateInput = false;
+      });
       this.showToast('已创建收藏夹');
     } catch (err) {
       console.warn('[FavoriteFolderDialog] create folder error:', JSON.stringify(err));
@@ -187,8 +190,11 @@ export struct FavoriteFolderDialog {
             .fontColor($r('app.color.brand'))
         }
         .padding({ top: 10, bottom: 2 })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 200, curve: Curve.EaseOut }))
         .onClick(() => {
-          this.showCreateInput = true;
+          this.getUIContext().animateTo({ duration: 350, curve: curves.springMotion() }, () => {
+            this.showCreateInput = true;
+          });
         })
       } else {
         Column({ space: 8 }) {
@@ -210,7 +216,9 @@ export struct FavoriteFolderDialog {
               .fontColor($r('app.color.text_secondary'))
               .backgroundColor($r('app.color.bg_card'))
               .onClick(() => {
-                this.showCreateInput = false;
+                this.getUIContext().animateTo({ duration: 350, curve: curves.springMotion() }, () => {
+                  this.showCreateInput = false;
+                });
                 this.newFolderName = '';
               })
 
@@ -230,6 +238,8 @@ export struct FavoriteFolderDialog {
         .backgroundColor($r('app.color.bg_secondary'))
         .borderRadius(10)
         .margin({ top: 10 })
+        .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: -8 }))
+          .animation({ duration: 250, curve: Curve.EaseOut }))
       }
 
       Row({ space: 10 }) {

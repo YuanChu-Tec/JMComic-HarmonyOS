@@ -58,9 +58,15 @@ struct AlbumCommentPage {
       let entry = this.cache.loadCommentPage('manhua', this.ownerId(), page);
       if (entry === null) continue;
       total = Math.max(total, entry.total);
-      let raws = JSON.parse(entry.data) as CommentInfoRaw[];
-      for (let raw of raws) {
-        comments.push(parseCommentRaw(raw));
+      // 落库数据可能被截断/损坏，单页解析失败跳过，不影响其余页
+      try {
+        let raws = JSON.parse(entry.data) as CommentInfoRaw[];
+        for (let raw of raws) {
+          comments.push(parseCommentRaw(raw));
+        }
+      } catch (err) {
+        let msg = err instanceof Error ? err.message : `${err}`;
+        console.warn(`[AlbumCommentPage] comment page ${page} parse failed: ${msg}`);
       }
     }
     // 本地读不到评论时不覆盖屏上内容，旧评论留到新数据落库
@@ -496,7 +502,7 @@ struct AlbumCommentPage {
       .position({ x: 0, y: 0 })
       .width('100%')
       .padding({ left: 12, right: 12, top: this.topSafeHeight + 4, bottom: 4 })
-      .backgroundColor($r('app.color.header_bg'))
+      .backgroundColor($r('app.color.overlay_bg'))
       .backdropBlur(20)
       .zIndex(10)
     }

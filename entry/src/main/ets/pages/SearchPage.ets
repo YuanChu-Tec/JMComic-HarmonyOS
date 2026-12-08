@@ -1,9 +1,9 @@
-import { display } from '@kit.ArkUI';
+import { display, curves } from '@kit.ArkUI';
 import { ApiService } from '../network/ApiService';
 import { AlbumViewModel } from '../models/Album';
 import { AlbumDao } from '../storage/AlbumDao';
 import { CacheManager } from '../common/CacheManager';
-import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { DataRepository, DataPolicy, DataChangeCallback } from '../repository/DataRepository';
 import { FeedSnapshot } from '../repository/FeedSnapshot';
 import { SearchFeedProvider } from '../repository/SearchFeedProvider';
 import { ORDER_NAME_MAP, TIME_NAME_MAP, PAGE_SIZE_SEARCH } from '../common/Constants';
@@ -52,6 +52,8 @@ struct SearchPage {
   @State resultLoaded: boolean = false;
   @State filterOrder: string = 'mr';
   @State filterTime: string = 'a';
+  /** 搜索结果排序方向：false 正序（API 原始顺序），true 倒序（本地反转显示） */
+  @State sortDescending: boolean = false;
   @State showFilterSheet: boolean = false;
   /** 下拉刷新指示器：只有搜索态下才会亮起 */
   @State isRefreshing: boolean = false;
@@ -75,8 +77,8 @@ struct SearchPage {
   private isLoadingEdge: boolean = false;
   /** 上一展示页已经用到的 sp；不在这个集合里的 sp 才下载，避免重复请求 */
   private shownSps: Set<number> = new Set<number>();
-  /** 已订阅刷新回调的 feedKey，避免重复订阅 */
-  private subscribedKeys: Set<string> = new Set<string>();
+  /** 已订阅刷新回调的 feedKey → 回调引用，页面销毁时逐个反订阅 */
+  private subscribedCallbacks: Map<string, DataChangeCallback> = new Map<string, DataChangeCallback>();
 
   private resultScroller: Scroller = new Scroller();
   private pageJumpDialog: CustomDialogController | null = null;
@@ -115,6 +117,14 @@ struct SearchPage {
     }
   }
 
+  aboutToDisappear(): void {
+    // 反订阅全部刷新回调：repo 是单例，页面销毁后回调仍持有本页实例会造成泄漏
+    this.subscribedCallbacks.forEach((cb: DataChangeCallback, key: string) => {
+      this.repo.unsubscribe('searchFeed', key, cb);
+    });
+    this.subscribedCallbacks.clear();
+  }
+
   /** 从缓存里把每个历史关键词的绝对索引与 total 读出来 */
   private async refreshHistoryPages(): Promise<void> {
     let anchors = new Map<string, number>();
@@ -146,6 +156,20 @@ struct SearchPage {
     let total = this.historyTotals.get(kw) ?? 0;
     let nPages = total > 0 ? Math.ceil(total / size) : n;
     return `${n}/${nPages}`;
+  }
+
+  /** 清空搜索历史：历史块淡出上移、芯片缩小淡出、空态延迟淡入（transition 驱动） */
+  private clearHistoryAnimated(): void {
+    if (this.searchHistory.length === 0) {
+      return;
+    }
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseOut }, () => {
+      if (this.cache) {
+        this.cache.clearSearchHistory();
+        this.searchHistory = [];
+        this.historyEditMode = false;
+      }
+    });
   }
 
   private isFilterActive(): boolean {
@@ -199,7 +223,7 @@ struct SearchPage {
     }
     // 数据源跟随数据：同一页复用已有数据源，只换内容；新页才建新的
     let source = idx >= 0 ? groups[idx].source : new AlbumRowDataSource();
-    source.setAlbums(albums, this.columnCount());
+    this.applySourceOrder(source, albums);
     if (idx >= 0) {
       groups[idx] = { page: page, albums: albums, source: source } as PageGroup;
     } else {
@@ -228,12 +252,43 @@ struct SearchPage {
     this.loadedMaxPage = 0;
   }
 
-  /** 当前要渲染的组：翻页只显示当前页，滑动按页号顺序显示全部 */
+  /** 当前要渲染的组：翻页只显示当前页，滑动按页号顺序显示全部组；倒序时整组反转 */
   private visibleGroups(): PageGroup[] {
+    let groups: PageGroup[];
     if (this.scrollMode) {
-      return this.pageGroups;
+      groups = this.pageGroups;
+    } else {
+      groups = this.pageGroups.filter((g: PageGroup) => g.page === this.currentPage);
     }
-    return this.pageGroups.filter((g: PageGroup) => g.page === this.currentPage);
+    if (this.sortDescending) {
+      return groups.slice().reverse();
+    }
+    return groups;
+  }
+
+  /**
+   * 把一组卡片按当前排序方向写回行数据源。
+   * 倒序只反转行数据源内容，组内原始 albums 保持 API 顺序，切回正序无需二次换算。
+   */
+  private applySourceOrder(source: AlbumRowDataSource, albums: AlbumViewModel[]): void {
+    if (this.sortDescending) {
+      source.setAlbums(albums.slice().reverse(), this.columnCount());
+    } else {
+      source.setAlbums(albums, this.columnCount());
+    }
+  }
+
+  /** 正序/倒序切换：图标上下翻转 + 列表组重排走同一弹簧动画 */
+  private toggleSortOrder(): void {
+    this.getUIContext().animateTo({ duration: 350, curve: curves.springMotion() }, () => {
+      this.sortDescending = !this.sortDescending;
+      let groups = this.pageGroups.slice();
+      for (let group of groups) {
+        this.applySourceOrder(group.source, group.albums);
+      }
+      this.pageGroups = groups;
+    });
+    this.showToast(`已切换为${this.sortDescending ? '倒序' : '正序'}`);
   }
 
   /** 每行放几列：手机两列，平板四列 */
@@ -283,13 +338,14 @@ struct SearchPage {
     let snapshot = await this.repo.get<FeedSnapshot>('searchFeed', key, policy);
     if (snapshot !== null) {
       // 同一个 key 只订阅一次，避免刷新回调被重复触发
-      if (!this.subscribedKeys.has(key)) {
-        this.subscribedKeys.add(key);
-        this.repo.subscribe('searchFeed', key, () => {
+      if (!this.subscribedCallbacks.has(key)) {
+        let cb: DataChangeCallback = (): void => {
           if (this.hasSearched) {
             this.reloadFromLocal();
           }
-        });
+        };
+        this.subscribedCallbacks.set(key, cb);
+        this.repo.subscribe('searchFeed', key, cb);
       }
       if (serverPage === 1 && snapshot.albums.length > 0
         && snapshot.total > snapshot.albums.length) {
@@ -727,11 +783,7 @@ struct SearchPage {
                           .fontColor([$r('app.color.text_tertiary')])
                           .padding(6)
                           .onClick(() => {
-                            if (this.cache) {
-                              this.cache.clearSearchHistory();
-                              this.searchHistory = [];
-                              this.historyEditMode = false;
-                            }
+                            this.clearHistoryAnimated();
                           })
                       } else {
                         Text('清空')
@@ -739,10 +791,7 @@ struct SearchPage {
                           .fontColor($r('app.color.text_tertiary'))
                           .padding({ left: 8, right: 8, top: 8, bottom: 8 })
                           .onClick(() => {
-                            if (this.cache) {
-                              this.cache.clearSearchHistory();
-                              this.searchHistory = [];
-                            }
+                            this.clearHistoryAnimated();
                           })
                       }
                     }
@@ -806,6 +855,13 @@ struct SearchPage {
                               this.doSearch(true, 1);
                             }
                           })
+                          // 出现不动画（避免编辑模式切换时芯片闪动）；删除时缩小淡出
+                          .transition(TransitionEffect.asymmetric(
+                            TransitionEffect.IDENTITY,
+                            TransitionEffect.OPACITY
+                              .animation({ duration: 180, curve: Curve.EaseOut })
+                              .combine(TransitionEffect.scale({ x: 0.6, y: 0.6 }))
+                          ))
                         }, (item: string) =>
                           `${item}|${this.historyEditMode ? 1 : 0}|${this.historyPageText(item)}`)
                       }
@@ -816,6 +872,10 @@ struct SearchPage {
                   }
                   .width('100%')
                   .alignItems(HorizontalAlign.Start)
+                  // 清空时整块淡出并轻微上移，避免瞬间消失
+                  .transition(TransitionEffect.OPACITY
+                    .animation({ duration: 220, curve: Curve.EaseOut })
+                    .combine(TransitionEffect.translate({ y: -8 })))
                 } else {
                   Column() {
                     SymbolGlyph($r('sys.symbol.magnifyingglass'))
@@ -829,6 +889,9 @@ struct SearchPage {
                   .width('100%')
                   .padding({ top: 80 })
                   .justifyContent(FlexAlign.Center)
+                  // 历史块淡出后再淡入空态，衔接清空动画
+                  .transition(TransitionEffect.OPACITY
+                    .animation({ duration: 220, delay: 120, curve: Curve.EaseOut }))
                 }
               }
               .width('100%')
@@ -841,77 +904,103 @@ struct SearchPage {
             .scrollBar(BarState.Off)
           } else {
             // ── 搜索结果：翻页全部交给侧栏胶囊 ──
-            Refresh({ refreshing: $$this.isRefreshing }) {
-              // 一页一组（ListItemGroup），组内按行 LazyForEach 懒加载，组头不渲染
-              List({ scroller: this.resultScroller }) {
-                ForEach(this.visibleGroups(), (group: PageGroup) => {
-                  AlbumGroupView({
-                    page: group.page,
-                    source: group.source,
-                    cardWidth: this.cardWidth(),
-                    onAlbumClick: this.handleAlbumClick
-                  })
-                }, (group: PageGroup) =>
-                  // key 带上首条 id：数据换了就重建，避免同页码复用旧组
-                  `${group.page}_${group.albums.length > 0 ? group.albums[0].id : 0}`)
+            // Refresh 从搜索栏下沿开始布局：下拉指示器才会露在顶栏下方，而不是藏在毛玻璃顶栏背后
+            Column() {
+              Refresh({ refreshing: $$this.isRefreshing }) {
+                // 一页一组（ListItemGroup），组内按行 LazyForEach 懒加载，组头不渲染
+                List({ scroller: this.resultScroller }) {
+                  ForEach(this.visibleGroups(), (group: PageGroup) => {
+                    AlbumGroupView({
+                      page: group.page,
+                      source: group.source,
+                      cardWidth: this.cardWidth(),
+                      onAlbumClick: this.handleAlbumClick
+                    })
+                  }, (group: PageGroup) =>
+                    // key 带上首条 id：数据换了就重建，避免同页码复用旧组
+                    `${group.page}_${group.albums.length > 0 ? group.albums[0].id : 0}`)
+                }
+                .width('100%')
+                .height('100%')
+                .scrollBar(BarState.Off)
+                .cachedCount(3)
+                // 底部预留手势条高度，内容可滚进底部导航条背后
+                .contentEndOffset(this.bottomSafeHeight + 16)
+                .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+                // ListItemGroup 整体占一个索引：start 为可见组，end 为最后可见组
+                .onScrollIndex((start: number, end: number) => {
+                  if (!this.scrollMode) {
+                    return;
+                  }
+                  let groups = this.visibleGroups();
+                  if (start >= 0 && start < groups.length) {
+                    let page = groups[start].page;
+                    if (page !== this.currentPage) {
+                      this.currentPage = page;
+                    }
+                  }
+                  // 提前预加载：正序只剩最后几组时补下一页；倒序列表顶端才是旧内容方向
+                  if (this.sortDescending) {
+                    if (start <= PRELOAD_GROUPS - 1) {
+                      this.loadNextPage();
+                    }
+                  } else if (end >= groups.length - PRELOAD_GROUPS) {
+                    this.loadNextPage();
+                  }
+                })
+                .onReachStart(() => {
+                  if (!this.scrollMode) {
+                    return;
+                  }
+                  if (this.sortDescending) {
+                    // 倒序：触顶是更旧方向，补页号更大的一页
+                    this.loadNextPage();
+                    return;
+                  }
+                  // 触顶加载列表最前页的上一页
+                  let prev = this.loadedMinPage - 1;
+                  if (!this.isLoadingEdge && !this.isSearching && prev >= 1) {
+                    this.isLoadingEdge = true;
+                    this.loadPage(prev, false)
+                      .finally(() => {
+                        this.isLoadingEdge = false;
+                      });
+                  }
+                })
+                .onReachEnd(() => {
+                  if (!this.scrollMode) {
+                    return;
+                  }
+                  if (this.sortDescending) {
+                    // 倒序：触底是更新方向，补页号更小的一页
+                    let newer = this.loadedMinPage - 1;
+                    if (!this.isLoadingEdge && !this.isSearching && newer >= 1) {
+                      this.isLoadingEdge = true;
+                      this.loadPage(newer, false)
+                        .finally(() => {
+                          this.isLoadingEdge = false;
+                        });
+                    }
+                    return;
+                  }
+                  // 兜底：预加载没跟上时仍能在真正触底后补一页
+                  this.loadNextPage();
+                })
               }
+              .onRefreshing(() => {
+                // 滑动模式用触顶/触底加载相邻页；下拉刷新会替换列表，与连续列表冲突
+                if (this.scrollMode) {
+                  this.isRefreshing = false;
+                  return;
+                }
+                this.pullRefresh();
+              })
               .width('100%')
               .height('100%')
-              .scrollBar(BarState.Off)
-              .cachedCount(3)
-              // 用内容偏移而不是 padding：滚动时内容能进入顶栏与底部导航条背后
-              .contentStartOffset(this.topSafeHeight + 56)
-              .contentEndOffset(this.bottomSafeHeight + 16)
-              .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-              // ListItemGroup 整体占一个索引：start 为可见组，end 为最后可见组
-              .onScrollIndex((start: number, end: number) => {
-                if (!this.scrollMode) {
-                  return;
-                }
-                let groups = this.visibleGroups();
-                if (start >= 0 && start < groups.length) {
-                  let page = groups[start].page;
-                  if (page !== this.currentPage) {
-                    this.currentPage = page;
-                  }
-                }
-                // 提前预加载：只剩最后几组时补下一页，避免滑到底才加载打断回弹
-                if (end >= groups.length - PRELOAD_GROUPS) {
-                  this.loadNextPage();
-                }
-              })
-              .onReachStart(() => {
-                if (!this.scrollMode) {
-                  return;
-                }
-                // 触顶加载列表最前页的上一页
-                let prev = this.loadedMinPage - 1;
-                if (!this.isLoadingEdge && !this.isSearching && prev >= 1) {
-                  this.isLoadingEdge = true;
-                  this.loadPage(prev, false)
-                    .finally(() => {
-                      this.isLoadingEdge = false;
-                    });
-                }
-              })
-              .onReachEnd(() => {
-                if (!this.scrollMode) {
-                  return;
-                }
-                // 兜底：预加载没跟上时仍能在真正触底后补一页
-                this.loadNextPage();
-              })
             }
-            .onRefreshing(() => {
-              // 滑动模式用触顶/触底加载相邻页；下拉刷新会替换列表，与连续列表冲突
-              if (this.scrollMode) {
-                this.isRefreshing = false;
-                return;
-              }
-              this.pullRefresh();
-            })
             .width('100%')
             .height('100%')
+            .padding({ top: this.topSafeHeight + 56 })
           }
         }
         .width('100%')
@@ -950,16 +1039,20 @@ struct SearchPage {
             .margin({ left: 12, right: 12 })
 
           if (this.hasSearched) {
-            if (this.isFilterActive()) {
-              Badge({
-                value: '',
-                position: BadgePosition.RightTop,
-                style: { badgeSize: 8, badgeColor: $r('app.color.brand') }
-              }) {
+            Row({ space: 8 }) {
+              this.SortOrderButton()
+
+              if (this.isFilterActive()) {
+                Badge({
+                  value: '',
+                  position: BadgePosition.RightTop,
+                  style: { badgeSize: 8, badgeColor: $r('app.color.brand') }
+                }) {
+                  this.FilterIconButton()
+                }
+              } else {
                 this.FilterIconButton()
               }
-            } else {
-              this.FilterIconButton()
             }
           } else {
             Stack() {
@@ -977,7 +1070,7 @@ struct SearchPage {
         .position({ x: 0, y: 0 })
         .width('100%')
         .padding({ left: 12, right: 16, top: this.topSafeHeight + 4, bottom: 4 })
-        .backgroundColor($r('app.color.header_bg'))
+        .backgroundColor($r('app.color.header_bg_thin'))
         .backdropBlur(20)
         .zIndex(10)
 
@@ -1019,6 +1112,7 @@ struct SearchPage {
               // index 1 = 排序，纯展示，不响应点击
             },
             defaultDock: 1,
+            capsuleColor: $r('app.color.overlay_bg_thin'),
             storageKey: 'searchSideBar'
           })
         }
@@ -1060,6 +1154,24 @@ struct SearchPage {
     })
   }
 
+  /** 正序/倒序切换钮：单个箭头图标沿水平轴翻转（正/倒序图标互为镜像，翻转后像素级吻合） */
+  @Builder
+  SortOrderButton() {
+    Stack() {
+      Image($r('app.media.ic_sort_ascending'))
+        .width(20)
+        .height(20)
+        .fillColor($r('app.color.text_primary'))
+        .scale({ y: this.sortDescending ? -1 : 1 })
+    }
+    .width(40)
+    .height(40)
+    .borderRadius(20)
+    .backgroundColor($r('app.color.overlay_bg'))
+    .border(HAIRLINE_BORDER)
+    .onClick(() => this.toggleSortOrder())
+  }
+
 }
 
 /**
@@ -1091,6 +1203,16 @@ struct SearchFilterSheet {
 
   private isFixedRank(): boolean {
     return this.draftOrder === 'mv_t' || this.draftOrder === 'mv_w' || this.draftOrder === 'mv_m';
+  }
+
+  /** 翻页/滑动分段切换：滑块 + 文字颜色弹性过渡 */
+  private selectScrollMode(scrollMode: boolean): void {
+    if (this.draftScrollMode === scrollMode) {
+      return;
+    }
+    this.getUIContext().animateTo({ duration: 350, curve: curves.springMotion() }, () => {
+      this.draftScrollMode = scrollMode;
+    });
   }
 
   build() {
@@ -1190,32 +1312,38 @@ struct SearchFilterSheet {
               .fontSize(14)
               .fontColor($r('app.color.text_secondary'))
             Blank()
-            Row({ space: 2 }) {
-              Text('翻页')
-                .fontSize(12)
-                .fontColor(!this.draftScrollMode
-                  ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
-                .textAlign(TextAlign.Center)
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            Stack({ alignContent: Alignment.Start }) {
+              // 滑动指示器（品牌色胶囊，随选中段弹性滑动）
+              Row()
+                .width(48)
+                .height(28)
                 .borderRadius(12)
-                .backgroundColor(!this.draftScrollMode
-                  ? $r('app.color.brand') : Color.Transparent)
-                .onClick(() => {
-                  this.draftScrollMode = false;
-                })
+                .backgroundColor($r('app.color.brand'))
+                .translate({ x: this.draftScrollMode ? 48 : 0 })
 
-              Text('滑动')
-                .fontSize(12)
-                .fontColor(this.draftScrollMode
-                  ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
-                .textAlign(TextAlign.Center)
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                .borderRadius(12)
-                .backgroundColor(this.draftScrollMode
-                  ? $r('app.color.brand') : Color.Transparent)
-                .onClick(() => {
-                  this.draftScrollMode = true;
-                })
+              Row() {
+                Text('翻页')
+                  .width(48)
+                  .height(28)
+                  .fontSize(12)
+                  .textAlign(TextAlign.Center)
+                  .fontColor(!this.draftScrollMode
+                    ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+                  .onClick(() => {
+                    this.selectScrollMode(false);
+                  })
+
+                Text('滑动')
+                  .width(48)
+                  .height(28)
+                  .fontSize(12)
+                  .textAlign(TextAlign.Center)
+                  .fontColor(this.draftScrollMode
+                    ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+                  .onClick(() => {
+                    this.selectScrollMode(true);
+                  })
+              }
             }
             .padding(2)
             .borderRadius(14)
@@ -1257,10 +1385,12 @@ struct SearchFilterSheet {
           .backgroundColor($r('app.color.bg_secondary'))
           .fontColor($r('app.color.text_primary'))
           .onClick(() => {
-            this.draftOrder = 'mr';
-            this.draftTime = 'a';
-            this.draftPageSize = this.initialPageSize;
-            this.draftScrollMode = this.initialScrollMode;
+            this.getUIContext().animateTo({ duration: 350, curve: curves.springMotion() }, () => {
+              this.draftOrder = 'mr';
+              this.draftTime = 'a';
+              this.draftPageSize = this.initialPageSize;
+              this.draftScrollMode = this.initialScrollMode;
+            });
           })
 
         Button('确认')

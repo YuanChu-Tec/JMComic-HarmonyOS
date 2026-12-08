@@ -16,7 +16,7 @@ export class HttpClient {
    */
   static setCookie(name: string, value: string): void {
     HttpClient.globalCookies.set(name, value);
-    console.info(`[HttpClient] Set cookie: ${name}=${value.substring(0, 20)}...`);
+    console.info(`[HttpClient] Set cookie: ${name} (len=${value.length})`);
   }
 
   /**
@@ -26,7 +26,7 @@ export class HttpClient {
    */
   static forceSetCookie(name: string, value: string): void {
     HttpClient.globalCookies.set(name, value);
-    console.info(`[HttpClient] Force update cookie: ${name}=${value.substring(0, 20)}...`);
+    console.info(`[HttpClient] Force update cookie: ${name} (len=${value.length})`);
   }
 
   /**
@@ -69,7 +69,8 @@ export class HttpClient {
     });
     
     let result = cookies.join('; ');
-    console.info(`[HttpClient] getCookiesString: ${result.length > 0 ? result.substring(0, 100) + '...' : '(empty)'}, count=${HttpClient.globalCookies.size}`);
+    let names = cookies.map((c: string): string => c.split('=')[0]).join(',');
+    console.info(`[HttpClient] getCookiesString: names=[${names}], count=${HttpClient.globalCookies.size}`);
     return result;
   }
 
@@ -189,7 +190,7 @@ export class HttpClient {
     let cookiesStr = HttpClient.getCookiesString();
     if (cookiesStr.length > 0) {
       allHeaders['Cookie'] = cookiesStr;
-      console.info(`[HttpClient] Sending cookies: ${cookiesStr.substring(0, 50)}...`);
+      console.info(`[HttpClient] Sending cookies: count=${HttpClient.globalCookies.size}`);
     }
 
     if (method === http.RequestMethod.POST && body) {

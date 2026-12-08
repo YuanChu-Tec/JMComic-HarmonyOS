@@ -38,8 +38,8 @@ export class DownloadService {
 
   private tasks: Map<string, DownloadTask> = new Map();
   private running: boolean = false;
-  /** 回调：任务状态变化时通知 UI（下载管理页） */
-  onTaskUpdated: (() => void) | null = null;
+  /** 任务状态变化监听器列表（下载管理页等注册；组件销毁须移除，防泄漏与悬挂回调） */
+  private taskUpdatedListeners: (() => void)[] = [];
   private cache: CacheManager | null = null;
   private library: ComicLibrary | null = null;
   // ── 后台长时任务（DATA_TRANSFER + 实况通知）状态 ──
@@ -98,6 +98,20 @@ export class DownloadService {
     let items: IDownloadTaskJSON[] = [];
     this.tasks.forEach((task) => items.push(task.toJSON()));
     this.cache.saveDownloadTasks(JSON.stringify(items));
+  }
+
+  /** 注册任务状态变化监听；卸载时须以同一引用调 removeTaskUpdatedListener */
+  addTaskUpdatedListener(listener: () => void): void {
+    if (this.taskUpdatedListeners.indexOf(listener) < 0) {
+      this.taskUpdatedListeners.push(listener);
+    }
+  }
+
+  removeTaskUpdatedListener(listener: () => void): void {
+    let idx = this.taskUpdatedListeners.indexOf(listener);
+    if (idx >= 0) {
+      this.taskUpdatedListeners.splice(idx, 1);
+    }
   }
 
   /** 获取所有任务（副本，供 UI 使用） */
@@ -541,8 +555,8 @@ export class DownloadService {
 
   private notifyUpdate(): void {
     this.syncToCache();
-    if (this.onTaskUpdated) {
-      this.onTaskUpdated();
+    for (let listener of this.taskUpdatedListeners) {
+      listener();
     }
   }
 

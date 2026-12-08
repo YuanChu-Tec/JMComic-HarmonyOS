@@ -450,11 +450,17 @@ struct ImageViewerPage {
     } catch (err) {
       let errMsg = err instanceof Error ? err.message : JSON.stringify(err);
       console.error('loadImages error:', errMsg);
-      this.errorText = errMsg || '加载图片失败，请重试';
+      // 本地图片已在显示时不清界面：元数据刷新失败不应打断阅读
+      if (this.images.length === 0) {
+        this.errorText = errMsg || '加载图片失败，请重试';
+      }
     } finally {
       this.isLoading = false;
     }
-    this.cache?.markChapterRead(this.albumId, this.photoId);
+    // 只有真正读到内容才算「已读」，加载失败不落已读标记
+    if (this.images.length > 0 && this.errorText.length === 0) {
+      this.cache?.markChapterRead(this.albumId, this.photoId);
+    }
   }
 
   /**
@@ -481,6 +487,8 @@ struct ImageViewerPage {
     for (let i = 0; i < this.totalImages; i++) {
       arr.push(null);
     }
+    // 释放上一组位图后再挂新数组（本地秒显后服务器元数据到达会二次 apply）
+    this.releaseAllPixelMaps(300);
     this.decodedPixelMaps = arr;
     this.preloadIndex = 0;
     this.preloadActive = true;
@@ -488,9 +496,29 @@ struct ImageViewerPage {
     this.restoreReadPosition();
   }
 
+  /**
+   * 换掉 decodedPixelMaps 并释放其中所有 PixelMap。
+   * 立即替换引用、延迟释放位图：@State 替换后 UI 下一帧才会解绑旧图，
+   * 立刻 release 会出现 Image 引用已释放位图的悬空窗口。
+   */
+  private releaseAllPixelMaps(delayMs: number): void {
+    let old = this.decodedPixelMaps;
+    this.decodedPixelMaps = [];
+    setTimeout(() => {
+      for (let i = 0; i < old.length; i++) {
+        let pm = old[i];
+        if (pm) {
+          pm.release();
+        }
+      }
+    }, delayMs);
+  }
+
   aboutToDisappear(): void {
     // 页面销毁时落盘，保证最后阅读位置不丢
     this.flushSavePosition();
+    // 组件树即将销毁，直接释放全部位图
+    this.releaseAllPixelMaps(0);
   }
 
   onBack(): void {
@@ -813,7 +841,7 @@ struct ImageViewerPage {
     this.currentVisibleIndex = 0;
     this.images = [];
     this.imageDataSource.reload([]);
-    this.decodedPixelMaps = [];
+    this.releaseAllPixelMaps(300);
     this.totalImages = 0;
     this.updateChapterButtons();
     this.zoomScale = 1.0;
@@ -951,7 +979,9 @@ struct ImageViewerPage {
    * 在 onAppear 时调用，提前将 cachedCount 范围内的图片从磁盘加载到内存
    */
   private preloadNearbyPixelMaps(centerIndex: number): void {
-    let range = 10;
+    // 预加载范围与挂载缓存对齐：滚动模式 List cachedCount=10，翻页模式 Swiper cachedCount=2。
+    // 翻页模式按 ±10 预载会把屏外 16 张图同时压进内存（onDisAppear 要等滑出才释放）。
+    let range = this.isPagedMode ? 2 : 10;
     let low = Math.max(0, centerIndex - range);
     let high = Math.min(this.totalImages - 1, centerIndex + range);
     for (let i = low; i <= high; i++) {
@@ -1002,7 +1032,7 @@ struct ImageViewerPage {
     }
     .width('100%')
     .padding({ left: 12, right: 12, top: this.topSafeHeight + 8, bottom: 8 })
-    .backgroundColor('#99000000')
+    .backgroundColor('#66000000')
     .borderRadius({ bottomLeft: 20, bottomRight: 20 })
     .backgroundBlurStyle(BlurStyle.Thin)
     .transition(TransitionEffect.OPACITY
@@ -1095,7 +1125,7 @@ struct ImageViewerPage {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 12, bottom: this.bottomSafeHeight + 14 })
-    .backgroundColor('#99000000')
+    .backgroundColor('#66000000')
     .borderRadius({ topLeft: 20, topRight: 20 })
     .backgroundBlurStyle(BlurStyle.Thin)
     .transition(TransitionEffect.OPACITY
@@ -1143,14 +1173,14 @@ struct ImageViewerPage {
     .width(60)
     .borderRadius(30)
     .backgroundBlurStyle(BlurStyle.Thin)
-    .backgroundColor('#59000000')
+    .backgroundColor('#33000000')
     // 吸收胶囊缝隙点击：不吸收会穿透到工具栏 Blank，误触收起
     .onClick(() => {
     })
     // 「光在胶囊内」：顶缘白光泽渐隐 + 发丝描边，静态属性换边移动不重建闪烁
     .linearGradient({
       angle: 180,
-      colors: [['#1FFFFFFF', 0], ['#00FFFFFF', 0.4]]
+      colors: [['#14FFFFFF', 0], ['#00FFFFFF', 0.4]]
     })
     .border({
       width: 0.5,

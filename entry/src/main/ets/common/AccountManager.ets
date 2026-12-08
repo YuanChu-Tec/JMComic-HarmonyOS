@@ -3,6 +3,7 @@ import { SettingDao } from '../storage/SettingDao';
 import { UserSession } from '../models/Album';
 import { ApiService } from '../network/ApiService';
 import { CacheManager } from './CacheManager';
+import { PasswordCrypto } from './PasswordCrypto';
 
 /** 已保存账号（多账号列表项） */
 export interface SavedAccount {
@@ -64,6 +65,7 @@ export class AccountManager {
   private accounts: SavedAccount[] = [];
   private activeUsername: string = '';
   private apiService: ApiService = ApiService.getInstance();
+  private crypto: PasswordCrypto = PasswordCrypto.getInstance();
 
   private constructor() {
   }
@@ -82,7 +84,11 @@ export class AccountManager {
     if (this.dao !== null) return;
     this.dao = await AccountDao.getInstance();
     this.settings = await SettingDao.getInstance();
-    this.accounts = this.dao.list().map((r: AccountRecord) => this.toSaved(r));
+    let accounts: SavedAccount[] = [];
+    for (let r of this.dao.list()) {
+      accounts.push(await this.toSaved(r));
+    }
+    this.accounts = accounts;
     this.activeUsername = this.settings.get(KEY_ACTIVE, '');
     AppStorage.setOrCreate('activeUsername', this.activeUsername);
   }
@@ -154,7 +160,7 @@ export class AccountManager {
       this.accounts.push(entry);
     }
     this.activeUsername = username;
-    this.persist();
+    await this.persist();
     // 快照只服务于冷启动：没记住密码、或用户关了自动登录，都不该留
     if (savePassword && password && this.isAutoLoginEnabled()) {
       this.saveSessionSnapshot(session);
@@ -244,7 +250,7 @@ export class AccountManager {
   async logoutCurrent(): Promise<void> {
     this.accounts = this.accounts.filter(a => a.username !== this.activeUsername);
     this.activeUsername = '';
-    this.persist();
+    await this.persist();
     // 快照一并清掉，否则下次启动会先亮起刚退出的账号
     this.clearSessionSnapshot();
     this.apiService.logout();
@@ -260,16 +266,21 @@ export class AccountManager {
   }
 
   /** 账号列表整表替换 + 活跃账号写 pref（量极小，逐条对比意义不大） */
-  private persist(): void {
+  private async persist(): Promise<void> {
     if (this.dao === null || this.settings === null) return;
-    this.dao.replaceAll(this.accounts.map((a: SavedAccount) => this.toRecord(a)));
+    let records: AccountRecord[] = [];
+    for (let a of this.accounts) {
+      records.push(await this.toRecord(a));
+    }
+    this.dao.replaceAll(records);
     this.settings.set(KEY_ACTIVE, this.activeUsername);
   }
 
-  private toRecord(a: SavedAccount): AccountRecord {
+  /** 落库前密码走 HUKS 加密（失败降级明文，见 PasswordCrypto.encrypt） */
+  private async toRecord(a: SavedAccount): Promise<AccountRecord> {
     return {
       username: a.username,
-      password: a.password,
+      password: await this.crypto.encrypt(a.password),
       nickname: a.nickname,
       photo: a.photo,
       level: a.level,
@@ -277,10 +288,11 @@ export class AccountManager {
     } as AccountRecord;
   }
 
-  private toSaved(r: AccountRecord): SavedAccount {
+  /** 读回时解密：v1: 前缀走 HUKS，旧版明文原样兼容；解密失败按未保存密码处理 */
+  private async toSaved(r: AccountRecord): Promise<SavedAccount> {
     return {
       username: r.username,
-      password: r.password,
+      password: await this.crypto.decrypt(r.password),
       nickname: r.nickname,
       photo: r.photo,
       level: r.level,

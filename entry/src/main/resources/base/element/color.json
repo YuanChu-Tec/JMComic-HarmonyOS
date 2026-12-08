@@ -6,15 +6,15 @@
     },
     {
       "name": "bg_page",
-      "value": "#F5F5F5"
+      "value": "#FFFFFF"
     },
     {
       "name": "bg_page_transparent",
-      "value": "#00F5F5F5"
+      "value": "#00FFFFFF"
     },
     {
       "name": "bg_page_alt",
-      "value": "#F8F8F8"
+      "value": "#FFFFFF"
     },
     {
       "name": "bg_card",
@@ -22,7 +22,7 @@
     },
     {
       "name": "bg_card_alt",
-      "value": "#FAFAFA"
+      "value": "#FFFFFF"
     },
     {
       "name": "bg_secondary",
@@ -98,15 +98,23 @@
     },
     {
       "name": "tab_bar_bg",
-      "value": "#F2F2F7"
+      "value": "#FFFFFF"
     },
     {
       "name": "header_bg",
-      "value": "#D9F5F5F5"
+      "value": "#D9FFFFFF"
     },
     {
       "name": "overlay_bg",
       "value": "#D9FFFFFF"
+    },
+    {
+      "name": "overlay_bg_thin",
+      "value": "#99FFFFFF"
+    },
+    {
+      "name": "header_bg_thin",
+      "value": "#B3FFFFFF"
     },
     {
       "name": "scrim",

@@ -39,7 +39,7 @@ export class DownloadNotifier {
   private static albumEpochs: Map<number, number> = new Map();
   private static progressSeqs: Map<number, number> = new Map();
   private static liveSessionEpoch: number = 0;
-  private static templateActiveIds: Set<number> = new Set();
+  private static progressActiveIds: Set<number> = new Set();
   private static permissionRequested: boolean = false;
 
   /** 记录长时任务返回的实况通知上下文 */
@@ -258,8 +258,10 @@ export class DownloadNotifier {
         }
       };
       let ok = await DownloadNotifier.publish(normalReq);
-      if (ok && template !== undefined) {
-        DownloadNotifier.templateActiveIds.add(notifId);
+      if (ok) {
+        // 不论是否走 downloadTemplate，只要普通进度通知发出就要登记，
+        // 暂停/删除/完成时才能撤掉（不支持模板的设备同样会残留「正在下载」）
+        DownloadNotifier.progressActiveIds.add(notifId);
       }
     } catch (e) {
       console.warn('[DownloadNotifier] build progress req error: ' + JSON.stringify(e));
@@ -305,9 +307,9 @@ export class DownloadNotifier {
       }
 
       let notifId = DownloadNotifier.id(albumId);
-      if (DownloadNotifier.templateActiveIds.has(notifId)) {
+      if (DownloadNotifier.progressActiveIds.has(notifId)) {
         await DownloadNotifier.cancelQuietly(notifId);
-        DownloadNotifier.templateActiveIds.delete(notifId);
+        DownloadNotifier.progressActiveIds.delete(notifId);
       }
 
       try {
@@ -335,9 +337,9 @@ export class DownloadNotifier {
     DownloadNotifier.bumpAlbumEpoch(albumId);
     return DownloadNotifier.enqueue(async (): Promise<void> => {
       let notifId = DownloadNotifier.id(albumId);
-      if (DownloadNotifier.templateActiveIds.has(notifId)) {
+      if (DownloadNotifier.progressActiveIds.has(notifId)) {
         await DownloadNotifier.cancelQuietly(notifId);
-        DownloadNotifier.templateActiveIds.delete(notifId);
+        DownloadNotifier.progressActiveIds.delete(notifId);
       }
       try {
         let req: notificationManager.NotificationRequest = {
@@ -364,9 +366,9 @@ export class DownloadNotifier {
     DownloadNotifier.bumpAlbumEpoch(albumId);
     return DownloadNotifier.enqueue(async (): Promise<void> => {
       let notifId = DownloadNotifier.id(albumId);
-      if (DownloadNotifier.templateActiveIds.has(notifId)) {
+      if (DownloadNotifier.progressActiveIds.has(notifId)) {
         await DownloadNotifier.cancelQuietly(notifId);
-        DownloadNotifier.templateActiveIds.delete(notifId);
+        DownloadNotifier.progressActiveIds.delete(notifId);
       }
     });
   }

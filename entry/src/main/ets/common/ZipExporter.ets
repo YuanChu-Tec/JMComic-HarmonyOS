@@ -101,36 +101,54 @@ export class ZipExporter {
     }
     // 从版本化仓库构建扁平 staging：{章节}/{序号}.png
     let albumStage = `${stageDir}/stage_${albumId}_${zipFileName}`;
-    let chapters = await library.buildExportStage(albumId, albumName, albumStage);
-    if (chapters === 0) {
-      throw new Error('专辑下载内容为空');
-    }
-
     let zipPath = `${stageDir}/${zipFileName}`;
-    if (fileIo.accessSync(zipPath)) {
-      fileIo.unlinkSync(zipPath);
-    }
+    try {
+      let chapters = await library.buildExportStage(albumId, albumName, albumStage);
+      if (chapters === 0) {
+        throw new Error('专辑下载内容为空');
+      }
 
-    let opts: zlib.Options = {
-      // 内容均为 PNG（本身已是压缩格式），再跑 deflate 压缩率≈0 却耗时数分钟；
-      // 用存储模式（level 0）把打包时间降到 I/O 级
-      level: zlib.CompressLevel.COMPRESS_LEVEL_NO_COMPRESSION
-    };
-    // 整目录打包：zip 内保留「章节名/序号.png」层级
-    await zlib.compressFile(albumStage, zipPath, opts);
-    await fileIo.rmdir(albumStage);
+      if (fileIo.accessSync(zipPath)) {
+        fileIo.unlinkSync(zipPath);
+      }
+
+      let opts: zlib.Options = {
+        // 内容均为 PNG（本身已是压缩格式），再跑 deflate 压缩率≈0 却耗时数分钟；
+        // 用存储模式（level 0）把打包时间降到 I/O 级
+        level: zlib.CompressLevel.COMPRESS_LEVEL_NO_COMPRESSION
+      };
+      // 整目录打包：zip 内保留「章节名/序号.png」层级
+      await zlib.compressFile(albumStage, zipPath, opts);
+    } finally {
+      // staging 目录无论成败都清掉，防 cacheDir 残留膨胀
+      ZipExporter.cleanupDir(albumStage);
+    }
     return zipPath;
   }
 
   /** 复制临时 zip 到用户在保存对话框中选定的 URI（picker URI 须以 openSync 打开授权后按 fd 复制，勿直接当路径用） */
   private static copyToUri(zipPath: string, uri: string): void {
     let src = fileIo.openSync(zipPath, fileIo.OpenMode.READ_ONLY);
-    let dst = fileIo.openSync(uri, fileIo.OpenMode.READ_WRITE);
+    let dst: fileIo.File | null = null;
     try {
+      dst = fileIo.openSync(uri, fileIo.OpenMode.READ_WRITE);
       fileIo.copyFileSync(src.fd, dst.fd);
     } finally {
       fileIo.closeSync(src);
-      fileIo.closeSync(dst);
+      if (dst !== null) {
+        fileIo.closeSync(dst);
+      }
+    }
+  }
+
+  /** 删除 staging 目录（不存在或删除失败都静默，不影响主流程） */
+  private static cleanupDir(dir: string): void {
+    try {
+      if (fileIo.accessSync(dir)) {
+        fileIo.rmdirSync(dir);
+      }
+    } catch (_e) {
+      // 清理失败不影响主流程
     }
   }
 

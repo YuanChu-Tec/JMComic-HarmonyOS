@@ -86,7 +86,8 @@ struct LoginPage {
       console.info('[LoginPage] apiService.isLoggedIn()=' + this.apiService.isLoggedIn());
       navPop();
     } catch (err) {
-      let msg = (err as Error).message;
+      // err 可能是 Error、字符串或 undefined（依赖抛出方），统一取消息避免二次抛错
+      let msg = err instanceof Error && err.message ? err.message : `${err ?? ''}`;
       if (msg.includes('账号或密码错误')) {
         this.errorMsg = '账号或密码错误，请检查后重试';
       } else if (msg.includes('网络连接超时')) {

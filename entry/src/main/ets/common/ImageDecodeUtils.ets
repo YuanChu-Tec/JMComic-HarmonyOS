@@ -48,6 +48,9 @@ export class ImageDecodeUtils {
    * 使用 readPixelsToBuffer + writeBufferToPixels 在同格式 PixelMap 之间操作，
    * 字节顺序由框架自动保持一致，无需手动处理通道转换。
    *
+   * 所有权约定：本方法接管传入的 pixelMap —— 需要重排时会创建新的 PixelMap 并
+   * release 输入；无需重排时原样返回。调用方只持有并释放返回值，不得再碰输入。
+   *
    * @param pixelMap 原始加密图片的 PixelMap
    * @param num 分割数
    * @returns 解密后的 PixelMap
@@ -99,7 +102,7 @@ export class ImageDecodeUtils {
       let dstOff: number = dstY * rowBytes;
       let stripSize: number = coH * rowBytes;
 
-      dstArr.set(srcArr.slice(srcOff, srcOff + stripSize), dstOff);
+      dstArr.set(srcArr.subarray(srcOff, srcOff + stripSize), dstOff);
       dstY += coH;
     }
 
@@ -114,8 +117,15 @@ export class ImageDecodeUtils {
       alphaType: imageInfo.alphaType
     };
     let target: image.PixelMap = image.createPixelMapSync(blankBuffer, initOpts);
-    await target.writeBufferToPixels(dstArr.buffer.slice(dstArr.byteOffset, dstArr.byteOffset + dstArr.byteLength));
+    try {
+      await target.writeBufferToPixels(dstArr.buffer);
+    } catch (err) {
+      target.release();
+      throw err as Error;
+    }
 
+    // 输入已消费完毕，释放避免泄漏（所有权已转移给调用方的返回值）
+    pixelMap.release();
     return target;
   }
 

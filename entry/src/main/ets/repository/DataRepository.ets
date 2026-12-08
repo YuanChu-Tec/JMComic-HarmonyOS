@@ -64,6 +64,9 @@ export class DataRepository {
   private cache: Map<string, CacheEntry> = new Map<string, CacheEntry>();
   private listeners: Map<string, Array<DataChangeCallback>> =
     new Map<string, Array<DataChangeCallback>>();
+  /** 同一 key 正在进行的「拉取+读回」任务：并发请求合并为一次网络请求 */
+  private inFlight: Map<string, Promise<DataEntry | null>> =
+    new Map<string, Promise<DataEntry | null>>();
 
   static getInstance(): DataRepository {
     if (DataRepository.instance === null) {
@@ -129,33 +132,24 @@ export class DataRepository {
       return localOnly as T | null;
     }
 
-    // LoadIfMissing：内存/本地命中就返回，没有才下载
+    // LoadIfMissing：以本地（RDB）为准，绕过内存缓存。
+    // 页面可能在调用前刚清过 RDB（过期重拉、切收藏夹等），命中热内存缓存会把
+    // 已作废的旧快照原样返回，表现为"清了库还是旧数据"。内存缓存只在 readLocal
+    // 读回后回填，用作后续 LocalOnly/Refresh 的加速。
     if (policy === DataPolicy.LoadIfMissing) {
-      if (entry !== undefined) {
-        return entry.data as T;
-      }
       let local = await provider.readLocal(key);
       if (local !== null) {
         this.cache.set(cacheKey, { data: local, cachedAt: Date.now() } as CacheEntry);
         return local as T;
       }
-      await provider.fetch(key);
-      // 结构上保证：网络只落库，页面拿到的永远是 readLocal 读回的数据
-      let stored = await provider.readLocal(key);
-      if (stored !== null) {
-        this.cache.set(cacheKey, { data: stored, cachedAt: Date.now() } as CacheEntry);
-      }
-      return stored as T | null;
+      let fetched = await this.startFetch(provider, type, key, cacheKey);
+      return fetched as T | null;
     }
 
     // RefreshBlocking：阻塞下载，读回后才返回（最次策略，尽可能不用）
     if (policy === DataPolicy.RefreshBlocking) {
-      await provider.fetch(key);
-      let stored = await provider.readLocal(key);
-      if (stored !== null) {
-        this.cache.set(cacheKey, { data: stored, cachedAt: Date.now() } as CacheEntry);
-      }
-      return stored as T | null;
+      let fetched = await this.startFetch(provider, type, key, cacheKey);
+      return fetched as T | null;
     }
 
     // Refresh：前提是本地已有。本地有 → 立即返回 + 后台下载；
@@ -163,12 +157,8 @@ export class DataRepository {
     let local = entry !== undefined ? entry.data : await provider.readLocal(key);
 
     if (local === null) {
-      await provider.fetch(key);
-      let stored = await provider.readLocal(key);
-      if (stored !== null) {
-        this.cache.set(cacheKey, { data: stored, cachedAt: Date.now() } as CacheEntry);
-      }
-      return stored as T | null;
+      let fetched = await this.startFetch(provider, type, key, cacheKey);
+      return fetched as T | null;
     }
 
     // 本地已有：先写入缓存，保证订阅回调里的 peek 能读到当前快照
@@ -213,14 +203,50 @@ export class DataRepository {
     cacheKey: string
   ): Promise<void> {
     try {
+      await this.startFetch(provider, type, key, cacheKey);
+    } catch (err) {
+      console.error(`[DataRepository] refresh failed: ${cacheKey}`, JSON.stringify(err));
+    }
+  }
+
+  /**
+   * 发起（或合并进）一次「拉取 + 读回」任务。
+   * 同一 key 并发调用只触发一次 provider.fetch，后来者共享同一次结果；
+   * fetch 抛错向所有等待方原样传播；无论成败，结束后移除在途标记。
+   */
+  private startFetch(
+    provider: DataProvider,
+    type: string,
+    key: string,
+    cacheKey: string
+  ): Promise<DataEntry | null> {
+    let pending = this.inFlight.get(cacheKey);
+    if (pending !== undefined) {
+      return pending;
+    }
+    let task = this.fetchAndRead(provider, type, key, cacheKey);
+    this.inFlight.set(cacheKey, task);
+    return task;
+  }
+
+  /** 联网拉取并读回：成功则回填内存缓存并通知订阅者 */
+  private async fetchAndRead(
+    provider: DataProvider,
+    type: string,
+    key: string,
+    cacheKey: string
+  ): Promise<DataEntry | null> {
+    try {
       await provider.fetch(key);
+      // 结构上保证：网络只落库，页面拿到的永远是 readLocal 读回的数据
       let stored = await provider.readLocal(key);
       if (stored !== null) {
         this.cache.set(cacheKey, { data: stored, cachedAt: Date.now() } as CacheEntry);
         this.notify(type, key, stored);
       }
-    } catch (err) {
-      console.error(`[DataRepository] refresh failed: ${cacheKey}`, JSON.stringify(err));
+      return stored;
+    } finally {
+      this.inFlight.delete(cacheKey);
     }
   }
 

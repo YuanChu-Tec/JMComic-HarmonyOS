@@ -18,6 +18,53 @@ import { MoreFeedSnapshot } from '../repository/FeedUtil';
 const MORE_TAG: string = 'SectionMore';
 
 /**
+ * 行数据源：把专辑列表按列切行交给 LazyForEach 懒加载
+ * （行模式复用 common/AlbumGroupList.ets 的 AlbumRowDataSource，此处按 JmAlbumInfo 类型独立实现）
+ */
+class JmAlbumRowDataSource implements IDataSource {
+  private rows: JmAlbumInfo[][] = [];
+  private listeners: DataChangeListener[] = [];
+
+  /** 按列数把列表切成行并通知刷新 */
+  setAlbums(albums: JmAlbumInfo[], columnCount: number): void {
+    let cols = Math.max(1, columnCount);
+    let rows: JmAlbumInfo[][] = [];
+    for (let i = 0; i < albums.length; i += cols) {
+      let row: JmAlbumInfo[] = [];
+      for (let j = i; j < i + cols && j < albums.length; j++) {
+        row.push(albums[j]);
+      }
+      rows.push(row);
+    }
+    this.rows = rows;
+    for (let listener of this.listeners) {
+      listener.onDataReloaded();
+    }
+  }
+
+  totalCount(): number {
+    return this.rows.length;
+  }
+
+  getData(index: number): JmAlbumInfo[] {
+    return this.rows[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (this.listeners.indexOf(listener) < 0) {
+      this.listeners.push(listener);
+    }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    let idx = this.listeners.indexOf(listener);
+    if (idx >= 0) {
+      this.listeners.splice(idx, 1);
+    }
+  }
+}
+
+/**
  * 分区「更多」页
  * 初次进入直接展示首页已加载的分区数据（不重新请求），滑动到底部后再加载后续页
  */
@@ -29,9 +76,6 @@ struct SectionMorePage {
   @State isLoading: boolean = true;
   @State loadFailed: boolean = false;
   @State hasMore: boolean = true;
-  // 首屏内容高度 / Scroll 可视高度，用于判断是否需要主动续加载
-  @State contentHeight: number = 0;
-  @State viewportHeight: number = 0;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   private currentPage: number = 1;
@@ -51,6 +95,10 @@ struct SectionMorePage {
   private isBackTopScrolling: boolean = false;
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
+  /** 行数据源：交给 LazyForEach 懒加载，不随 @State 自动刷新，须走统一写入口 */
+  private rowSource: JmAlbumRowDataSource = new JmAlbumRowDataSource();
+  /** 加载哨兵当前是否在视口内：内容不足一屏时 onReachEnd 不触发，靠哨兵续加载 */
+  private footerVisible: boolean = false;
 
   // NavDestination 标准入口：参数与数据加载移入 onReady（原 router.getParams 时代在 aboutToAppear）
   private onPageReady(ctx: NavDestinationContext): void {
@@ -92,6 +140,7 @@ struct SectionMorePage {
       let pages = await this.loadedPageNumbers();
       // 首页分区即第 0 页；本地已有的更多页最大页码 +1 才是下一页
       this.currentPage = pages.length > 0 ? pages[pages.length - 1] + 1 : 1;
+      this.tryAutoLoad();
       return;
     }
     if (hasLocal) {
@@ -130,8 +179,22 @@ struct SectionMorePage {
         albums = albums.concat(snapshot.albums);
       }
     }
-    this.albums = this.dedupeAlbums(albums);
+    this.setAlbumsList(this.dedupeAlbums(albums));
     return this.albums.length > 0;
+  }
+
+  /** 列表唯一写入口：同步行数据源（LazyForEach 不会随 @State 赋值自动重建行） */
+  private setAlbumsList(albums: JmAlbumInfo[]): void {
+    this.albums = albums;
+    this.rowSource.setAlbums(albums, this.isTablet ? 4 : 2);
+  }
+
+  private rowKey(row: JmAlbumInfo[]): string {
+    let parts: string[] = [];
+    for (let album of row) {
+      parts.push(`${album.id}`);
+    }
+    return parts.join(';');
   }
 
   /** 已落库的更多页页码，升序（用于恢复翻到了第几页） */
@@ -186,6 +249,7 @@ struct SectionMorePage {
       this.loadFailed = true;
     } finally {
       this.isLoading = false;
+      this.tryAutoLoad();
     }
   }
 
@@ -228,17 +292,14 @@ struct SectionMorePage {
   }
 
   /**
-   * 首屏内容不足一屏时，Scroll 的 onReachEnd 不会触发，导致无法续加载。
-   * 布局完成后比较「内容高度」与「可视高度」，不足一屏就主动加载下一页；
-   * 加载后内容变高会再次触发，直到填满一屏或没有更多。
+   * 首屏内容不足一屏时，List 的 onReachEnd 不会触发，导致无法续加载。
+   * 以「加载哨兵是否可见」代替原内容高度/可视高度对比：
+   * 哨兵进入视口即加载下一页；加载后内容变高、哨兵被推出视口即停，
+   * 直到填满一屏或没有更多。
    */
   private tryAutoLoad(): void {
-    if (this.contentHeight <= 0 || this.viewportHeight <= 0) return;
     if (this.isLoading || !this.hasMore || this.loadFailed) return;
-    // Scroll 的上下 padding 不参与内容区，计算可视高度时需要扣除
-    let visible = this.viewportHeight - this.topSafeHeight - 76;
-    // 留 2vp 容差，避免浮点误差导致反复触发
-    if (visible > 0 && this.contentHeight <= visible + 2) {
+    if (this.footerVisible) {
       this.loadAlbums();
     }
   }
@@ -301,24 +362,38 @@ struct SectionMorePage {
           .justifyContent(FlexAlign.Center)
         } else {
           Refresh({ refreshing: $$this.isRefreshing }) {
-          Scroll(this.scroller) {
-            Column() {
-              // 参考 SearchPage：Grid 按屏宽分列（手机 2 列 / 平板 4 列），
-              // 卡片宽度由 1fr 自动均分，避免固定宽度造成两侧留白
-              Grid() {
-                ForEach(this.albums, (album: JmAlbumInfo) => {
-                  GridItem() {
-                    JmAlbumCard({ isTablet: this.isTablet, cardInfo: album, fillWidth: true })
-                  }
-                }, (album: JmAlbumInfo) => `${album.id}`)
+          List({ scroller: this.scroller }) {
+            // 卡片按行懒加载：手机 2 列 / 平板 4 列，卡片宽度由 layoutWeight 自动均分
+            LazyForEach(this.rowSource, (row: JmAlbumInfo[]) => {
+              ListItem() {
+                Row({ space: 12 }) {
+                  ForEach(row, (album: JmAlbumInfo) => {
+                    Column() {
+                      JmAlbumCard({ isTablet: this.isTablet, cardInfo: album, fillWidth: true })
+                    }
+                    .layoutWeight(1)
+                  }, (album: JmAlbumInfo) => `${album.id}`)
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Top)
+                .padding({ left: 10, right: 10 })
               }
-              .columnsTemplate(this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr')
-              .columnsGap(12)
-              .rowsGap(14)
-              .width('100%')
-              .padding({ left: 10, right: 10, top: 10, bottom: 6 })
+              .margin({ top: 14 })
+            }, (row: JmAlbumInfo[]) => this.rowKey(row))
 
-              if (this.isLoading) {
+            // 加载哨兵：进入视口即续加载（内容不足一屏时 onReachEnd 不触发，靠它补位）
+            ListItem() {
+              Column().height(1)
+                .onVisibleAreaChange([0.0], (isVisible: boolean) => {
+                  this.footerVisible = isVisible;
+                  if (isVisible) {
+                    this.loadMore();
+                  }
+                })
+            }
+
+            if (this.isLoading) {
+              ListItem() {
                 Row() {
                   LoadingProgress()
                     .width(24)
@@ -332,7 +407,9 @@ struct SectionMorePage {
                 .width('100%')
                 .justifyContent(FlexAlign.Center)
                 .padding({ top: 16, bottom: 16 })
-              } else if (this.loadFailed) {
+              }
+            } else if (this.loadFailed) {
+              ListItem() {
                 Row() {
                   Text('加载失败')
                     .fontSize(13)
@@ -346,7 +423,9 @@ struct SectionMorePage {
                 .justifyContent(FlexAlign.Center)
                 .padding({ top: 16, bottom: 16 })
                 .onClick(() => this.loadAlbums())
-              } else if (!this.hasMore) {
+              }
+            } else if (!this.hasMore) {
+              ListItem() {
                 Text('没有更多了')
                   .fontSize(13)
                   .fontColor($r('app.color.text_disabled'))
@@ -355,23 +434,11 @@ struct SectionMorePage {
                   .padding({ top: 16, bottom: 16 })
               }
             }
-            .width('100%')
-            .onAreaChange((_oldArea: Area, newArea: Area) => {
-              this.contentHeight = Number(newArea.height);
-              this.tryAutoLoad();
-            })
           }
           .width('100%')
           .height('100%')
-          // 只有几项时内容不足一屏，Scroll 默认会把它垂直居中，这里显式顶部对齐；
-          // 不用 minHeight，避免 contentHeight 被撑到视口高导致 tryAutoLoad 判断失效
-          .align(Alignment.Top)
           .scrollBar(BarState.Off)
           .padding({ top: this.topSafeHeight + 56, bottom: this.bottomSafeHeight + 12 })
-          .onAreaChange((_oldArea: Area, newArea: Area) => {
-            this.viewportHeight = Number(newArea.height);
-            this.tryAutoLoad();
-          })
           .onReachEnd(() => this.loadMore())
           .onDidScroll(() => {
             if (this.isBackTopScrolling) return;
@@ -425,7 +492,7 @@ struct SectionMorePage {
       .position({ x: 0, y: 0 })
       .width('100%')
       .padding({ left: 12, right: 16, top: this.topSafeHeight + 4, bottom: 4 })
-      .backgroundColor($r('app.color.header_bg'))
+      .backgroundColor($r('app.color.overlay_bg'))
       .backdropBlur(20)
       .zIndex(10)
 

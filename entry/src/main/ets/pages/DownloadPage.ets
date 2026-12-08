@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { curves } from '@kit.ArkUI';
 import { navPop } from '../common/NavHelper';
 import { DownloadService } from '../network/DownloadService';
 import { ApiService } from '../network/ApiService';
@@ -44,18 +45,26 @@ struct DownloadPage {
   private downloadService: DownloadService | null = null;
   private cache: CacheManager | null = null;
   private apiService: ApiService = ApiService.getInstance();
+  /** 组件已销毁：异步在途回调静默丢弃，防悬挂刷新 */
+  private disposed: boolean = false;
+  /** 注册给 DownloadService 的稳定回调引用（移除监听须传同一引用） */
+  private boundTaskListener: () => void = (): void => {
+    if (this.disposed) return;
+    this.refreshGroups();
+  };
 
   async aboutToAppear(): Promise<void> {
     this.downloadService = await DownloadService.getInstance();
     this.cache = await CacheManager.getInstance();
     // 注册回调，任务状态变化时刷新 UI
-    this.downloadService.onTaskUpdated = () => this.refreshGroups();
+    this.downloadService.addTaskUpdatedListener(this.boundTaskListener);
     this.refreshGroups();
   }
 
   aboutToDisappear(): void {
+    this.disposed = true;
     if (this.downloadService) {
-      this.downloadService.onTaskUpdated = null;
+      this.downloadService.removeTaskUpdatedListener(this.boundTaskListener);
     }
   }
 
@@ -203,11 +212,13 @@ struct DownloadPage {
       return;
     }
     // 点卡片正文展开/收起章节明细
-    if (this.expandedAlbumId === group.albumId) {
-      this.expandedAlbumId = -1;
-    } else {
-      this.expandedAlbumId = group.albumId;
-    }
+    this.getUIContext().animateTo({ duration: 350, curve: curves.springMotion() }, () => {
+      if (this.expandedAlbumId === group.albumId) {
+        this.expandedAlbumId = -1;
+      } else {
+        this.expandedAlbumId = group.albumId;
+      }
+    });
   }
 
   private toggleSelect(albumId: number): void {
@@ -508,7 +519,8 @@ struct DownloadPage {
           }
           .width('100%')
           .padding({ left: 8, right: 8, top: 6, bottom: this.bottomSafeHeight + 6 })
-          .backgroundColor($r('app.color.bg_card'))
+          .backgroundColor($r('app.color.header_bg_thin'))
+          .backdropBlur(20)
         }
       }
       .width('100%')
@@ -632,21 +644,26 @@ struct DownloadPage {
 
       // 展开章节明细（非管理态）
       if (!this.manageMode && this.expandedAlbumId === group.albumId) {
-        Divider()
-          .height(1)
-          .color($r('app.color.divider'))
-          .margin({ top: 10 })
+        Column() {
+          Divider()
+            .height(1)
+            .color($r('app.color.divider'))
+            .margin({ top: 10 })
 
-        ForEach(group.tasks, (task: DownloadTask) => {
-          ChapterRow({
-            task: task,
-            onPauseClick: (taskId: string): void => this.onPause(taskId),
-            onResumeClick: (taskId: string): void => this.onResume(taskId),
-            onDeleteClick: (taskId: string): void => {
-              this.onDeleteChapter(taskId);
-            }
-          })
-        }, (task: DownloadTask) => task.taskId)
+          ForEach(group.tasks, (task: DownloadTask) => {
+            ChapterRow({
+              task: task,
+              onPauseClick: (taskId: string): void => this.onPause(taskId),
+              onResumeClick: (taskId: string): void => this.onResume(taskId),
+              onDeleteClick: (taskId: string): void => {
+                this.onDeleteChapter(taskId);
+              }
+            })
+          }, (task: DownloadTask) => task.taskId)
+        }
+        .width('100%')
+        .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: -8 }))
+          .animation({ duration: 250, curve: Curve.EaseOut }))
       }
     }
     .width('100%')

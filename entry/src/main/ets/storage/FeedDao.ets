@@ -99,8 +99,10 @@ export class FeedDao {
            VALUES (?, ?, ?, ?)`,
           [feed.key, section.key, section.title, i]);
         for (let j = 0; j < section.ids.length; j++) {
+          // OR REPLACE：源列表同一分区内可能重复出现同一 id（服务端数据重复），
+          // 裸 INSERT 会撞 (feed_key, section_key, album_id) 主键导致整个事务回滚
           this.db.executeSync(
-            `INSERT INTO ${TABLE_FEED_ITEM} (feed_key, section_key, album_id, sort)
+            `INSERT OR REPLACE INTO ${TABLE_FEED_ITEM} (feed_key, section_key, album_id, sort)
              VALUES (?, ?, ?, ?)`,
             [feed.key, section.key, section.ids[j], j]);
         }
