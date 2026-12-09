@@ -266,33 +266,6 @@ export class CacheManager {
     this.put('pref_auto_favorite_on_download', enabled ? '1' : '0');
   }
 
-  /** 详情页是否显示智感握姿悬浮胶囊；默认开启 */
-  isDetailGripCapsuleEnabled(): boolean {
-    return this.getString('pref_detail_grip_capsule', '1') !== '0';
-  }
-
-  setDetailGripCapsuleEnabled(enabled: boolean): void {
-    this.put('pref_detail_grip_capsule', enabled ? '1' : '0');
-  }
-
-  /** 详情页智感握姿胶囊是否处于折叠态（静默持久化，默认展开） */
-  isDetailGripCapsuleCollapsed(): boolean {
-    return this.getString('pref_detail_grip_capsule_collapsed', '0') === '1';
-  }
-
-  setDetailGripCapsuleCollapsed(collapsed: boolean): void {
-    this.put('pref_detail_grip_capsule_collapsed', collapsed ? '1' : '0');
-  }
-
-  /** 详情页智感握姿胶囊中心距底安全区偏移（vp，静默持久化，默认 317） */
-  getDetailGripCapsuleCenterY(defVal: number = 317): number {
-    return this.settings.getNumber('pref_detail_grip_capsule_center_y', defVal);
-  }
-
-  setDetailGripCapsuleCenterY(centerY: number): void {
-    this.put('pref_detail_grip_capsule_center_y', String(Math.round(centerY)));
-  }
-
   /** 收藏列表排序方式：'mr' 按收藏时间（默认），'mp' 按更新时间 */
   getFavoriteOrder(): string {
     let v = this.getString('pref_favorite_order', 'mr');

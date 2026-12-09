@@ -9,6 +9,7 @@ import { AlbumDao } from '../storage/AlbumDao';
 import { navPop } from '../common/NavHelper';
 import { ImageViewerParams } from '../common/RouteParams';
 import { FavoriteFolderDialog, loadLatestFavoriteFolders, normalizeFavoriteFolders } from '../common/FavoriteFolderDialog';
+import { SmartSideBar, SideBarItemData } from '../common/SmartSideBar';
 
 interface ChapterInfo {
   photoId: string;
@@ -67,8 +68,9 @@ struct ImageViewerPage {
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   @StorageProp('isLoggedIn') isLoggedIn: boolean = false;
-  // 智感握姿按钮落位（Index 全局策略层唯一写入：0=右下默认位，2=左下），本页只读消费
-  @StorageProp('gripBtnPos') btnPos: number = 0;
+  /** 顶栏 / 底栏实际占用高度（vp，含安全区）：侧栏只在这两栏之间的空白区吸附 */
+  @State topBarHeight: number = 0;
+  @State bottomBarHeight: number = 0;
   // 专辑收藏状态与请求锁：阅读页新增的收藏入口（与详情页同接口、同反馈口径）
   @State isFavorited: boolean = false;
   @State favLoading: boolean = false;
@@ -354,7 +356,7 @@ struct ImageViewerPage {
   }
 
   /**
-   * 握姿胶囊下载入口：整本所有章节加入下载队列（与详情页同管线；scrambleId 由
+   * 侧栏下载入口：整本所有章节加入下载队列（与详情页同管线；scrambleId 由
    * 章节图片接口在下载时取真实值）。阅读中不打断——仅 Toast 反馈，不跳下载管理页。
    */
   private async onDownloadFromReader(): Promise<void> {
@@ -1008,6 +1010,9 @@ struct ImageViewerPage {
     .transition(TransitionEffect.OPACITY
       .combine(TransitionEffect.translate({ y: -32 }))
       .animation({ duration: 250, curve: Curve.EaseInOut }))
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      this.topBarHeight = Number(newArea.height);
+    })
   }
 
   /** 底栏：页码滑杆（拖动实时跳页）+ 三等宽操作位（玻璃圆角卡片，参考 Cimoc 阅读器底栏） */
@@ -1101,70 +1106,9 @@ struct ImageViewerPage {
     .transition(TransitionEffect.OPACITY
       .combine(TransitionEffect.translate({ y: 48 }))
       .animation({ duration: 250, curve: Curve.EaseInOut }))
-  }
-
-  /**
-   * 智感握姿章节胶囊：收藏 + 下载（竖式两动作）。落位由包装 Stack 的 alignContent 按握姿
-   * 切换（Index 策略层写 gripBtnPos），换边弹簧动画由 Index 统一驱动，此处零动画代码。
-   * 与工具栏同受 showControls 驱动，隐藏时热区一并移除；换边转场与工具栏同参数。
-   * 深色玻璃底 + 发丝描边 + 顶缘光泽（阅读页为深底，静态属性换边移动不重建闪烁）。
-   */
-  @Builder
-  private gripCapsule() {
-    Column({ space: 4 }) {
-      Row() {
-        SymbolGlyph(this.isFavorited ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
-          .fontSize(22)
-          .fontColor([this.isFavorited ? '#FF5A5F' : '#FFFFFF'])
-      }
-      .width(56)
-      .height(48)
-      .justifyContent(FlexAlign.Center)
-      .opacity(this.favLoading ? 0.5 : 1)
-      .onClick(() => this.onToggleFavorite())
-
-      Divider()
-        .strokeWidth(0.5)
-        .width(28)
-        .color('#4DFFFFFF')
-
-      Row() {
-        SymbolGlyph($r('sys.symbol.download'))
-          .fontSize(22)
-          .fontColor(['#FFFFFF'])
-      }
-      .width(56)
-      .height(48)
-      .justifyContent(FlexAlign.Center)
-      .onClick(() => this.onDownloadFromReader())
-    }
-    .alignItems(HorizontalAlign.Center)
-    .padding({ top: 4, bottom: 4 })
-    .width(60)
-    .borderRadius(30)
-    .backgroundBlurStyle(BlurStyle.Thin)
-    .backgroundColor('#59000000')
-    // 吸收胶囊缝隙点击：不吸收会穿透到工具栏 Blank，误触收起
-    .onClick(() => {
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      this.bottomBarHeight = Number(newArea.height);
     })
-    // 「光在胶囊内」：顶缘白光泽渐隐 + 发丝描边，静态属性换边移动不重建闪烁
-    .linearGradient({
-      angle: 180,
-      colors: [['#1FFFFFFF', 0], ['#00FFFFFF', 0.4]]
-    })
-    .border({
-      width: 0.5,
-      color: '#33FFFFFF'
-    })
-    // 贴边一侧内收 12vp；y 上抬悬于底栏上方，离拇指最近
-    .offset({
-      x: this.btnPos === 0 ? -12 : 12,
-      y: -(this.bottomSafeHeight + 156)
-    })
-    // 与工具栏同参数转场：从贴边侧滑入/滑出
-    .transition(TransitionEffect.OPACITY
-      .combine(TransitionEffect.translate({ x: this.btnPos === 0 ? 96 : -96 }))
-      .animation({ duration: 250, curve: Curve.EaseInOut }))
   }
 
   build() {
@@ -1333,15 +1277,43 @@ struct ImageViewerPage {
           .height('100%')
           .hitTestBehavior(HitTestMode.None)
 
-          // 智感握姿章节胶囊：与工具栏同受 showControls 驱动；包装层 Transparent
-          // 不拦截空白区点击，落到下层工具栏 Blank/画面走收起与翻页逻辑
+          // 侧栏（与搜索页同一组件）：可拖动、松手左右吸附、位置持久化、跟随握姿换边；
+          // 纵向限制在顶栏与底栏之间的空白区（topBarHeight / bottomBarHeight 由两栏实测）。
+          // 与工具栏同受 showControls 驱动；包装层 Transparent 不拦截空白区点击。
           Stack() {
-            this.gripCapsule()
+            SmartSideBar({
+              items: [
+                {
+                  label: this.isFavorited ? '已收藏' : '收藏',
+                  icon: this.isFavorited ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'),
+                  enabled: !this.favLoading
+                } as SideBarItemData,
+                { label: '下载', icon: $r('sys.symbol.download') } as SideBarItemData
+              ],
+              onItemClick: (index: number) => {
+                if (index === 0) {
+                  this.onToggleFavorite();
+                } else if (index === 1) {
+                  this.onDownloadFromReader();
+                }
+              },
+              defaultDock: 1,
+              allowDockBottom: false,
+              followGripOnMount: true,
+              topInset: this.topBarHeight,
+              bottomInset: this.bottomBarHeight,
+              storageKey: 'readerSideBar',
+              capsuleColor: '#59000000',
+              capsuleBorder: { width: 0.5, color: '#33FFFFFF' } as BorderOptions,
+              itemLabelColor: '#FFFFFF',
+              itemIconColor: '#FFFFFF',
+              itemDisabledColor: '#66FFFFFF'
+            })
           }
           .width('100%')
           .height('100%')
-          .alignContent(this.btnPos === 0 ? Alignment.BottomEnd : Alignment.BottomStart)
           .hitTestBehavior(HitTestMode.Transparent)
+          .transition(TransitionEffect.OPACITY.animation({ duration: 250, curve: Curve.EaseInOut }))
         }
       }
     }

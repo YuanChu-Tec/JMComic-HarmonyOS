@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.YuanChu.JMComic",
     "vendor": "example",
-    "versionCode": 1010000,
-    "versionName": "1.1.0",
+    "versionCode": 1010010,
+    "versionName": "1.1.1",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

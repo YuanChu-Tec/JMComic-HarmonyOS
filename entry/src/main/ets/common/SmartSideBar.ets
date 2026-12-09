@@ -8,6 +8,9 @@
  *
  * 位置与停靠边写入 PersistentStorage，重新进入 / 重启后恢复。
  *
+ * 可用 topInset / bottomInset 将胶囊纵向限制在页面上下栏之间的空白区；
+ * allowDockBottom = false 时只允许左右两侧吸附（阅读页等场景）。
+ *
  * 用法（父页面）：
  *   SmartSideBar({
  *     items: [
@@ -74,6 +77,14 @@ export struct SmartSideBar {
   defaultDock: number = DOCK_RIGHT;
   /** 位置持久化 key 前缀，多个胶囊需要各自不同 */
   storageKey: string = 'smartSideBar';
+  /** 是否允许停靠底边；阅读器等只允许左右吸附的页面置 false */
+  allowDockBottom: boolean = true;
+  /** 挂载时是否按当前握姿决定停靠边；随工具栏反复挂载的侧栏（阅读页）置 true */
+  followGripOnMount: boolean = false;
+  /** 顶部不可占用高度（vp，安全区 + 顶栏）：胶囊不得进入该线以上的区域 */
+  @Prop @Watch('onBoundsChanged') topInset: number = 0;
+  /** 底部不可占用高度（vp，安全区 + 底栏）：胶囊不得进入该线以下的区域 */
+  @Prop @Watch('onBoundsChanged') bottomInset: number = 0;
   /** 智感握姿落位（Index 全局策略层写入）：2=左手，0=右手/未握持 */
   @StorageProp('gripBtnPos') @Watch('onGripChanged') gripBtnPos: number = 0;
 
@@ -115,6 +126,31 @@ export struct SmartSideBar {
     return this.dock === DOCK_BOTTOM ? this.layoutWidth : this.layoutHeight;
   }
 
+  /** 可用区上边界对应的胶囊中心最小 y（顶栏下沿 + 间距） */
+  private minCenterY(h: number): number {
+    return this.topInset + EDGE_GAP + h / 2;
+  }
+
+  /** 可用区下边界对应的胶囊中心最大 y（底栏上沿 - 间距）；区间过窄时退化为下边界 */
+  private maxCenterY(h: number): number {
+    let bottom = this.screenHeight - this.bottomInset - EDGE_GAP - h / 2;
+    return Math.max(this.minCenterY(h), bottom);
+  }
+
+  /** 顶 / 底栏高度变化（显隐、安全区或尺寸变化）：把胶囊收回可用区，不改变停靠边 */
+  private onBoundsChanged(): void {
+    if (!this.ready) {
+      return;
+    }
+    let h = this.visualHeight();
+    let y = Math.max(this.minCenterY(h), Math.min(this.maxCenterY(h), this.centerY));
+    if (y === this.centerY) {
+      return;
+    }
+    this.centerY = y;
+    this.persist();
+  }
+
   /** 测量到尺寸后，按保存值或默认右下落位 */
   private initPosition(): void {
     if (this.ready || this.layoutWidth <= 0 || this.layoutHeight <= 0) {
@@ -125,6 +161,15 @@ export struct SmartSideBar {
     let initDock = hasSaved ? this.savedDock : this.defaultDock;
     if (!hasSaved && this.defaultDock !== DOCK_BOTTOM) {
       initDock = this.gripBtnPos === 2 ? DOCK_LEFT : this.defaultDock;
+    }
+    // 只允许左右吸附时：历史/默认的底部停靠退回默认边
+    if (!this.allowDockBottom && initDock === DOCK_BOTTOM) {
+      initDock = this.defaultDock === DOCK_BOTTOM ? DOCK_RIGHT : this.defaultDock;
+    }
+    // 反复挂载的侧栏（随工具栏显隐）：每次出现都对齐当前握姿侧，
+    // 否则已保存的停靠边会盖住握姿，手动拖拽只在本次挂载内生效
+    if (this.followGripOnMount) {
+      initDock = this.gripBtnPos === 2 ? DOCK_LEFT : DOCK_RIGHT;
     }
     this.dock = initDock;
     let w = this.visualWidth();
@@ -143,7 +188,7 @@ export struct SmartSideBar {
       x = Math.max(w / 2 + EDGE_GAP, Math.min(this.screenWidth - w / 2 - EDGE_GAP, x));
     }
     this.centerX = x;
-    this.centerY = y;
+    this.centerY = Math.max(this.minCenterY(h), Math.min(this.maxCenterY(h), y));
     this.ready = true;
     if (!hasSaved) {
       this.persist();
@@ -167,7 +212,7 @@ export struct SmartSideBar {
       min = dLeft;
       dock = DOCK_LEFT;
     }
-    if (dBottom < min) {
+    if (this.allowDockBottom && dBottom < min) {
       dock = DOCK_BOTTOM;
     }
     this.snapToDock(dock);
@@ -181,10 +226,10 @@ export struct SmartSideBar {
     let y = this.centerY;
     if (dock === DOCK_LEFT) {
       x = EDGE_GAP + w / 2;
-      y = Math.max(h / 2 + EDGE_GAP, Math.min(this.screenHeight - h / 2 - EDGE_GAP, y));
+      y = Math.max(this.minCenterY(h), Math.min(this.maxCenterY(h), y));
     } else if (dock === DOCK_RIGHT) {
       x = this.screenWidth - EDGE_GAP - w / 2;
-      y = Math.max(h / 2 + EDGE_GAP, Math.min(this.screenHeight - h / 2 - EDGE_GAP, y));
+      y = Math.max(this.minCenterY(h), Math.min(this.maxCenterY(h), y));
     } else {
       y = this.screenHeight - EDGE_GAP - h / 2;
       x = Math.max(w / 2 + EDGE_GAP, Math.min(this.screenWidth - w / 2 - EDGE_GAP, x));
@@ -214,12 +259,14 @@ export struct SmartSideBar {
     this.snapToDock(target);
   }
 
-  /** 拖动中：按窗口坐标位移移动，限制在屏幕内 */
+  /** 拖动中：按窗口坐标位移移动，限制在可用区（顶栏与底栏之间）内 */
   private onDragUpdate(screenDx: number, screenDy: number): void {
     let w = this.visualWidth();
     let h = this.visualHeight();
+    let minY = this.topInset + h / 2;
+    let maxY = Math.max(minY, this.screenHeight - this.bottomInset - h / 2);
     this.centerX = Math.max(w / 2, Math.min(this.screenWidth - w / 2, this.dragStartX + screenDx));
-    this.centerY = Math.max(h / 2, Math.min(this.screenHeight - h / 2, this.dragStartY + screenDy));
+    this.centerY = Math.max(minY, Math.min(maxY, this.dragStartY + screenDy));
   }
 
   private itemEnabled(item: SideBarItemData): boolean {
