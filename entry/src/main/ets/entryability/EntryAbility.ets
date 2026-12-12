@@ -5,7 +5,6 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { ThemeManager } from '../common/ThemeManager';
 import { UpdateManager, RELEASES_PAGE_URL } from '../common/UpdateManager';
 import { CacheManager } from '../common/CacheManager';
-import { AppDatabase } from '../storage/AppDatabase';
 import { DataRepository } from '../repository/DataRepository';
 import { SearchFeedProvider } from '../repository/SearchFeedProvider';
 import { HomeFeedProvider, MoreFeedProvider } from '../repository/HomeFeedProvider';
@@ -85,26 +84,28 @@ export default class EntryAbility extends UIAbility {
       hilog.info(DOMAIN, 'testTag', `topSafeHeight=${topHeight}, bottomSafeHeight=${bottomHeight}`);
     });
 
-    // 预热数据库：失败时能在启动日志里直接看到原因（页面侧另有兜底，不会永久停在加载中）
-    AppDatabase.getInstance().catch((err: Error) => {
-      hilog.error(DOMAIN, 'testTag', 'Init database failed: %{public}s', JSON.stringify(err));
-    });
-
+    // CacheManager 就绪时会把 RDB 中的用户设置灌入 AppStorage；
+    // 必须在页面加载前完成，保证首帧 @StorageProp 已有真实值。
     // 先应用用户保存的主题（跟随系统/浅色/深色），再加载页面
-    ThemeManager.getInstance().init().finally(() => {
-      windowStage.loadContent('pages/Index', (err) => {
-        if (err.code) {
-          hilog.error(DOMAIN, 'testTag', 'Failed to load the content. Cause: %{public}s', JSON.stringify(err));
-          return;
-        }
-        hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
-        // 全局 UIContext：必须在 UIContent 加载完成后才能获取（window.getUIContext 依赖已加载的 UIContent，
-        // 过早调用抛 1300002）；供服务层（如下载完成提醒）以 UIContext 形态弹 Toast（开发规范 §5.5，禁模块级 promptAction）
-        AppStorage.setOrCreate('globalUIContext', windowStage.getMainWindowSync().getUIContext());
-        // 页面加载完成后再检查更新，避免弹窗时 UI 上下文还未就绪
-        this.checkAppUpdate(windowStage);
+    CacheManager.getInstance()
+      .catch((err: Error) => {
+        hilog.error(DOMAIN, 'testTag', 'Init settings failed: %{public}s', JSON.stringify(err));
+      })
+      .then(() => ThemeManager.getInstance().init())
+      .finally(() => {
+        windowStage.loadContent('pages/Index', (err) => {
+          if (err.code) {
+            hilog.error(DOMAIN, 'testTag', 'Failed to load the content. Cause: %{public}s', JSON.stringify(err));
+            return;
+          }
+          hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
+          // 全局 UIContext：必须在 UIContent 加载完成后才能获取（window.getUIContext 依赖已加载的 UIContent，
+          // 过早调用抛 1300002）；供服务层（如下载完成提醒）以 UIContext 形态弹 Toast（开发规范 §5.5，禁模块级 promptAction）
+          AppStorage.setOrCreate('globalUIContext', windowStage.getMainWindowSync().getUIContext());
+          // 页面加载完成后再检查更新，避免弹窗时 UI 上下文还未就绪
+          this.checkAppUpdate(windowStage);
+        });
       });
-    });
   }
 
   /**

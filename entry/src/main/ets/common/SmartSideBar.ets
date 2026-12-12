@@ -324,8 +324,11 @@ export struct SmartSideBar {
       .border(this.capsuleBorder)
       .rotate({ angle: this.dock === DOCK_BOTTOM ? -90 : 0 })
       .opacity(this.ready ? 1 : 0)
-      // 胶囊整体吞掉点击，避免落在空白处时穿透到下层列表
-      .hitTestBehavior(HitTestMode.Block)
+      // Block 会连子节点一起屏蔽，导致 SideBarItem 的 onClick 收不到；
+      // 用 Default 让子项参与命中测试，空白处的点击由下面的空 onClick 吞掉。
+      .hitTestBehavior(HitTestMode.Default)
+      .onClick(() => {
+      })
       .position({ x: this.centerX - this.layoutWidth / 2, y: this.centerY - this.layoutHeight / 2 })
       .onAppear(() => {
         this.initPosition();

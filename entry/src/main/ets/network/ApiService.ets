@@ -546,6 +546,14 @@ export class ApiService {
     return resp.code === 401 || (resp.code !== 200 && ApiService.isAuthExpiredMessage(resp.message || ''));
   }
 
+  /**
+   * 收藏类接口的结果判定，对齐参考 JmFavoriteFolderResult.isOk()：
+   * 只有 status（忽略大小写）为 'ok' 才算成功，缺失字段按失败处理。
+   */
+  static isFavoriteActionOk(result: FavoriteActionResult | null | undefined): boolean {
+    return result !== null && result !== undefined && result.status?.toLowerCase() === 'ok';
+  }
+
   private async callWithRelogin<T>(fn: () => Promise<T>, isAuthResp?: (res: T) => boolean): Promise<T> {
     try {
       let res = await fn();

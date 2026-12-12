@@ -61,7 +61,8 @@ struct ImageViewerPage {
   @State hasNextChapter: boolean = false;
   @State isZoomed: boolean = false;
   // 阅读模式：'scroll' 竖向滚动(下) / 'paged_ltr' 横向从左往右(国漫) / 'paged_rtl' 横向从右往左(日漫)
-  @State readerMode: string = 'scroll';
+  // 设置由 CacheManager 统一落库并镜像，这里只绑定镜像；写入仍走 setReaderMode()
+  @StorageProp('reader_mode') readerMode: string = 'scroll';
   @State isPagedMode: boolean = false;
   @State isRtl: boolean = false;
   private zoomScale: number = 1.0;
@@ -75,6 +76,8 @@ struct ImageViewerPage {
   @State isFavorited: boolean = false;
   @State favLoading: boolean = false;
   private favCheckedAlbumId: number = -1;
+  /** 进行中的收藏态校验：供点击收藏时 await，避免与进页时的异步校验互相覆盖 */
+  private favVerifyPromise: Promise<void> | null = null;
   /** 收藏夹选择弹窗控制器（NavDestination 页必须可空并在回调中创建） */
   private favFolderDialog: CustomDialogController | null = null;
   private photoId: string = '';
@@ -153,29 +156,50 @@ struct ImageViewerPage {
    * 直接查收藏列表第一页确认
    */
   private async verifyFavorited(): Promise<void> {
+    // 进页时的异步校验可能还在跑；点击收藏必须等它结束
+    if (this.favVerifyPromise !== null) return this.favVerifyPromise;
     if (this.favCheckedAlbumId === this.albumId) return;
+    let pending = this.fetchFavoriteState();
+    this.favVerifyPromise = pending;
+    try {
+      await pending;
+    } finally {
+      this.favVerifyPromise = null;
+    }
+  }
+
+  /** 分页确认收藏态：第一页可能不含当前作品，误判会让 toggle 变成取消收藏 */
+  private async fetchFavoriteState(): Promise<void> {
     this.favCheckedAlbumId = this.albumId;
+    let page = 1;
+    let found = false;
     try {
       let local = await AlbumDao.load(this.albumId);
       if (local !== null) {
         this.isFavorited = local.isFavorite;
       }
-      let resp = await this.apiService.getFavorites(1, '0');
-      if (resp.code === 200 && resp.data) {
-        let username = this.apiService.getUserSession().username;
-        if (username && resp.data.folder_list) {
-          let cache = await CacheManager.getInstance();
-          cache.saveFavoriteFolders(username, normalizeFavoriteFolders(resp.data.folder_list));
-        }
-        if (resp.data.list) {
-          let found = resp.data.list.some((item: FavoriteAlbumItem): boolean => {
-            return String(item.id) === String(this.albumId);
-          });
-          if (found !== this.isFavorited) {
-            this.isFavorited = found;
-            await AlbumDao.setFavorite(this.albumId, found);
+      while (true) {
+        let resp = await this.apiService.getFavorites(page, '0');
+        if (resp.code !== 200 || !resp.data) return;
+        if (page === 1) {
+          let username = this.apiService.getUserSession().username;
+          if (username && resp.data.folder_list) {
+            let cache = await CacheManager.getInstance();
+            cache.saveFavoriteFolders(username, normalizeFavoriteFolders(resp.data.folder_list));
           }
         }
+        let list = resp.data.list ?? [];
+        found = list.some((item: FavoriteAlbumItem): boolean => {
+          return String(item.id) === String(this.albumId);
+        });
+        if (found) break;
+        let total = resp.data.total ?? 0;
+        if (list.length === 0 || page * list.length >= total) break;
+        page++;
+      }
+      if (found !== this.isFavorited) {
+        this.isFavorited = found;
+        await AlbumDao.setFavorite(this.albumId, found);
       }
     } catch (err) {
       console.error('[ImageViewer] verifyFavorited error:', JSON.stringify(err));
@@ -189,6 +213,8 @@ struct ImageViewerPage {
       this.showToast('请先登录后再收藏');
       return;
     }
+    // 与详情页同口径：先确认权威收藏态再决定 toggle 方向
+    await this.verifyFavorited();
     let cache = await CacheManager.getInstance();
     if (!cache.isFavoriteSelectFolderEnabled()) {
       if (this.isFavorited) {
@@ -236,7 +262,7 @@ struct ImageViewerPage {
     this.favLoading = true;
     try {
       let result = await this.apiService.toggleFavorite(this.albumId.toString());
-      if (result.status === 'ok') {
+      if (ApiService.isFavoriteActionOk(result)) {
         this.isFavorited = false;
         await AlbumDao.setFavorite(this.albumId, false);
         await AlbumDao.clearFeedPrefix('fav:');
@@ -244,7 +270,7 @@ struct ImageViewerPage {
         AppStorage.setOrCreate('feedRefreshTick', tick + 1);
         this.showToast('已取消收藏');
       } else {
-        this.showToast('收藏操作失败，请重试');
+        this.showToast(result?.msg || '收藏操作失败，请重试');
       }
     } catch (err) {
       console.error('[ImageViewer] toggleFavorite error:', JSON.stringify(err));
@@ -260,8 +286,8 @@ struct ImageViewerPage {
     this.favLoading = true;
     try {
       let moveRes = await this.apiService.moveFavoriteToFolder(this.albumId.toString(), folderId);
-      if (moveRes.status && moveRes.status !== 'ok') {
-        this.showToast(moveRes.msg || '移动收藏夹失败');
+      if (!ApiService.isFavoriteActionOk(moveRes)) {
+        this.showToast(moveRes?.msg || '移动收藏夹失败');
         return;
       }
       await AlbumDao.clearFeedPrefix('fav:');
@@ -286,29 +312,39 @@ struct ImageViewerPage {
     this.favLoading = true;
     try {
       let result = await this.apiService.toggleFavorite(this.albumId.toString());
-      if (result.status !== 'ok') {
-        this.showToast('收藏操作失败，请重试');
+      if (!ApiService.isFavoriteActionOk(result)) {
+        this.showToast(result?.msg || '收藏操作失败，请重试');
         return;
       }
       this.isFavorited = true;
-      let moveFailed = false;
+      let moveOk = false;
+      let moveMsg = '';
       if (folderId !== '0') {
-        try {
-          let moveRes = await this.apiService.moveFavoriteToFolder(this.albumId.toString(), folderId);
-          if (moveRes.status && moveRes.status !== 'ok') {
-            moveFailed = true;
+        // 与详情页同口径：本端先选夹再连续两步请求，失败后补一次短延迟重试
+        for (let attempt = 0; attempt < 2 && !moveOk; attempt++) {
+          if (attempt > 0) {
+            await new Promise<void>((resolve: () => void): void => {
+              setTimeout(() => resolve(), 300);
+            });
           }
-        } catch (moveErr) {
-          console.warn('[ImageViewer] moveFavoriteToFolder failed:', JSON.stringify(moveErr));
-          moveFailed = true;
+          try {
+            let moveRes = await this.apiService.moveFavoriteToFolder(this.albumId.toString(), folderId);
+            if (ApiService.isFavoriteActionOk(moveRes)) {
+              moveOk = true;
+            } else {
+              moveMsg = moveRes?.msg ?? '';
+            }
+          } catch (moveErr) {
+            console.warn('[ImageViewer] moveFavoriteToFolder failed:', JSON.stringify(moveErr));
+          }
         }
       }
       await AlbumDao.setFavorite(this.albumId, true);
       await AlbumDao.clearFeedPrefix('fav:');
       let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
       AppStorage.setOrCreate('feedRefreshTick', tick + 1);
-      if (moveFailed) {
-        this.showToast(`已加入默认收藏夹，移动到「${folderName}」失败`);
+      if (folderId !== '0' && !moveOk) {
+        this.showToast(moveMsg || `已加入默认收藏夹，移动到「${folderName}」失败`);
       } else if (showFolderInToast && folderId !== '0') {
         this.showToast(`已收藏至「${folderName}」`);
       } else {
@@ -324,10 +360,11 @@ struct ImageViewerPage {
 
   /** 下载时自动收藏：遵循用户「收藏方式」设置，已收藏时不重复触发 */
   private async handleAutoFavoriteOnDownload(cache: CacheManager): Promise<void> {
-    if (!cache.isAutoFavoriteOnDownloadEnabled() || !this.apiService.isLoggedIn() ||
-      this.isFavorited || this.favLoading) {
+    if (!cache.isAutoFavoriteOnDownloadEnabled() || !this.apiService.isLoggedIn() || this.favLoading) {
       return;
     }
+    await this.verifyFavorited();
+    if (this.isFavorited) return;
     if (!cache.isFavoriteSelectFolderEnabled()) {
       await this.executeFavoriteToFolder('0', '默认收藏夹', false);
       return;
@@ -393,10 +430,8 @@ struct ImageViewerPage {
 
     try {
       this.cache = await CacheManager.getInstance();
-      let mode = this.cache.getReaderMode();
-      this.readerMode = mode;
-      this.isPagedMode = (mode !== 'scroll');
-      this.isRtl = (mode === 'paged_rtl');
+      this.isPagedMode = (this.readerMode !== 'scroll');
+      this.isRtl = (this.readerMode === 'paged_rtl');
       this.library = await ComicLibrary.getInstance();
 
       // ① 本地秒显：先用仓库当前版本的元数据构造列表，立即显示已缓存 PNG
@@ -512,7 +547,6 @@ struct ImageViewerPage {
     let next = this.nextReaderMode();
     let idx = this.currentVisibleIndex;
     let gen = this.chapterGeneration;
-    this.readerMode = next;
     this.isPagedMode = (next !== 'scroll');
     this.isRtl = (next === 'paged_rtl');
     this.cache?.setReaderMode(next);

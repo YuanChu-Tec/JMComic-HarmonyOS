@@ -21,20 +21,20 @@ struct SettingsPage {
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   /** 缓存目录体积文案（异步计算后回填） */
   @State cacheText: string = '计算中…';
-  /** 收藏漫画时是否弹窗选择收藏夹 */
-  @State favoriteSelectFolder: boolean = false;
-  /** 下载时是否自动收藏（默认关闭） */
-  @State autoFavoriteOnDownload: boolean = false;
+  /** 用户设置统一由 CacheManager 落 RDB，这里只绑定同名 AppStorage 镜像 */
+  @StorageProp('pref_favorite_select_folder') favoriteSelectFolder: boolean = false;
+  @StorageProp('pref_auto_favorite_on_download') autoFavoriteOnDownload: boolean = false;
   /** 搜索结果每页显示作品数（10–80，默认 20） */
-  @State searchPageSize: number = CacheManager.DEFAULT_SEARCH_PAGE_SIZE;
+  @StorageProp('pref_search_page_size') searchPageSize: number = CacheManager.DEFAULT_SEARCH_PAGE_SIZE;
   /** 图片仓库保留策略（0 表示不自动清理） */
-  @State readCacheDays: number = 7;
-  /** 已导出内容保留：-1 表示导出后立即删除，0 表示不自动清理 */
-  @State exportedDays: number = 0;
+  @StorageProp('pref_read_cache_days') readCacheDays: number = 7;
+  /** 已导出内容保留：由「导出后立即删除」与「保留天数」两个镜像共同决定 */
+  @StorageProp('auto_delete_after_export') autoDeleteAfterExport: boolean = false;
+  @StorageProp('pref_exported_days') exportedDays: number = 0;
   /** 刷新内容 3 项的重建间隔（分钟，-1 表示每次都重建，0 表示不自动重建） */
-  @State contentFieldMinutes: number = CacheManager.IMMEDIATE_REFRESH_MINUTES;
-  @State contentCoverMinutes: number = CacheManager.DEFAULT_CONTENT_TTL_MINUTES;
-  @State contentImageMinutes: number = CacheManager.DEFAULT_CONTENT_TTL_MINUTES;
+  @StorageProp('pref_content_refresh_minutes_content_field') contentFieldMinutes: number = CacheManager.IMMEDIATE_REFRESH_MINUTES;
+  @StorageProp('pref_content_refresh_minutes_content_cover') contentCoverMinutes: number = CacheManager.DEFAULT_CONTENT_TTL_MINUTES;
+  @StorageProp('pref_content_refresh_minutes_content_image') contentImageMinutes: number = CacheManager.DEFAULT_CONTENT_TTL_MINUTES;
   /** 统一图片仓库体积（异步计算后回填） */
   @State librarySizeText: string = '计算中…';
 
@@ -49,15 +49,6 @@ struct SettingsPage {
 
   async aboutToAppear(): Promise<void> {
     this.cache = await CacheManager.getInstance();
-    this.favoriteSelectFolder = this.cache.isFavoriteSelectFolderEnabled();
-    this.autoFavoriteOnDownload = this.cache.isAutoFavoriteOnDownloadEnabled();
-    this.searchPageSize = this.cache.getSearchPageSize();
-    this.readCacheDays = this.cache.getReadCacheDays();
-    this.exportedDays = this.cache.isAutoDeleteAfterExport()
-      ? this.exportedDeleteNow : this.cache.getExportedDays();
-    this.contentFieldMinutes = this.cache.getContentRefreshMinutesOf(CacheManager.CONTENT_FIELD);
-    this.contentCoverMinutes = this.cache.getContentRefreshMinutesOf(CacheManager.CONTENT_COVER);
-    this.contentImageMinutes = this.cache.getContentRefreshMinutesOf(CacheManager.CONTENT_IMAGE);
     this.refreshCacheSize();
     this.refreshLibrarySize();
   }
@@ -79,13 +70,11 @@ struct SettingsPage {
 
   private setFavoriteSelectFolder(enabled: boolean): void {
     if (this.favoriteSelectFolder === enabled) return;
-    this.favoriteSelectFolder = enabled;
     this.cache?.setFavoriteSelectFolderEnabled(enabled);
   }
 
   private setAutoFavoriteOnDownload(enabled: boolean): void {
     if (this.autoFavoriteOnDownload === enabled) return;
-    this.autoFavoriteOnDownload = enabled;
     this.cache?.setAutoFavoriteOnDownloadEnabled(enabled);
   }
 
@@ -102,7 +91,6 @@ struct SettingsPage {
       });
       return;
     }
-    this.searchPageSize = size;
     this.cache?.setSearchPageSize(size);
     this.getUIContext().getPromptAction().showToast({
       message: `已设置为每页显示 ${size} 部作品`,
@@ -113,7 +101,8 @@ struct SettingsPage {
   private openSearchPageSizeDialog(): void {
     this.searchPageSizeDialog = new CustomDialogController({
       builder: SearchPageSizeDialog({
-        currentSize: this.searchPageSize,
+        // @StorageProp 不能直接赋给普通属性，改读 CacheManager 的同一份真相
+        currentSize: this.cache?.getSearchPageSize() ?? CacheManager.DEFAULT_SEARCH_PAGE_SIZE,
         onConfirm: (size: number) => {
           this.setSearchPageSize(size);
         }
@@ -134,18 +123,21 @@ struct SettingsPage {
 
   private setReadCacheDays(days: number): void {
     if (this.readCacheDays === days) return;
-    this.readCacheDays = days;
     this.cache?.saveReadCacheDays(days);
   }
 
+  /** -1 哨兵（导出后立即删除）由布尔开关表达，其余天数取镜像值 */
+  private effectiveExportedDays(): number {
+    return this.autoDeleteAfterExport ? this.exportedDeleteNow : this.exportedDays;
+  }
+
   private exportedIndex(): number {
-    let idx = this.exportedOptions.indexOf(this.exportedDays);
+    let idx = this.exportedOptions.indexOf(this.effectiveExportedDays());
     return idx >= 0 ? idx : 0;
   }
 
   private setExportedDays(days: number): void {
-    if (this.exportedDays === days) return;
-    this.exportedDays = days;
+    if (this.effectiveExportedDays() === days) return;
     let deleteNow = days === this.exportedDeleteNow;
     this.cache?.setAutoDeleteAfterExport(deleteNow);
     this.cache?.saveExportedDays(deleteNow ? 0 : days);
@@ -174,13 +166,6 @@ struct SettingsPage {
 
   private setContentMinutes(kind: string, minutes: number): void {
     if (this.contentMinutes(kind) === minutes) return;
-    if (kind === CacheManager.CONTENT_FIELD) {
-      this.contentFieldMinutes = minutes;
-    } else if (kind === CacheManager.CONTENT_COVER) {
-      this.contentCoverMinutes = minutes;
-    } else {
-      this.contentImageMinutes = minutes;
-    }
     this.cache?.saveContentRefreshMinutesOf(kind, minutes);
   }
 
@@ -668,7 +653,7 @@ struct SettingsPage {
                   return { value: this.daysText(days) } as SelectOption;
                 }))
                   .selected(this.exportedIndex())
-                  .value(this.daysText(this.exportedDays))
+                  .value(this.daysText(this.effectiveExportedDays()))
                   .font({ size: 13 })
                   .fontColor($r('app.color.text_secondary'))
                   .selectedOptionFontColor($r('app.color.brand'))
@@ -705,7 +690,8 @@ struct SettingsPage {
               ContentSelectRow({
                 title: '漫画字段',
                 desc: '标题、作者、简介、统计与章节目录',
-                minutes: this.contentFieldMinutes,
+                minutes: this.cache?.getContentRefreshMinutesOf(CacheManager.CONTENT_FIELD)
+                  ?? CacheManager.defaultContentMinutesOf(CacheManager.CONTENT_FIELD),
                 onSelectMinutes: (m: number) => this.setContentMinutes(CacheManager.CONTENT_FIELD, m),
                 onCustom: () => this.openRefreshMinutesDialog(CacheManager.CONTENT_FIELD)
               })
@@ -713,7 +699,8 @@ struct SettingsPage {
               ContentSelectRow({
                 title: '封面',
                 desc: '服务器换了封面图才重下；未到期沿用本地旧图',
-                minutes: this.contentCoverMinutes,
+                minutes: this.cache?.getContentRefreshMinutesOf(CacheManager.CONTENT_COVER)
+                  ?? CacheManager.defaultContentMinutesOf(CacheManager.CONTENT_COVER),
                 onSelectMinutes: (m: number) => this.setContentMinutes(CacheManager.CONTENT_COVER, m),
                 onCustom: () => this.openRefreshMinutesDialog(CacheManager.CONTENT_COVER)
               })
@@ -721,7 +708,8 @@ struct SettingsPage {
               ContentSelectRow({
                 title: '章节图片',
                 desc: '作品换图时重新下载页图；会消耗额外流量',
-                minutes: this.contentImageMinutes,
+                minutes: this.cache?.getContentRefreshMinutesOf(CacheManager.CONTENT_IMAGE)
+                  ?? CacheManager.defaultContentMinutesOf(CacheManager.CONTENT_IMAGE),
                 onSelectMinutes: (m: number) => this.setContentMinutes(CacheManager.CONTENT_IMAGE, m),
                 onCustom: () => this.openRefreshMinutesDialog(CacheManager.CONTENT_IMAGE)
               })

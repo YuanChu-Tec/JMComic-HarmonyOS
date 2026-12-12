@@ -12,6 +12,8 @@ import { FavoriteFolderItem } from '../models/dto/ApiDto';
  * - 开关与偏好   → pref（SettingDao，键值与旧 Preferences 保持一致）
  * - 阅读进度     → read_state（ProgressDao）
  *
+ * 用户设置的唯一写入口是本类的 typed setter：先写 RDB，再同步同名 AppStorage 镜像；
+ * getInstance() 就绪时把全部设置灌入 AppStorage，页面用 @StorageProp 直接绑定。
  * 章节图片元数据不在这里：只落 ComicLibrary 的 meta.json（与 PNG 同目录、同生命周期）。
  *
  * 对外方法保持同步签名：store 在 getInstance() 时就绪，之后全部走 querySqlSync/executeSync。
@@ -71,7 +73,10 @@ export class CacheManager {
       // 字段/封面由 DAO 与图片仓库在同步路径上读取，这里推一份静态 TTL 过去
       AlbumDao.fieldTtlMs = CacheManager.contentTtlMsOf(CacheManager.CONTENT_FIELD);
       AlbumDao.coverTtlMs = CacheManager.contentTtlMsOf(CacheManager.CONTENT_COVER);
-      CacheManager.instance = new CacheManager(settings, pages, progress);
+      let cm = new CacheManager(settings, pages, progress);
+      CacheManager.instance = cm;
+      // RDB 是设置的持久真相；启动时把用户设置灌入 AppStorage 供页面 @StorageProp 直接绑定。
+      cm.hydrateAppStorage();
     }
     return CacheManager.instance;
   }
@@ -108,6 +113,30 @@ export class CacheManager {
 
   private getString(key: string, defVal: string = ''): string {
     return this.settings.get(key, defVal);
+  }
+
+  /** 设置写入的唯一路径：先落 RDB（持久真相），成功后同步同名 AppStorage 镜像 */
+  private putMirror(key: string, raw: string, mirrorValue: string | number | boolean): void {
+    this.put(key, raw);
+    AppStorage.setOrCreate(key, mirrorValue);
+  }
+
+  /** 启动灌入：只镜像用户设置；业务状态与运行时状态不在这里 */
+  private hydrateAppStorage(): void {
+    AppStorage.setOrCreate('themeMode', this.getThemeMode());
+    AppStorage.setOrCreate('reader_mode', this.getReaderMode());
+    AppStorage.setOrCreate('pref_favorite_select_folder', this.isFavoriteSelectFolderEnabled());
+    AppStorage.setOrCreate('pref_auto_favorite_on_download', this.isAutoFavoriteOnDownloadEnabled());
+    AppStorage.setOrCreate('pref_favorite_order', this.getFavoriteOrder());
+    AppStorage.setOrCreate('pref_search_scroll_mode', this.isSearchScrollMode());
+    AppStorage.setOrCreate('pref_search_page_size', this.getSearchPageSize());
+    AppStorage.setOrCreate('pref_read_cache_days', this.getReadCacheDays());
+    AppStorage.setOrCreate('pref_exported_days', this.getExportedDays());
+    AppStorage.setOrCreate('auto_delete_after_export', this.isAutoDeleteAfterExport());
+    for (let kind of CacheManager.CONTENT_KINDS) {
+      AppStorage.setOrCreate(
+        `${CacheManager.CONTENT_OVERRIDE_PREFIX}${kind}`, this.getContentRefreshMinutesOf(kind));
+    }
   }
 
   private putObject<T>(key: string, obj: T): void {
@@ -230,6 +259,17 @@ export class CacheManager {
 
   // ─── 用户偏好 ───
 
+  /** 主题模式：'light' / 'dark' / 'system'（默认跟随系统） */
+  getThemeMode(): string {
+    let v = this.getString('themeMode', 'system');
+    return v === 'light' || v === 'dark' ? v : 'system';
+  }
+
+  setThemeMode(mode: string): void {
+    let v = mode === 'light' || mode === 'dark' ? mode : 'system';
+    this.putMirror('themeMode', v, v);
+  }
+
   saveLastCategory(category: string): void {
     this.put('pref_category', category);
   }
@@ -254,7 +294,7 @@ export class CacheManager {
   }
 
   setFavoriteSelectFolderEnabled(enabled: boolean): void {
-    this.put('pref_favorite_select_folder', enabled ? '1' : '0');
+    this.putMirror('pref_favorite_select_folder', enabled ? '1' : '0', enabled);
   }
 
   /** 下载时是否自动收藏；默认关闭 */
@@ -263,7 +303,7 @@ export class CacheManager {
   }
 
   setAutoFavoriteOnDownloadEnabled(enabled: boolean): void {
-    this.put('pref_auto_favorite_on_download', enabled ? '1' : '0');
+    this.putMirror('pref_auto_favorite_on_download', enabled ? '1' : '0', enabled);
   }
 
   /** 收藏列表排序方式：'mr' 按收藏时间（默认），'mp' 按更新时间 */
@@ -273,7 +313,8 @@ export class CacheManager {
   }
 
   setFavoriteOrder(order: string): void {
-    this.put('pref_favorite_order', order === 'mp' ? 'mp' : 'mr');
+    let v = order === 'mp' ? 'mp' : 'mr';
+    this.putMirror('pref_favorite_order', v, v);
   }
 
   /** 搜索结果每页显示作品数（默认 20，范围 10–80） */
@@ -290,7 +331,7 @@ export class CacheManager {
       CacheManager.MIN_SEARCH_PAGE_SIZE,
       Math.min(CacheManager.MAX_SEARCH_PAGE_SIZE, Math.floor(size))
     );
-    this.put('pref_search_page_size', `${clamped}`);
+    this.putMirror('pref_search_page_size', `${clamped}`, clamped);
   }
 
   /** 搜索结果模式：false 翻页，true 滑动 */
@@ -299,7 +340,7 @@ export class CacheManager {
   }
 
   setSearchScrollMode(enabled: boolean): void {
-    this.put('pref_search_scroll_mode', enabled ? '1' : '0');
+    this.putMirror('pref_search_scroll_mode', enabled ? '1' : '0', enabled);
   }
 
   // ─── 刷新内容间隔 ───
@@ -308,7 +349,7 @@ export class CacheManager {
   saveContentRefreshMinutesOf(kind: string, minutes: number): void {
     let key = `${CacheManager.CONTENT_OVERRIDE_PREFIX}${kind}`;
     CacheManager.contentTtlOverrides.set(kind, minutes);
-    this.put(key, `${minutes}`);
+    this.putMirror(key, `${minutes}`, minutes);
     this.syncContentTtl(kind);
   }
 
@@ -360,7 +401,7 @@ export class CacheManager {
 
   /** 阅读缓存保留天数：0 表示不自动清理，默认 7 天 */
   saveReadCacheDays(days: number): void {
-    this.put('pref_read_cache_days', `${days}`);
+    this.putMirror('pref_read_cache_days', `${days}`, days);
   }
 
   getReadCacheDays(): number {
@@ -369,7 +410,7 @@ export class CacheManager {
 
   /** 已导出内容保留天数：0 表示不自动清理，默认关闭 */
   saveExportedDays(days: number): void {
-    this.put('pref_exported_days', `${days}`);
+    this.putMirror('pref_exported_days', `${days}`, days);
   }
 
   getExportedDays(): number {
@@ -439,7 +480,7 @@ export class CacheManager {
   }
 
   setAutoDeleteAfterExport(enabled: boolean): void {
-    this.put('auto_delete_after_export', enabled ? '1' : '0');
+    this.putMirror('auto_delete_after_export', enabled ? '1' : '0', enabled);
   }
 
   // ─── 版本更新忽略 ───
@@ -466,7 +507,7 @@ export class CacheManager {
   }
 
   setReaderMode(mode: string): void {
-    this.put('reader_mode', mode);
+    this.putMirror('reader_mode', mode, mode);
   }
 
   // ─── 阅读历史（已读章节标记） ───

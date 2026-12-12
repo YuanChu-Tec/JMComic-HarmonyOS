@@ -3,7 +3,7 @@
  *
  * 三个选项：跟随系统 / 浅色 / 深色，Select 下拉选择。
  * 通过 ThemeManager 切换并持久化，选择后即时生效（resource 颜色自动切换）。
- * 预填充：'themeMode' 由 ThemeManager 在应用启动时写入 AppStorage（早于本组件创建），
+ * 预填充：'themeMode' 由 CacheManager 在应用启动时从 RDB 灌入 AppStorage（早于本组件创建），
  * @StorageProp 首帧即持有已保存值，Select 的选中项与显示文案据此初始化——
  * 不会出现「打开时下拉框空白、直到用户手动选择才有值」的缺省态。
  */

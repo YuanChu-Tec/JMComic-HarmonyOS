@@ -46,6 +46,7 @@ struct SearchPage {
   @State historyAnchors: Map<string, number> = new Map<string, number>();
   /** 关键词 → 服务端 total，用于历史项算 N */
   @State historyTotals: Map<string, number> = new Map<string, number>();
+  @State historyAreaWidth: number = 0;
   @State historyEditMode: boolean = false;
   @State searchFailed: boolean = false;
   /** 本页是否已经拉过结果：避免加载中误判为"未找到" */
@@ -55,8 +56,8 @@ struct SearchPage {
   @State showFilterSheet: boolean = false;
   /** 下拉刷新指示器：只有搜索态下才会亮起 */
   @State isRefreshing: boolean = false;
-  /** 翻页模式 false / 滑动模式 true */
-  @State scrollMode: boolean = false;
+  /** 翻页模式 false / 滑动模式 true；设置由 CacheManager 统一落库并镜像 */
+  @StorageProp('pref_search_scroll_mode') scrollMode: boolean = false;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
 
@@ -88,7 +89,6 @@ struct SearchPage {
     this.searchHistory = this.cache.getSearchHistory();
     await this.refreshHistoryPages();
     this.displayPageSize = this.cache.getSearchPageSize();
-    this.scrollMode = this.cache.isSearchScrollMode();
     let params = ctx.pathInfo.param as Record<string, string> | null;
     if (params && params.keyword) {
       this.keyword = params.keyword;
@@ -602,14 +602,14 @@ struct SearchPage {
       initialOrder: this.filterOrder,
       initialTime: this.filterTime,
       initialPageSize: this.displayPageSize,
-      initialScrollMode: this.scrollMode,
+      // @StorageProp 不能直接赋给普通属性，这里从 CacheManager 读同一份真相
+      initialScrollMode: this.cache?.isSearchScrollMode() ?? false,
       onConfirm: (order: string, time: string, pageSize: number, scrollMode: boolean) => {
         let oldSize = Math.max(1, this.displayPageSize);
         let sizeChanged = pageSize !== this.displayPageSize;
         // 当前浏览的绝对位置：改条数后按它反算新页，保证继承当前浏览
         let flash = (this.currentPage - 1) * oldSize;
         this.setPageSize(pageSize);
-        this.scrollMode = scrollMode;
         if (this.cache) {
           this.cache.setSearchScrollMode(scrollMode);
         }
@@ -752,64 +752,40 @@ struct SearchPage {
                     Scroll() {
                       Flex({ alignItems: ItemAlign.Start, justifyContent: FlexAlign.Start, wrap: FlexWrap.Wrap }) {
                         ForEach(this.searchHistory, (item: string) => {
-                          Stack({ alignContent: Alignment.TopEnd }) {
-                            Row({ space: 6 }) {
-                              Text(item)
-                                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                                .fontColor($r('app.color.text_secondary'))
-                                .fontSize(13)
-                                .maxLines(1)
-                                .constraintSize({ maxWidth: 140 })
-
-                              // 上次阅读位置：n/N 按当前每页条数反算
-                              if (this.historyPageText(item)) {
-                                Text(this.historyPageText(item))
-                                  .fontSize(9)
-                                  .fontColor($r('app.color.brand'))
-                                  .backgroundColor($r('app.color.brand_bg'))
-                                  .borderRadius(8)
-                                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                          SearchHistoryChip({
+                            label: item,
+                            badge: this.historyPageText(item),
+                            editing: this.historyEditMode,
+                            maxWidth: this.historyAreaWidth,
+                            onLongPress: () => {
+                              if (!this.historyEditMode) {
+                                this.historyEditMode = true;
                               }
-                            }
-                            .backgroundColor($r('app.color.bg_page'))
-                            .padding({ top: 7, bottom: 7, left: 14, right: 14 })
-                            .borderRadius(999)
-                            .border({ width: 0.5, color: $r('sys.color.comp_divider') })
-                            .margin(4)
-                            .constraintSize({ minWidth: '15%', maxWidth: '50%' })
-
-                            if (this.historyEditMode) {
-                              SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
-                                .fontSize(14)
-                                .fontColor([$r('app.color.text_tertiary')])
-                            }
-                          }
-                          .gesture(
-                            LongPressGesture()
-                              .onAction(() => {
-                                if (!this.historyEditMode) {
-                                  this.historyEditMode = true;
+                            },
+                            onTap: () => {
+                              if (this.historyEditMode) {
+                                if (this.cache) {
+                                  this.cache.removeSearchHistory(item);
+                                  this.searchHistory = this.cache.getSearchHistory();
+                                  if (this.searchHistory.length === 0) {
+                                    this.historyEditMode = false;
+                                  }
                                 }
-                              })
-                          )
-                          .onClick(() => {
-                            if (this.historyEditMode) {
-                              if (this.cache) {
-                                this.cache.removeSearchHistory(item);
-                                this.searchHistory = this.cache.getSearchHistory();
-                                if (this.searchHistory.length === 0) {
-                                  this.historyEditMode = false;
-                                }
+                              } else {
+                                this.keyword = item;
+                                this.doSearch(true, 1);
                               }
-                            } else {
-                              this.keyword = item;
-                              this.doSearch(true, 1);
                             }
                           })
                         }, (item: string) =>
                           `${item}|${this.historyEditMode ? 1 : 0}|${this.historyPageText(item)}`)
                       }
+                      // Flex 必须有确定宽度，onAreaChange 才能拿到可用宽度供历史项计算名字上限
+                      .width('100%')
                       .padding({ left: 12, right: 12 })
+                      .onAreaChange((_oldArea: Area, newArea: Area) => {
+                        this.historyAreaWidth = Number(newArea.width);
+                      })
                     }
                     .constraintSize({ maxHeight: 120 })
                     .scrollBar(BarState.Off)
@@ -1278,6 +1254,75 @@ struct SearchFilterSheet {
     .width('100%')
     .padding({ left: 20, right: 20, top: 8, bottom: 16 })
     .alignItems(HorizontalAlign.Start)
+  }
+}
+
+/**
+ * 搜索历史项：名字上限由容器实测宽度减去角标实测宽度得出。
+ * 短名字按内容收紧；长名字在一行内省略，角标始终完整。
+ */
+@Component
+struct SearchHistoryChip {
+  label: string = '';
+  badge: string = '';
+  editing: boolean = false;
+  /** 父级 Flex 的可用宽度，由 onAreaChange 实测后传入 */
+  maxWidth: number = 0;
+  onTap: () => void = () => {
+  };
+  onLongPress: () => void = () => {
+  };
+
+  @State private badgeWidth: number = 0;
+
+  /** 父级 Flex 12×2 padding、胶囊 14×2 内边距、4×2 外边距、6 Row 间隙 */
+  private nameMaxWidth(): number {
+    // 首帧尚未测到容器宽度时先按内容显示，避免名字被 0 宽上限隐藏
+    if (this.maxWidth <= 0) return Number.MAX_SAFE_INTEGER;
+    let reserved: number = 12 * 2 + 14 * 2 + 4 * 2 + 6 + this.badgeWidth;
+    return Math.max(0, this.maxWidth - reserved);
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      Row({ space: 6 }) {
+        Text(this.label)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontColor($r('app.color.text_secondary'))
+          .fontSize(13)
+          .maxLines(1)
+          .constraintSize({ maxWidth: this.nameMaxWidth() })
+
+        // 上次阅读位置：n/N；实测其宽度，名字上限按它让位
+        if (this.badge.length > 0) {
+          Text(this.badge)
+            .fontSize(9)
+            .fontColor($r('app.color.brand'))
+            .backgroundColor($r('app.color.brand_bg'))
+            .borderRadius(8)
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .onAreaChange((_oldArea: Area, newArea: Area) => {
+              this.badgeWidth = Number(newArea.width);
+            })
+        }
+      }
+      .backgroundColor($r('app.color.bg_page'))
+      .padding({ top: 7, bottom: 7, left: 14, right: 14 })
+      .borderRadius(999)
+      .border({ width: 0.5, color: $r('sys.color.comp_divider') })
+      .margin(4)
+
+      if (this.editing) {
+        SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
+          .fontSize(14)
+          .fontColor([$r('app.color.text_tertiary')])
+      }
+    }
+    .gesture(
+      LongPressGesture()
+        .onAction(() => this.onLongPress())
+    )
+    .onClick(() => this.onTap())
   }
 }
 

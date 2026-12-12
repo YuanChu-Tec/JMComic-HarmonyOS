@@ -7,20 +7,17 @@
  *  - 'dark'    强制深色
  *
  * 通过调用 UIAbilityContext.setColorMode() 让系统资源（resource 目录下的
- * base/dark 颜色）自动切换，同时把当前模式写入 AppStorage('themeMode'),
- * 供页面中需要动态计算的资源引用使用。
+ * base/dark 颜色）自动切换。偏好本身由 CacheManager 统一持久化并镜像到
+ * AppStorage('themeMode')，本类只负责应用颜色模式，不再直接写设置。
  *
  * 颜色模式说明：
  *  - COLOR_MODE_LIGHT(1) / COLOR_MODE_DARK(0) 强制应用为对应模式
  *  - COLOR_MODE_NOT_SET(-1) 不覆盖系统，资源自动在 base/dark 之间切换（即跟随系统）
  */
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
-import { SettingDao } from '../storage/SettingDao';
+import { CacheManager } from './CacheManager';
 
 export type ThemeModeKey = 'system' | 'light' | 'dark';
-
-/** pref 表中的键 */
-const THEME_MODE_KEY: string = 'themeMode';
 
 /**
  * 根据用户选择解析实际生效的颜色模式
@@ -76,8 +73,6 @@ export class ThemeManager {
     try {
       let mode: ThemeModeKey = await this.loadMode();
       this.applyMode(mode);
-      // 将用户选择的模式存到 AppStorage，供 UI 展示当前选项
-      AppStorage.setOrCreate<ThemeModeKey>('themeMode', mode);
       this.initialized = true;
     } catch (err) {
       console.warn('[ThemeManager] init error:', JSON.stringify(err));
@@ -94,12 +89,9 @@ export class ThemeManager {
   /** 读取偏好模式，默认 system */
   private async loadMode(): Promise<ThemeModeKey> {
     try {
-      let settings = await SettingDao.getInstance();
-      let mode = settings.get(THEME_MODE_KEY, 'system');
-      if (mode === 'light' || mode === 'dark' || mode === 'system') {
-        return mode;
-      }
-      return 'system';
+      let cache = await CacheManager.getInstance();
+      let mode = cache.getThemeMode();
+      return mode === 'light' || mode === 'dark' ? mode : 'system';
     } catch (err) {
       console.warn('[ThemeManager] loadMode error:', JSON.stringify(err));
       return 'system';
@@ -118,7 +110,7 @@ export class ThemeManager {
   }
 
   /**
-   * 应用某种模式到应用上下文，并同步 AppStorage。
+   * 应用某种模式到应用上下文。偏好与 AppStorage 镜像均由 CacheManager 负责。
    * @param mode 用户选择的模式
    *
    * 注意：setColorMode 会触发系统 ConfigurationChange，进而导致页面整体重渲染。
@@ -143,15 +135,14 @@ export class ThemeManager {
         console.warn('[ThemeManager] applyMode setColorMode error:', JSON.stringify(err));
       }
     }
-    AppStorage.setOrCreate<ThemeModeKey>('themeMode', mode);
   }
 
-  /** 切换到指定模式并持久化 */
+  /** 切换到指定模式并持久化（唯一写入口在 CacheManager） */
   public async setMode(mode: ThemeModeKey): Promise<void> {
     this.applyMode(mode);
     try {
-      let settings = await SettingDao.getInstance();
-      settings.set(THEME_MODE_KEY, mode);
+      let cache = await CacheManager.getInstance();
+      cache.setThemeMode(mode);
     } catch (err) {
       console.warn('[ThemeManager] setMode persist error:', JSON.stringify(err));
     }
