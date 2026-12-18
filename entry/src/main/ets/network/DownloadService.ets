@@ -9,6 +9,7 @@ import { JmImageInfo, PictureData } from '../models/dto/ApiDto';
 import { CacheManager } from '../common/CacheManager';
 import { ComicLibrary, LibraryContext } from '../common/ComicLibrary';
 import { DownloadNotifier, DownloadAggregateStats } from '../common/DownloadNotifier';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 /** 加入下载队列的章节描述（详情页构建） */
 export interface ChapterDownloadInfo {
@@ -238,7 +239,8 @@ export class DownloadService {
         } catch (err) {
           if ((task.status as string) !== (DownloadStatus.PAUSED as string)) {
             task.status = DownloadStatus.ERROR;
-            task.errorMsg = (err as Error).message || '未知错误';
+            // 任务卡片直接展示该文案，先归一成用户可读提示，技术细节只进日志
+            task.errorMsg = ErrorCenter.reportSilent(err, '下载失败，请重试').userMessage;
             this.notifyUpdate();
             await DownloadNotifier.notifyTaskError(task.albumId, task.albumName, task.chapterName, task.errorMsg);
           } else if (!this.hasActiveAlbumTasks(task.albumId)) {

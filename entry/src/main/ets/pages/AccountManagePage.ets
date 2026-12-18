@@ -2,6 +2,7 @@ import { ApiService } from '../network/ApiService';
 import { AccountManager, SavedAccount } from '../common/AccountManager';
 import { navPop, navPush } from '../common/NavHelper';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 /**
  * 账号管理页面
@@ -72,7 +73,7 @@ struct AccountManagePage {
     if (account.username === this.activeUsername) return;
 
     if (!account.password) {
-      this.getUIContext().getPromptAction().showToast({ message: '该账号未保存密码，请通过添加账号重新登录', duration: 2000 });
+      ErrorCenter.toast('该账号未保存密码，请通过添加账号重新登录');
       return;
     }
 
@@ -85,8 +86,7 @@ struct AccountManagePage {
       this.getUIContext().getPromptAction().showToast({ message: '已切换到 ' + this.displayName(account), duration: 2000 });
       navPop();
     } catch (err) {
-      let msg = (err as Error).message || '请稍后重试';
-      this.getUIContext().getPromptAction().showToast({ message: '切换失败：' + msg, duration: 2000 });
+      ErrorCenter.report(err, '切换失败，请重试');
     } finally {
       this.switchingUsername = '';
     }
@@ -106,7 +106,7 @@ struct AccountManagePage {
       navPop();
     } catch (err) {
       console.error('[AccountManagePage] logout error:', JSON.stringify(err));
-      this.getUIContext().getPromptAction().showToast({ message: '退出失败，请重试', duration: 2000 });
+      ErrorCenter.toast('退出失败，请重试');
     }
   }
 

@@ -10,6 +10,7 @@ import { MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE } from 
 import { navPop } from '../common/NavHelper';
 // 参数形状复用中央定义（原本地 interface SectionMorePageParams）
 import { SectionMoreParams } from '../common/RouteParams';
+import { ErrorCenter } from '../common/ErrorCenter';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
 import { DataRepository, DataPolicy } from '../repository/DataRepository';
 import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
@@ -213,7 +214,7 @@ struct SectionMorePage {
       let snapshot = await this.repo.get<MoreFeedSnapshot>('moreFeed',
         `${this.morePrefix}0`, DataPolicy.Refresh);
       if (snapshot === null) {
-        this.getUIContext().getPromptAction().showToast({ message: '刷新失败，已保留本地内容', duration: 2000 });
+        ErrorCenter.toast('刷新失败，已保留本地内容');
         return;
       }
       this.currentPage = 1;

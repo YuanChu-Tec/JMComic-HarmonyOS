@@ -10,6 +10,7 @@ import { navPop } from '../common/NavHelper';
 import { ImageViewerParams } from '../common/RouteParams';
 import { FavoriteFolderDialog, loadLatestFavoriteFolders, normalizeFavoriteFolders } from '../common/FavoriteFolderDialog';
 import { SmartSideBar, SideBarItemData } from '../common/SmartSideBar';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 interface ChapterInfo {
   photoId: string;
@@ -146,9 +147,9 @@ struct ImageViewerPage {
     this.loadImagesWithCache();
   }
 
-  /** Toast 统一走 UIContext 形态（开发规范 §5.5，禁模块级 promptAction 直呼） */
+  /** Toast 统一走 ErrorCenter（全局 UIContext + 去重） */
   private showToast(message: string, duration: number = 2000): void {
-    this.getUIContext().getPromptAction().showToast({ message: message, duration: duration });
+    ErrorCenter.toast(message, duration);
   }
 
   /**
@@ -210,7 +211,7 @@ struct ImageViewerPage {
   private async onToggleFavorite(): Promise<void> {
     if (this.favLoading) return;
     if (!this.apiService.isLoggedIn()) {
-      this.showToast('请先登录后再收藏');
+      ErrorCenter.promptLogin('请先登录后再收藏');
       return;
     }
     // 与详情页同口径：先确认权威收藏态再决定 toggle 方向
@@ -273,8 +274,7 @@ struct ImageViewerPage {
         this.showToast(result?.msg || '收藏操作失败，请重试');
       }
     } catch (err) {
-      console.error('[ImageViewer] toggleFavorite error:', JSON.stringify(err));
-      this.showToast('收藏操作失败，请重试');
+      ErrorCenter.report(err, '收藏操作失败，请重试');
     } finally {
       this.favLoading = false;
     }
@@ -295,8 +295,7 @@ struct ImageViewerPage {
       AppStorage.setOrCreate('feedRefreshTick', tick + 1);
       this.showToast(folderId === '0' ? '已移动至「默认收藏夹」' : `已移动至「${folderName}」`);
     } catch (err) {
-      console.error('[ImageViewer] moveFavoriteToFolder error:', JSON.stringify(err));
-      this.showToast('移动收藏夹失败，请重试');
+      ErrorCenter.report(err, '移动收藏夹失败，请重试');
     } finally {
       this.favLoading = false;
     }
@@ -351,8 +350,7 @@ struct ImageViewerPage {
         this.showToast('已加入收藏');
       }
     } catch (err) {
-      console.error('[ImageViewer] toggleFavorite error:', JSON.stringify(err));
-      this.showToast('收藏操作失败，请重试');
+      ErrorCenter.report(err, '收藏操作失败，请重试');
     } finally {
       this.favLoading = false;
     }
@@ -485,9 +483,9 @@ struct ImageViewerPage {
         this.applyContext(targetCtx, true);
       }
     } catch (err) {
-      let errMsg = err instanceof Error ? err.message : JSON.stringify(err);
-      console.error('loadImages error:', errMsg);
-      this.errorText = errMsg || '加载图片失败，请重试';
+      let appError = ErrorCenter.describe(err, '加载图片失败，请重试');
+      console.error('loadImages error:', appError.technicalMessage);
+      this.errorText = appError.userMessage;
     } finally {
       this.isLoading = false;
     }

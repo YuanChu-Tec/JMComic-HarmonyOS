@@ -9,6 +9,7 @@ import { CommentPageParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
 import { DataRepository, DataPolicy } from '../repository/DataRepository';
 import { CommentPageProvider, CommentPageSnapshot } from '../repository/CommentPageProvider';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 @Component
 struct AlbumCommentPage {
@@ -74,9 +75,9 @@ struct AlbumCommentPage {
     return comments.length > 0;
   }
 
-  /** Toast 统一走 UIContext 形态（开发规范 §5.5，禁模块级 promptAction 直呼） */
+  /** Toast 统一走 ErrorCenter（全局 UIContext + 去重） */
   private showToast(message: string, duration: number = 2000): void {
-    this.getUIContext().getPromptAction().showToast({ message: message, duration: duration });
+    ErrorCenter.toast(message, duration);
   }
 
   aboutToDisappear(): void {
@@ -179,7 +180,7 @@ struct AlbumCommentPage {
     if (!this.sendText.trim()) return;
     if (!this.apiService.isLoggedIn()) {
       try {
-        this.showToast('请先登录后再评论');
+        ErrorCenter.promptLogin('请先登录后再评论');
       } catch (e) {
         console.error('[AlbumCommentPage] showToast error:', JSON.stringify(e));
       }
@@ -214,7 +215,7 @@ struct AlbumCommentPage {
   async handleSendReply(commentId: string, albumId: string, text: string): Promise<void> {
     if (!this.apiService.isLoggedIn()) {
       try {
-        this.showToast('请先登录后再回复');
+        ErrorCenter.promptLogin('请先登录后再回复');
       } catch (e) {
         console.error('[AlbumCommentPage] showToast error:', JSON.stringify(e));
       }

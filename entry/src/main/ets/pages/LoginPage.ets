@@ -2,6 +2,7 @@ import { ApiService } from '../network/ApiService';
 import { UserSession } from '../models/Album';
 import { AccountManager } from '../common/AccountManager';
 import { navPop } from '../common/NavHelper';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 /**
  * 登录页面
@@ -86,14 +87,8 @@ struct LoginPage {
       console.info('[LoginPage] apiService.isLoggedIn()=' + this.apiService.isLoggedIn());
       navPop();
     } catch (err) {
-      let msg = (err as Error).message;
-      if (msg.includes('账号或密码错误')) {
-        this.errorMsg = '账号或密码错误，请检查后重试';
-      } else if (msg.includes('网络连接超时')) {
-        this.errorMsg = '网络连接超时，请检查网络后重试';
-      } else {
-        this.errorMsg = msg || '登录失败，请稍后重试';
-      }
+      let appError = ErrorCenter.describe(err, '登录失败，请稍后重试');
+      this.errorMsg = appError.userMessage;
     } finally {
       this.isLoading = false;
     }

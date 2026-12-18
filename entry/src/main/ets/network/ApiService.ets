@@ -2,6 +2,7 @@ import { HttpClient } from './HttpClient';
 import { DomainManager } from './DomainManager';
 import { CryptoUtils } from '../common/CryptoUtils';
 import { ComicLibrary } from '../common/ComicLibrary';
+import { AppError } from '../common/AppError';
 import {
   DOMAIN_API_LIST,
   DOMAIN_IMAGE_LIST,
@@ -135,7 +136,7 @@ export class ApiService {
         console.info('[ApiService] ✓ 初始化成功，已获取服务器配置');
         // 保存初始 cookies（从 HttpClient 的全局存储中获取）
         this.initialCookies = HttpClient.getCookiesString();
-        console.info(`[ApiService] 当前 cookies: ${this.initialCookies}`);
+        console.info(`[ApiService] 初始 cookies 长度: ${this.initialCookies.length}`);
         this.isInitialized = true;
       } else {
         console.warn(`[ApiService] ⚠ setting 接口返回非 200: ${resp.code}, message: ${resp.message}`);
@@ -266,10 +267,12 @@ export class ApiService {
         if (lastErr.message.includes('HTTP 401')) {
           console.error(`[ApiService] ✗ ${domain}${path}: 认证失败 (HTTP 401)`);
           if (path === API_LOGIN) {
-            throw new Error('账号或密码错误，请检查后重试');
+            throw new AppError('AUTH_INVALID_CREDENTIALS', '账号或密码错误，请检查后重试',
+              lastErr.message, false);
           }
           // 非登录接口遇到 HTTP 401 属于会话过期，不标记域名故障，直接抛出触发静默重登
-          throw new Error('AUTH_EXPIRED: HTTP 401');
+          throw new AppError('AUTH_EXPIRED', '登录状态已失效，请重新登录',
+            `AUTH_EXPIRED: HTTP 401 (${domain}${path})`, false);
         } else {
           console.warn(`[ApiService] ✗ ${domain}${path} (attempt ${attempt + 1}/${maxDomainSwitches}): ${lastErr.message}`);
         }
@@ -285,9 +288,11 @@ export class ApiService {
       // 如果是登录请求，提供友好提示
       if (path === API_LOGIN) {
         if (lastErr.message.includes('HTTP 401')) {
-          throw new Error('账号或密码错误，请检查后重试');
+          throw new AppError('AUTH_INVALID_CREDENTIALS', '账号或密码错误，请检查后重试',
+            lastErr.message, false);
         } else if (lastErr.message.includes('timeout') || lastErr.message.includes('Timeout')) {
-          throw new Error('网络连接超时，请检查网络后重试');
+          throw new AppError('NETWORK_TIMEOUT', '网络连接超时，请检查网络后重试',
+            lastErr.message, true);
         }
       }
       // ArkTS 受限 throw：只能抛 Error 实例
@@ -769,13 +774,16 @@ export class ApiService {
     let body = ApiService.buildFormBody(bodyParams);
 
     console.info(`[ApiService] 准备登录, username=${username}, ts=${ts}`);
-    console.info(`[ApiService] 登录 headers: ${JSON.stringify(headers)}`);
-    console.info(`[ApiService] 登录 body: ${body}`);
-    console.info(`[ApiService] 当前 cookies: ${cookiesStr.substring(0, 100)}...`);
+    // token 不落日志，只记录长度与版本参数
+    console.info(`[ApiService] 登录 headers: tokenLength=${(headers['token'] ?? '').length}, ` +
+      `tokenparam=${headers['tokenparam'] ?? ''}, version=${headers['version'] ?? ''}`);
+    // 密码不落日志：只记录账号与长度，避免明文凭据泄露
+    console.info(`[ApiService] 登录 body: username=${username}, passwordLength=${password.length}`);
+    console.info(`[ApiService] 当前 cookies 长度: ${cookiesStr.length}`);
     
     let respStr = await this.requestApi(API_LOGIN, 'POST', body, headers);
 
-    console.info(`[ApiService] 登录响应长度: ${respStr.length}, 完整响应: ${respStr}`);
+    console.info(`[ApiService] 登录响应长度: ${respStr.length}`);
     
     // login 响应也是加密的（双层结构），需要解密
     let resp = await this.decryptResponse<JmUserData>(respStr, ts);

@@ -17,6 +17,7 @@ import { HAIRLINE_BORDER } from '../common/UiEffects';
 import { FavoriteFolderDialog, loadLatestFavoriteFolders, normalizeFavoriteFolders } from '../common/FavoriteFolderDialog';
 import { DataRepository, DataPolicy } from '../repository/DataRepository';
 import { AlbumDetailSnapshot } from '../repository/AlbumDetailProvider';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 interface SeriesItem {
   id: number;
@@ -140,7 +141,12 @@ struct AlbumDetailPage {
         this.renderAlbum(snap.album);
       }
     } catch (err) {
-      console.error('loadDetail error:', JSON.stringify(err));
+      // 初次加载失败由页面内联“加载失败 + 重新加载”承接；下拉刷新失败保留旧内容并提示
+      if (force) {
+        ErrorCenter.report(err, '刷新失败，已保留本地内容');
+      } else {
+        ErrorCenter.reportSilent(err, '加载失败，请重试');
+      }
     } finally {
       this.isLoading = false;
     }
@@ -258,7 +264,7 @@ struct AlbumDetailPage {
   async onToggleFavorite(): Promise<void> {
     if (this.favLoading) return;
     if (!this.apiService.isLoggedIn()) {
-      this.showToast('请先登录后再收藏');
+      ErrorCenter.promptLogin('请先登录后再收藏');
       return;
     }
     // 先拿到权威收藏态再决定 toggle 是收藏还是取消，避免旧状态导致反向操作
@@ -364,8 +370,7 @@ struct AlbumDetailPage {
         this.showToast(result?.msg || '收藏操作失败，请重试');
       }
     } catch (err) {
-      console.error('[AlbumDetailPage] toggleFavorite error:', JSON.stringify(err));
-      this.showToast('收藏操作失败，请重试');
+      ErrorCenter.report(err, '收藏操作失败，请重试');
     } finally {
       this.favLoading = false;
     }
@@ -386,8 +391,7 @@ struct AlbumDetailPage {
       AppStorage.setOrCreate('feedRefreshTick', tick + 1);
       this.showToast(folderId === '0' ? '已移动至「默认收藏夹」' : `已移动至「${folderName}」`);
     } catch (err) {
-      console.error('[AlbumDetailPage] moveFavoriteToFolder error:', JSON.stringify(err));
-      this.showToast('移动收藏夹失败，请重试');
+      ErrorCenter.report(err, '移动收藏夹失败，请重试');
     } finally {
       this.favLoading = false;
     }
@@ -445,8 +449,7 @@ struct AlbumDetailPage {
         this.showToast('已加入收藏');
       }
     } catch (err) {
-      console.error('[AlbumDetailPage] toggleFavorite error:', JSON.stringify(err));
-      this.showToast('收藏操作失败，请重试');
+      ErrorCenter.report(err, '收藏操作失败，请重试');
     } finally {
       this.favLoading = false;
     }
@@ -467,9 +470,9 @@ struct AlbumDetailPage {
     navPop();
   }
 
-  /** Toast 统一走 UIContext 形态（开发规范 §5.5，禁模块级 promptAction 直呼） */
+  /** Toast 统一走 ErrorCenter（全局 UIContext + 去重） */
   private showToast(message: string, duration: number = 2000): void {
-    this.getUIContext().getPromptAction().showToast({ message: message, duration: duration });
+    ErrorCenter.toast(message, duration);
   }
 
   parseAuthorList(author: string | string[]): string[] {

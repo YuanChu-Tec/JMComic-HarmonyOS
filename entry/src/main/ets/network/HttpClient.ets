@@ -16,7 +16,7 @@ export class HttpClient {
    */
   static setCookie(name: string, value: string): void {
     HttpClient.globalCookies.set(name, value);
-    console.info(`[HttpClient] Set cookie: ${name}=${value.substring(0, 20)}...`);
+    console.info(`[HttpClient] Set cookie: ${name}, length=${value.length}`);
   }
 
   /**
@@ -26,7 +26,7 @@ export class HttpClient {
    */
   static forceSetCookie(name: string, value: string): void {
     HttpClient.globalCookies.set(name, value);
-    console.info(`[HttpClient] Force update cookie: ${name}=${value.substring(0, 20)}...`);
+    console.info(`[HttpClient] Force update cookie: ${name}, length=${value.length}`);
   }
 
   /**
@@ -189,7 +189,8 @@ export class HttpClient {
     let cookiesStr = HttpClient.getCookiesString();
     if (cookiesStr.length > 0) {
       allHeaders['Cookie'] = cookiesStr;
-      console.info(`[HttpClient] Sending cookies: ${cookiesStr.substring(0, 50)}...`);
+      // 只记录 Cookie 长度，避免会话凭据落日志
+      console.info(`[HttpClient] Sending cookies, length=${cookiesStr.length}`);
     }
 
     if (method === http.RequestMethod.POST && body) {
@@ -214,6 +215,14 @@ export class HttpClient {
         return HttpClient.sanitizeResponseText(response.result as string);
       }
 
+      // 非 200 时把状态码与响应体写入日志，便于定位 401/403 的具体服务端提示
+      let rawResult: string | Object | ArrayBuffer | undefined = response.result;
+      let errBody: string = (rawResult === undefined || rawResult === null)
+        ? '' : HttpClient.sanitizeResponseText(String(rawResult));
+      if (errBody.length > 300) {
+        errBody = errBody.substring(0, 300) + '...';
+      }
+      console.warn(`[HttpClient] HTTP ${response.responseCode} ${method} ${url}, body=${errBody}`);
       throw new Error(`HTTP ${response.responseCode}: ${url}`);
     } finally {
       request.destroy();

@@ -2,6 +2,7 @@ import { display, uiMaterial, curves } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../common/HoldingHandleUtil';
 import { getLightMaterial, HAIRLINE_BORDER } from '../common/UiEffects';
+import { ErrorCenter } from '../common/ErrorCenter';
 import {
   FavoriteFolderDialog,
   FavoriteFolderManageDialog,
@@ -222,11 +223,7 @@ struct HomePage {
   }
 
   private showToast(message: string): void {
-    try {
-      this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
-    } catch (e) {
-      console.warn('[HomePage] toast error:', JSON.stringify(e));
-    }
+    ErrorCenter.toast(message);
   }
 
   onSectionMore(title: string, feedKey: string, sectionKey: string, source: string): void {
@@ -972,11 +969,11 @@ struct ProfilePage {
         failed = false;
       }
       if (failed) {
-        this.getUIContext().getPromptAction().showToast({ message: '刷新失败，已保留本地内容', duration: 2000 });
+        ErrorCenter.toast('刷新失败，已保留本地内容');
       }
     } catch (err) {
       console.error('[ProfilePage] pull refresh error:', JSON.stringify(err));
-      this.getUIContext().getPromptAction().showToast({ message: '刷新失败，已保留本地内容', duration: 2000 });
+      ErrorCenter.toast('刷新失败，已保留本地内容');
     } finally {
       this.isPulling = false;
       this.isRefreshing = false;
@@ -1989,7 +1986,7 @@ struct CategoryPage {
       let snapshot = await this.repo.get<MoreFeedSnapshot>('categoryFeed',
         `${this.pagePrefix}1`, DataPolicy.RefreshBlocking);
       if (snapshot === null) {
-        this.getUIContext().getPromptAction().showToast({ message: '刷新失败，已保留本地内容', duration: 2000 });
+        ErrorCenter.toast('刷新失败，已保留本地内容');
         return;
       }
       this.currentPage = 1;
@@ -1997,7 +1994,7 @@ struct CategoryPage {
       await this.renderFromStore();
     } catch (err) {
       console.error('[CategoryPage] pull refresh error:', JSON.stringify(err));
-      this.getUIContext().getPromptAction().showToast({ message: '刷新失败，已保留本地内容', duration: 2000 });
+      ErrorCenter.toast('刷新失败，已保留本地内容');
     } finally {
       this.isPulling = false;
       this.isRefreshing = false;
@@ -2422,7 +2419,7 @@ struct ForumPage {
       }
     } catch (err) {
       console.error('[ForumPage] pull refresh error:', JSON.stringify(err));
-      this.getUIContext().getPromptAction().showToast({ message: '刷新失败，已保留本地内容', duration: 2000 });
+      ErrorCenter.toast('刷新失败，已保留本地内容');
     } finally {
       this.isPulling = false;
       this.isRefreshing = false;
@@ -2583,11 +2580,7 @@ struct ForumPage {
 
   async handleSendReply(commentId: string, albumId: string, text: string): Promise<void> {
     if (!this.apiService.isLoggedIn()) {
-      try {
-        this.getUIContext().getPromptAction().showToast({ message: '请先登录后再回复', duration: 2000 });
-      } catch (e) {
-        console.error('[ForumPage] showToast error:', JSON.stringify(e));
-      }
+      ErrorCenter.promptLogin('请先登录后再回复');
       return;
     }
     try {

@@ -6,6 +6,7 @@ import { DownloadTask, DownloadStatus } from '../models/Album';
 import { ZipExporter, AlbumExportRef } from '../common/ZipExporter';
 import { CacheManager } from '../common/CacheManager';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 /** 下载列表按专辑分组（专辑按状态档位排序：待导出>下载中>等待下载>下载失败>已导出，同档内最近添加倒序） */
 interface AlbumGroup {
@@ -237,9 +238,9 @@ struct DownloadPage {
     this.selectedIds = next;
   }
 
-  /** Toast 统一走 UIContext 形态（开发规范 §5.5，禁模块级 promptAction 直呼） */
+  /** Toast 统一走 ErrorCenter（全局 UIContext + 去重） */
   private showToast(message: string, duration: number = 2000): void {
-    this.getUIContext().getPromptAction().showToast({ message: message, duration: duration });
+    ErrorCenter.toast(message, duration);
   }
 
   /** 确认弹窗（统一走 UIContext 形态）：返回是否点击了确认键 */
@@ -280,8 +281,7 @@ struct DownloadPage {
       this.refreshGroups();
       this.showToast(autoDelete ? `${msg}，本地缓存已清理` : msg, 4000);
     } catch (e) {
-      console.error('[DownloadPage] export album error:', JSON.stringify(e));
-      this.showToast(`导出失败：${(e as Error).message || '未知错误'}`, 4000);
+      ErrorCenter.report(e, '导出失败，请重试', 4000);
     } finally {
       this.exportingAlbumId = -1;
     }
@@ -321,8 +321,7 @@ struct DownloadPage {
       this.refreshGroups();
       this.showToast(autoDelete ? `${msg}，本地缓存已清理` : msg, 4000);
     } catch (e) {
-      console.error('[DownloadPage] export selected error:', JSON.stringify(e));
-      this.showToast(`导出失败：${(e as Error).message || '未知错误'}`, 4000);
+      ErrorCenter.report(e, '导出失败，请重试', 4000);
     } finally {
       this.exportingAlbumId = -1;
     }
@@ -767,7 +766,7 @@ struct ChapterRow {
             .fontColor($r('app.color.status_done'))
             .margin({ top: 4 })
         } else if (this.task.status === DownloadStatus.ERROR) {
-          Text(this.task.errorMsg || '下载失败')
+          Text(ErrorCenter.describe(this.task.errorMsg, '下载失败，请重试').userMessage)
             .fontSize(11)
             .fontColor($r('app.color.brand'))
             .margin({ top: 4 })

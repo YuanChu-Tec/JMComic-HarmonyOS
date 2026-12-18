@@ -6,6 +6,7 @@ import { ComicLibrary } from '../common/ComicLibrary';
 import { navPop } from '../common/NavHelper';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
 import { AppDatabase } from '../storage/AppDatabase';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 /**
  * 设置页面（常用置顶，高级沉底；选择类设置统一左文右 Select 右对齐）
@@ -195,7 +196,7 @@ struct SettingsPage {
       });
     } catch (e) {
       console.error('[SettingsPage] clear library error:', JSON.stringify(e));
-      this.getUIContext().getPromptAction().showToast({ message: '清空失败', duration: 2000 });
+      ErrorCenter.toast('清空失败');
     }
   }
 
@@ -215,7 +216,7 @@ struct SettingsPage {
       await this.refreshCacheSize();
     } catch (e) {
       console.error('[SettingsPage] clear cache error:', JSON.stringify(e));
-      this.getUIContext().getPromptAction().showToast({ message: '清理失败', duration: 2000 });
+      ErrorCenter.toast('清理失败');
     }
   }
 
@@ -235,7 +236,7 @@ struct SettingsPage {
       });
     } catch (e) {
       console.error('[SettingsPage] clear read positions error:', JSON.stringify(e));
-      this.getUIContext().getPromptAction().showToast({ message: '清除失败', duration: 2000 });
+      ErrorCenter.toast('清除失败');
     }
   }
 
@@ -255,7 +256,7 @@ struct SettingsPage {
       });
     } catch (e) {
       console.error('[SettingsPage] clear read history error:', JSON.stringify(e));
-      this.getUIContext().getPromptAction().showToast({ message: '清除失败', duration: 2000 });
+      ErrorCenter.toast('清除失败');
     }
   }
 

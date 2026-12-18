@@ -4,6 +4,7 @@ import { ApiService } from '../network/ApiService';
 import { UpdateManager, RELEASES_PAGE_URL } from '../common/UpdateManager';
 import { navPop } from '../common/NavHelper';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 /**
  * 防失联页面 — 展示官方及开发者联系方式
@@ -351,7 +352,7 @@ struct AboutPage {
       uri: url
     };
     context.startAbility(want).catch((err: Error) => {
-      console.error('[AboutPage] 打开链接失败: ' + err.message);
+      ErrorCenter.report(err, '打开链接失败，请稍后重试');
     });
   }
 
@@ -359,9 +360,9 @@ struct AboutPage {
     let pasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
     let systemPasteboard = pasteboard.getSystemPasteboard();
     systemPasteboard.setData(pasteData).then(() => {
-      console.info('[AboutPage] 复制成功: ' + text);
+      console.info('[AboutPage] 复制成功');
     }).catch((err: Error) => {
-      console.error('[AboutPage] 复制失败: ' + err.message);
+      ErrorCenter.report(err, '复制失败，请稍后重试');
     });
   }
 }

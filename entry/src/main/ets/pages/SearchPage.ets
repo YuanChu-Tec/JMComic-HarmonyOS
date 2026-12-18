@@ -12,6 +12,7 @@ import { AlbumDetailParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../common/UiEffects';
 import { SmartSideBar, SideBarItemData } from '../common/SmartSideBar';
 import { PageGroup, AlbumGroupView, AlbumRowDataSource } from '../common/AlbumGroupList';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 /** 距列表尾部还剩多少组时开始预加载下一页 */
 const PRELOAD_GROUPS: number = 1;
@@ -348,9 +349,8 @@ struct SearchPage {
           this.showToast('未找到该漫画');
         }
       } catch (err) {
-        console.error(`[SearchPage] album id=${kw} error: ${JSON.stringify(err)}`);
         this.searchFailed = true;
-        this.showToast('网络异常，请重试');
+        ErrorCenter.reportSilent(err, '网络异常，请重试');
       } finally {
         this.isLoading = false;
       }
@@ -550,7 +550,7 @@ struct SearchPage {
   }
 
   private showToast(message: string): void {
-    this.getUIContext().getPromptAction().showToast({ message: message, duration: 2000 });
+    ErrorCenter.toast(message);
   }
 
   /**

@@ -3,6 +3,7 @@ import { CacheManager } from './CacheManager';
 import { FavoriteFolderItem } from '../models/dto/ApiDto';
 import { FavoriteFolderType } from '../models/Album';
 import { HAIRLINE_BORDER } from './UiEffects';
+import { ErrorCenter } from './ErrorCenter';
 
 /**
  * 归一化服务端返回的收藏夹列表：
@@ -97,7 +98,7 @@ export struct FavoriteFolderDialog {
   }
 
   private showToast(msg: string): void {
-    this.getUIContext().getPromptAction().showToast({ message: msg, duration: 2000 });
+    ErrorCenter.toast(msg);
   }
 
   private async onCreateFolder(): Promise<void> {
@@ -303,7 +304,7 @@ export struct FavoriteFolderManageDialog {
   }
 
   private showToast(msg: string): void {
-    this.getUIContext().getPromptAction().showToast({ message: msg, duration: 2000 });
+    ErrorCenter.toast(msg);
   }
 
   private async refreshFromCloud(): Promise<void> {
