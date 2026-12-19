@@ -2586,8 +2586,9 @@ struct ForumPage {
     try {
       let msg = await this.apiService.sendComment(albumId, text, commentId);
       console.info('[ForumPage] 回复成功:', msg);
+      ErrorCenter.toast(msg || '回复成功');
     } catch (err) {
-      console.error('[ForumPage] 回复失败:', JSON.stringify(err));
+      ErrorCenter.report(err, '回复失败，请重试');
     }
   }
 }

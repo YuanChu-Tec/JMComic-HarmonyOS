@@ -20,6 +20,8 @@ struct AlbumCommentPage {
   @State totalComments: number = 0;
   @State hasMore: boolean = true;
   @State sendText: string = '';
+  /** 评论/回复请求中：防止 Enter 与按钮连点造成重复留言 */
+  @State isSending: boolean = false;
   @State albumName: string = '评论';
   @State loadFailed: boolean = false;
   /** 下拉刷新指示器：用户显式拉取，与首屏 isLoading 分开 */
@@ -177,15 +179,12 @@ struct AlbumCommentPage {
   }
 
   async onSendComment(): Promise<void> {
-    if (!this.sendText.trim()) return;
+    if (this.isSending || !this.sendText.trim()) return;
     if (!this.apiService.isLoggedIn()) {
-      try {
-        ErrorCenter.promptLogin('请先登录后再评论');
-      } catch (e) {
-        console.error('[AlbumCommentPage] showToast error:', JSON.stringify(e));
-      }
+      ErrorCenter.promptLogin('请先登录后再评论');
       return;
     }
+    this.isSending = true;
     try {
       let msg = await this.apiService.sendComment(this.albumId.toString(), this.sendText.trim(), '');
       console.info('[AlbumCommentPage] sendComment ok, msg=' + msg);
@@ -196,31 +195,21 @@ struct AlbumCommentPage {
       }
       this.currentPage = 1;
       await this.loadComments();
-      try {
-        this.showToast(msg || '评论成功');
-      } catch (e) {
-        console.error('[AlbumCommentPage] showToast error:', JSON.stringify(e));
-      }
+      this.showToast(msg || '评论成功');
     } catch (err) {
-      let errMsg = (err as Error).message || '评论失败';
-      console.error('[AlbumCommentPage] sendComment error:', JSON.stringify(err));
-      try {
-        this.showToast(errMsg);
-      } catch (e) {
-        // ignore
-      }
+      ErrorCenter.report(err, '评论失败，请重试');
+    } finally {
+      this.isSending = false;
     }
   }
 
   async handleSendReply(commentId: string, albumId: string, text: string): Promise<void> {
+    if (this.isSending) return;
     if (!this.apiService.isLoggedIn()) {
-      try {
-        ErrorCenter.promptLogin('请先登录后再回复');
-      } catch (e) {
-        console.error('[AlbumCommentPage] showToast error:', JSON.stringify(e));
-      }
+      ErrorCenter.promptLogin('请先登录后再回复');
       return;
     }
+    this.isSending = true;
     try {
       let msg = await this.apiService.sendComment(this.albumId.toString(), text, commentId);
       // 回复成功后作废本地评论页再重载
@@ -229,18 +218,11 @@ struct AlbumCommentPage {
       }
       this.currentPage = 1;
       await this.loadComments();
-      try {
-        this.showToast(msg || '回复成功', 1500);
-      } catch (e) {
-        // ignore
-      }
+      this.showToast(msg || '回复成功', 1500);
     } catch (err) {
-      console.error('[AlbumCommentPage] 回复失败:', JSON.stringify(err));
-      try {
-        this.showToast('回复失败');
-      } catch (e) {
-        // ignore
-      }
+      ErrorCenter.report(err, '回复失败，请重试');
+    } finally {
+      this.isSending = false;
     }
   }
 
@@ -428,7 +410,7 @@ struct AlbumCommentPage {
               color: this.sendText.trim().length > 0 ? '#4D000000' : '#00000000',
               offsetY: 2
             })
-            .enabled(this.sendText.trim().length > 0)
+            .enabled(this.sendText.trim().length > 0 && !this.isSending)
             .onClick(() => this.onSendComment())
           }
           .width('100%')

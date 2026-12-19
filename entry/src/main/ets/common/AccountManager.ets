@@ -45,6 +45,7 @@ interface SessionSnapshot {
   albumFavorites: number;
   albumFavoritesMax: number;
   sessionToken: string;
+  jwtToken?: string;
 }
 
 /**
@@ -202,6 +203,7 @@ export class AccountManager {
       albumFavorites: session.albumFavorites,
       albumFavoritesMax: session.albumFavoritesMax,
       sessionToken: session.sessionToken,
+      jwtToken: session.jwtToken,
     };
     this.settings.set(KEY_SESSION, JSON.stringify(snapshot));
   }
@@ -218,6 +220,7 @@ export class AccountManager {
     session.albumFavorites = snapshot.albumFavorites;
     session.albumFavoritesMax = snapshot.albumFavoritesMax;
     session.sessionToken = snapshot.sessionToken;
+    session.jwtToken = snapshot.jwtToken ?? '';
     session.isLoggedIn = true;
     return session;
   }

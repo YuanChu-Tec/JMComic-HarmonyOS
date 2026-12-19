@@ -116,6 +116,8 @@ export class UserSession {
   albumFavorites: number = 0;
   albumFavoritesMax: number = 0;
   sessionToken: string = '';
+  /** 官方 App 的 JWT，用于写操作 Authorization 头 */
+  jwtToken: string = '';
   isLoggedIn: boolean = false;
 
   static fromApiData(data: JmUserData): UserSession {
@@ -130,6 +132,7 @@ export class UserSession {
     session.albumFavorites = data.album_favorites;
     session.albumFavoritesMax = data.album_favorites_max;
     session.sessionToken = data.s;
+    session.jwtToken = data.jwttoken ?? '';
     session.isLoggedIn = true;
     return session;
   }
@@ -146,6 +149,7 @@ export class UserSession {
     this.albumFavorites = 0;
     this.albumFavoritesMax = 0;
     this.sessionToken = '';
+    this.jwtToken = '';
   }
 }
 

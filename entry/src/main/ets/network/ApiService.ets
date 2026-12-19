@@ -122,7 +122,8 @@ export class ApiService {
       let ts = CryptoUtils.timestamp();
       let headers = await this.buildTokenHeaders(ts);
       
-      console.info(`[ApiService] 调用 /setting 接口, ts=${ts}, headers=${JSON.stringify(headers)}`);
+      console.info(`[ApiService] 调用 /setting 接口, ts=${ts}, ` +
+        `tokenLength=${(headers['token'] ?? '').length}, tokenparam=${headers['tokenparam'] ?? ''}`);
       // 调用 /setting 接口获取初始 cookies
       let respStr = await this.requestApi(API_SETTING, 'GET', null, headers);
       
@@ -299,6 +300,24 @@ export class ApiService {
       throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
     }
     throw new Error(`所有 API 域名请求均失败: ${path}`);
+  }
+
+  /**
+   * 非幂等写请求：只请求当前域名一次，超时/网络中断不再自动换域重发。
+   * 401 交由 callWithRelogin 重登（401 请求未被处理，重发安全）；
+   * 其它情况可能“已执行但响应丢失”，用 outcomeMessage 让用户先刷新确认。
+   */
+  private async postWriteOnce(path: string, body: string, headers: Record<string, string>,
+    outcomeMessage: string): Promise<string> {
+    try {
+      return await this.requestApi(path, 'POST', body, headers, 1);
+    } catch (err) {
+      let msg = (err as Error).message || '';
+      if (ApiService.isAuthExpiredMessage(msg) || msg.includes('HTTP 4')) {
+        throw (err instanceof Error ? err : new Error(String(err)));
+      }
+      throw new AppError('WRITE_OUTCOME_UNKNOWN', outcomeMessage, msg, true);
+    }
   }
 
   // ─── 搜索 ───
@@ -620,7 +639,8 @@ export class ApiService {
       bodyParams['aid'] = albumId;
       let body = ApiService.buildFormBody(bodyParams);
 
-      let respStr = await this.requestApi(API_FAVORITE, 'POST', body, headers);
+      let respStr = await this.postWriteOnce(API_FAVORITE, body, headers,
+        '网络异常，收藏状态可能已变化，请刷新确认后再重试');
       return await this.decryptResponse<FavoriteActionResult>(respStr, ts);
     }, (r: JmApiResponse<FavoriteActionResult>): boolean => ApiService.isAuthExpiredResp(r));
     if (resp.code !== 200) {
@@ -667,7 +687,8 @@ export class ApiService {
       params['id'] = albumId;
       let body = ApiService.buildFormBody(params);
 
-      let respStr = await this.requestApi(API_WATCH_LIST, 'POST', body, headers);
+      let respStr = await this.postWriteOnce(API_WATCH_LIST, body, headers,
+        '网络异常，观看记录可能已删除，请刷新确认后再重试');
       return await this.decryptResponse<WatchListData>(respStr, ts);
     }, (r: JmApiResponse<WatchListData>): boolean => ApiService.isAuthExpiredResp(r));
     if (resp.code !== 200) {
@@ -693,6 +714,16 @@ export class ApiService {
     folderName: string = '',
     albumId: string = ''
   ): Promise<FavoriteActionResult> {
+    let actionText: string = '收藏夹操作';
+    if (type === FavoriteFolderType.ADD) {
+      actionText = '创建收藏夹';
+    } else if (type === FavoriteFolderType.EDIT) {
+      actionText = '重命名收藏夹';
+    } else if (type === FavoriteFolderType.MOVE) {
+      actionText = '移动收藏夹';
+    } else if (type === FavoriteFolderType.DELETE) {
+      actionText = '删除收藏夹';
+    }
     let resp = await this.callWithRelogin<JmApiResponse<FavoriteActionResult>>(async (): Promise<JmApiResponse<FavoriteActionResult>> => {
       let ts = CryptoUtils.timestamp();
       let headers = await this.buildTokenHeaders(ts);
@@ -710,7 +741,8 @@ export class ApiService {
       }
 
       let body = ApiService.buildFormBody(params);
-      let respStr = await this.requestApi(API_FAVORITE_FOLDER, 'POST', body, headers);
+      let respStr = await this.postWriteOnce(API_FAVORITE_FOLDER, body, headers,
+        `网络异常，${actionText}可能已生效，请刷新确认后再重试`);
       return await this.decryptResponse<FavoriteActionResult>(respStr, ts);
     }, (r: JmApiResponse<FavoriteActionResult>): boolean => ApiService.isAuthExpiredResp(r));
     if (resp.code !== 200) {
@@ -776,7 +808,7 @@ export class ApiService {
     console.info(`[ApiService] 准备登录, username=${username}, ts=${ts}`);
     // token 不落日志，只记录长度与版本参数
     console.info(`[ApiService] 登录 headers: tokenLength=${(headers['token'] ?? '').length}, ` +
-      `tokenparam=${headers['tokenparam'] ?? ''}, version=${headers['version'] ?? ''}`);
+      `tokenparam=${headers['tokenparam'] ?? ''}, auth=${headers['Authorization'] ? 'yes' : 'no'}`);
     // 密码不落日志：只记录账号与长度，避免明文凭据泄露
     console.info(`[ApiService] 登录 body: username=${username}, passwordLength=${password.length}`);
     console.info(`[ApiService] 当前 cookies 长度: ${cookiesStr.length}`);
@@ -814,8 +846,14 @@ export class ApiService {
       console.warn('[ApiService] ⚠ 登录响应中未找到 AVS (s 字段)');
     }
 
+    let previousJwt: string = this.userSession.jwtToken;
     this.userSession = UserSession.fromApiData(userData);
-    console.info(`[ApiService] login success: uid=${this.userSession.uid}, username=${this.userSession.username}`);
+    // 部分服务端响应不重复下发 jwttoken；沿用上一轮仍有效的 JWT，避免写请求退化成仅 AVS
+    if (this.userSession.jwtToken.length === 0 && previousJwt.length > 0) {
+      this.userSession.jwtToken = previousJwt;
+    }
+    console.info(`[ApiService] login success: uid=${this.userSession.uid}, username=${this.userSession.username}, ` +
+      `jwtLength=${this.userSession.jwtToken.length}`);
     AppStorage.setOrCreate('isLoggedIn', true);
     return this.userSession;
   }
@@ -885,7 +923,8 @@ export class ApiService {
     let resp = await this.decryptResponse<CommentPageData>(respStr, ts);
     let pageData: CommentPageData | null = resp.data as CommentPageData;
     let listLen: number = pageData && pageData.list ? pageData.list.length : 0;
-    console.info(`[getComments] code=${resp.code} message=${resp.message} total=${pageData ? pageData.total : -1} listLen=${listLen}`);
+    console.info(`[getComments] aid=${albumId}, code=${resp.code} message=${resp.message} ` +
+      `total=${pageData ? pageData.total : -1} listLen=${listLen}`);
     if (resp.code !== 200) {
       throw new Error(resp.message || '获取评论失败');
     }
@@ -919,21 +958,30 @@ export class ApiService {
       let bodyParams: Record<string, string> = {};
       bodyParams['comment'] = comment;
       bodyParams['aid'] = albumId;
-      if (commentId) {
-        bodyParams['comment_id'] = commentId;
-      }
+      // /comment 必须带 comment_id；省略会被服务端判为 Bad ID（Java 参考同样传 0）
+      bodyParams['comment_id'] = commentId || '0';
       let body = ApiService.buildFormBody(bodyParams);
+      console.info(`[sendComment] request aid=${albumId}, commentLength=${comment.length}, ` +
+        `commentId=${commentId || '0'}, authHeader=${headers['Authorization'] ? 'yes' : 'no'}`);
 
-      let respStr = await this.requestApi(API_COMMENT, 'POST', body, headers);
+      // 评论是非幂等写操作：超时/网络中断不自动换域重发，避免服务端重复留言
+      let respStr: string = await this.postWriteOnce(API_COMMENT, body, headers,
+        '网络超时，评论可能已发送，请刷新评论确认后再重试');
       console.info(`[sendComment] raw resp: ${respStr.substring(0, 600)}`);
       return await this.decryptResponse<SendCommentData>(respStr, ts);
     }, (r: JmApiResponse<SendCommentData>): boolean => ApiService.isAuthExpiredResp(r));
     let sendData: SendCommentData | null = resp.data as SendCommentData;
     console.info(`[sendComment] code=${resp.code} message=${resp.message} data=${JSON.stringify(sendData)}`);
     if (resp.code !== 200) {
-      throw new Error(resp.message || '发送评论失败');
+      throw new AppError('COMMENT_FAILED', resp.message || '发送评论失败', JSON.stringify(resp), false);
     }
-    let msg: string = sendData ? (sendData.msg || '评论成功') : '评论成功';
+    // 外层 code=200 只代表 HTTP 信封成功；评论是否成功看内层 status
+    if (sendData === null || (sendData.status ?? '').toLowerCase() !== 'ok') {
+      let failMsg: string = sendData !== null && sendData.msg ? sendData.msg : '发送评论失败，请稍后重试';
+      throw new AppError('COMMENT_FAILED', failMsg, JSON.stringify(sendData), false);
+    }
+    // 服务端成功文案可能带 <br>；Toast 只支持纯文本，换成换行
+    let msg: string = (sendData.msg || '评论成功').replace(/<br\s*\/?>/gi, '\n');
     console.info(`[sendComment] success, return msg=${msg}`);
     return msg;
   }
@@ -955,11 +1003,17 @@ export class ApiService {
     secret: string = APP_TOKEN_SECRET
   ): Promise<Record<string, string>> {
     let tokenResult = await CryptoUtils.tokenAndTokenparam(ts, secret);
-    return {
+    let headers: Record<string, string> = {
       'token': tokenResult[0],
       'tokenparam': tokenResult[1],
-      'version': APP_VERSION,  // 添加 version header，登录等 POST 请求必需
+      // 本端是 x-www-form-urlencoded 登录流；服务端需要它才下发 jwttoken（官方 FormData 流可不带）
+      'version': APP_VERSION,
     };
+    // 官方 App 2.1.15 的写请求同时携带 JWT；仅 AVS 时评论等写操作会被服务端拒绝
+    if (this.userSession.jwtToken.length > 0) {
+      headers['Authorization'] = `Bearer ${this.userSession.jwtToken}`;
+    }
+    return headers;
   }
 
   /**

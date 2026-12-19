@@ -193,6 +193,8 @@ export interface JmUserData {
   expPercent: number;
   badges: string[];
   album_favorites_max: number;
+  /** 官方 App 登录返回的 JWT：写操作（评论/收藏）需随请求发送 Authorization: Bearer */
+  jwttoken?: string;
 }
 
 // ─── 评论 ───
@@ -223,4 +225,9 @@ export interface CommentPageData {
 
 export interface SendCommentData {
   msg: string;
+  /** 业务状态：ok / fail；外层 code=200 不代表评论成功 */
+  status?: string;
+  aid?: number;
+  cid?: number;
+  spoiler?: string;
 }
