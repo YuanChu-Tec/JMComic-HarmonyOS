@@ -13,6 +13,7 @@ import { uiMaterial } from '@kit.ArkUI';
 import { DeviceUtils } from 'common';
 
 let cachedMaterial: uiMaterial.ImmersiveMaterial | undefined | null = null;
+let cachedDialogMaterial: uiMaterial.ImmersiveMaterial | undefined | null = null;
 
 /**
  * 沉浸光感材质单例（API 26 uiMaterial.ImmersiveMaterial + 光感交互反馈）。
@@ -26,7 +27,22 @@ export function getLightMaterial(): uiMaterial.ImmersiveMaterial | undefined {
   return cachedMaterial;
 }
 
+/**
+ * 弹窗材质：官方规范建议半模态 / 弹出框使用 ULTRA_THICK。
+ */
+export function getDialogMaterial(): uiMaterial.ImmersiveMaterial | undefined {
+  if (cachedDialogMaterial !== null) {
+    return cachedDialogMaterial;
+  }
+  cachedDialogMaterial = createMaterial(uiMaterial.ImmersiveStyle.ULTRA_THICK);
+  return cachedDialogMaterial;
+}
+
 function createLightMaterial(): uiMaterial.ImmersiveMaterial | undefined {
+  return createMaterial(uiMaterial.ImmersiveStyle.REGULAR);
+}
+
+function createMaterial(style: uiMaterial.ImmersiveStyle): uiMaterial.ImmersiveMaterial | undefined {
   if (DeviceUtils.isEmulator()) {
     return undefined;
   }
@@ -36,7 +52,7 @@ function createLightMaterial(): uiMaterial.ImmersiveMaterial | undefined {
       return undefined;
     }
     return new uiMaterial.ImmersiveMaterial({
-      style: uiMaterial.ImmersiveStyle.REGULAR,
+      style: style,
       lightEffect: { color: Color.White }
     });
   } catch (e) {

@@ -14,6 +14,8 @@ import {
   JmAlbumDetail,
   JmPromoteSection,
   PromoteListData,
+  AppSettingData,
+  JmImageSource,
   SearchResultData,
   PictureData,
   JmImageInfo,
@@ -136,6 +138,12 @@ export class ApiService {
   private userSession: UserSession = new UserSession();
   private isInitialized: boolean = false;
   private initialCookies: string = '';
+  /** 官方 /setting.app_shunts：服务端下发的 4 个逻辑图源 */
+  private imageSources: JmImageSource[] = [];
+  /** 本次会话选中的图源 key，对齐官方 sessionStorage.imageSource */
+  private appImgShunt: string = '';
+  /** 官方 /setting.img_host：服务端下发的图片域名 */
+  private imgHost: string = '';
   private reloginHandler: (() => Promise<boolean>) | null = null;
   private reloginPromise: Promise<boolean> | null = null;
 
@@ -192,7 +200,7 @@ export class ApiService {
 
     try {
       console.info('[ApiService] 开始初始化，获取初始 Cookies...');
-      let resp = await this.sendAndDecrypt<Record<string, Object>>(API_APP_SETTING, 'GET', {
+      let resp = await this.sendAndDecrypt<AppSettingData>(API_APP_SETTING, 'GET', {
         'app_img_shunt': '',
         'lang': 'TW',
         't': Math.floor(Date.now() / 1000).toString(),
@@ -201,6 +209,10 @@ export class ApiService {
 
       if (resp.code === 200) {
         console.info('[ApiService] ✓ 初始化成功，已获取服务器配置');
+        let setting = resp.data;
+        this.imgHost = setting && setting.img_host ? setting.img_host : '';
+        this.imageSources = setting && setting.app_shunts ? setting.app_shunts : [];
+        this.pickImageSource();
         // 保存初始 cookies（从 HttpClient 的全局存储中获取）
         this.initialCookies = HttpClient.getCookiesString();
         console.info(`[ApiService] 初始 cookies 长度: ${this.initialCookies.length}`);
@@ -241,6 +253,38 @@ export class ApiService {
 
   getImageDomain(): string {
     return this.domainManager.getBestImageDomain();
+  }
+
+  /** 按官方规则随机选一个 app_shunts.key，作为本次会话图源 */
+  private pickImageSource(): void {
+    if (this.imageSources.length === 0) {
+      this.appImgShunt = '';
+      return;
+    }
+    let idx: number = Math.floor(Math.random() * this.imageSources.length);
+    this.appImgShunt = String(this.imageSources[idx].key);
+    AppStorage.setOrCreate('imageSource', this.appImgShunt);
+  }
+
+  /** 手动切换图源；key 来自 /setting.app_shunts */
+  setImageSource(key: string): void {
+    this.appImgShunt = key;
+    AppStorage.setOrCreate('imageSource', key);
+  }
+
+  /** 当前图源 key */
+  getCurrentImageSource(): string {
+    return this.appImgShunt;
+  }
+
+  /** 服务端下发的图源列表 */
+  getImageSources(): JmImageSource[] {
+    return this.imageSources;
+  }
+
+  /** 服务端下发的图片域名（可能为空，空时回退本端 DomainManager） */
+  getImageHost(): string {
+    return this.imgHost;
   }
 
   /** 获取当前最佳图片 CDN 基础 URL (域名已含 cdn-msp. 前缀) */
@@ -483,10 +527,14 @@ export class ApiService {
   async comicRead(photoId: string, scrambleId: number): Promise<PictureData> {
     // 官方阅读 action：GET /comic_read?id=...&express=
     // 返回 { id, scramble_id, images: [{ page, image }] }
-    let apiResp = await this.executeGet<Record<string, Object>>(API_COMIC_READ, {
+    let params: Record<string, string> = {
       'id': photoId,
       'express': '',
-    });
+    };
+    if (this.appImgShunt.length > 0) {
+      params['app_img_shunt'] = this.appImgShunt;
+    }
+    let apiResp = await this.executeGet<Record<string, Object>>(API_COMIC_READ, params);
 
     if (apiResp.code !== 200) {
       throw new Error(`获取章节失败: code=${apiResp.code}, msg=${apiResp.message}`);
@@ -497,15 +545,28 @@ export class ApiService {
     }
 
     let fetchedScrambleId: number = Number(raw['scramble_id'] as Object) || scrambleId;
-    let imageBaseUrl = this.getImageBaseUrl();
+    let imageBaseUrl = this.imgHost.length > 0 ? this.imgHost : this.getImageBaseUrl();
     let rawImages: Array<Record<string, Object>> = raw['images'] as Array<Record<string, Object>> || [];
     let jmImages: JmImageInfo[] = [];
     for (let item of rawImages) {
-      let filename: string = (item['image'] as string) || '';
-      if (filename.length === 0) {
+      let value: string = (item['image'] as string) || '';
+      if (value.length === 0) {
         continue;
       }
-      let imgUrl = `${imageBaseUrl}/media/photos/${photoId}/${filename}`;
+      // 官方 comic_read 直接把 image 交给阅读器，可能是完整 URL；
+      // 本端旧路径是自己拼 CDN，这里优先使用服务端地址，没有才回退拼接。
+      let imgUrl: string;
+      let filename: string;
+      if (value.indexOf('https://') === 0 || value.indexOf('http://') === 0) {
+        imgUrl = value;
+        filename = value.substring(value.lastIndexOf('/') + 1);
+      } else if (value.indexOf('/') === 0) {
+        imgUrl = `${imageBaseUrl}${value}`;
+        filename = value.substring(value.lastIndexOf('/') + 1);
+      } else {
+        imgUrl = `${imageBaseUrl}/media/photos/${photoId}/${value}`;
+        filename = value;
+      }
       jmImages.push({
         img_name: filename,
         img_url: imgUrl,

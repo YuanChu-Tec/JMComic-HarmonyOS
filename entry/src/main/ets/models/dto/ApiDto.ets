@@ -15,6 +15,19 @@ export interface JmPromoteSection {
   content: RespJmAlbumInfo[];
 }
 
+/** 官方 /setting 返回的图源项 */
+export interface JmImageSource {
+  title: string;
+  key: string | number;
+}
+
+/** 官方 /setting 中与图源有关的字段 */
+export interface AppSettingData {
+  img_host?: string;
+  app_shunts?: JmImageSource[];
+  ipcountry?: string;
+}
+
 /** 官方 promote_list 返回：{ list, total } */
 export interface PromoteListData {
   list: RespJmAlbumInfo[];

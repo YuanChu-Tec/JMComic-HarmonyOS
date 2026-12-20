@@ -1,7 +1,7 @@
 import { display, uiMaterial, curves } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
-import { getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
+import { getLightMaterial, getDialogMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
 import {
   FavoriteFolderDialog,
@@ -61,6 +61,11 @@ interface ForumModeItem {
   label: string;
 }
 
+interface ImageSourceOption {
+  key: string;
+  title: string;
+}
+
 /** 智感握姿防抖：只有连续保持 500ms 的握持状态才触发按钮换边（参考项目同值） */
 const HOLDING_STABLE_MS = 500;
 
@@ -70,11 +75,7 @@ const HOLDING_STABLE_MS = 500;
 @Component
 struct Index {
   @State currentIndex: number = 0;
-  @State showRouteSheet: boolean = false;
-  @State apiDomains: string[] = [];
-  @State imageDomains: string[] = [];
-  @State selectedApiIndex: number = -1;
-  @State selectedImageIndex: number = -1;
+  private routeDialog: CustomDialogController | null = null;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   // Navigation 根容器导航栈：唯一实例，经 AppStorage 供全部页面/组件使用（NavHelper）
@@ -89,6 +90,7 @@ struct Index {
   // （UiEffects 内有说明）。此处保留挂载是「支持即启用」的口径；顶栏图标钮的可视化边缘
   // 由玻璃底 + 发丝描边承担，材质不生效时不会退化为裸图标
   private lightMaterial: uiMaterial.ImmersiveMaterial | undefined = getLightMaterial();
+  private dialogMaterial: uiMaterial.ImmersiveMaterial | undefined = getDialogMaterial();
   // 待生效的握姿换边定时器（-1 表示无）
   private holdDebounceTimer: number = -1;
 
@@ -269,115 +271,24 @@ struct Index {
   }
 
   onToggleRoute(): void {
-    let dm = this.apiService.getDomainManager();
-    this.apiDomains = dm.getApiDomains();
-    this.imageDomains = dm.getImageDomains();
-    this.selectedApiIndex = dm.getSelectedApiIndex();
-    this.selectedImageIndex = dm.getSelectedImageIndex();
-    this.showRouteSheet = true;
-  }
-
-  onApiRouteSelect(index: number): void {
-    this.apiService.getDomainManager().setApiIndex(index);
-    this.selectedApiIndex = index;
-  }
-
-  onImageRouteSelect(index: number): void {
-    this.apiService.getDomainManager().setImageIndex(index);
-    this.selectedImageIndex = index;
-  }
-
-  /** 线路选择半模态（bindSheet 标准件）：双组(API/图片)×(自动+N线路)+URL 副文本 */
-  @Builder
-  RouteSheetBuilder() {
-    Column() {
-      Text('选择 API / 图片线路')
-        .fontSize(16)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary'))
-        .width('100%')
-        .margin({ bottom: 4 })
-
-      Row({ space: 16 }) {
-        Column() {
-          Text('API')
-            .fontSize(12)
-            .fontColor($r('app.color.text_tertiary'))
-            .width('100%')
-            .margin({ bottom: 4 })
-          // 自动线路：index 约定 -1
-          this.RouteOption(0, -1, '自动', '', (): void => {
-            this.onApiRouteSelect(-1);
-            this.showRouteSheet = false;
-          })
-          ForEach(this.apiDomains, (route: string, index: number) => {
-            this.RouteOption(0, index, '线路' + (index + 1).toString(), route, (): void => {
-              this.onApiRouteSelect(index);
-              this.showRouteSheet = false;
-            })
-          }, (route: string) => route)
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        Column() {
-          Text('图片')
-            .fontSize(12)
-            .fontColor($r('app.color.text_tertiary'))
-            .width('100%')
-            .margin({ bottom: 4 })
-          this.RouteOption(1, -1, '自动', '', (): void => {
-            this.onImageRouteSelect(-1);
-            this.showRouteSheet = false;
-          })
-          ForEach(this.imageDomains, (route: string, index: number) => {
-            this.RouteOption(1, index, '线路' + (index + 1).toString(), route, (): void => {
-              this.onImageRouteSelect(index);
-              this.showRouteSheet = false;
-            })
-          }, (route: string) => route)
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Top)
+    let options: ImageSourceOption[] = [];
+    for (let source of this.apiService.getImageSources()) {
+      options.push({ key: String(source.key), title: source.title } as ImageSourceOption);
     }
-    .width('100%')
-    .padding({ left: 20, right: 20, top: 8, bottom: this.bottomSafeHeight + 16 })
-  }
-
-  /**
-   * 单条线路选项行：整行 40vp 点击带 + 选中态 + URL 副文本。
-   * 选中态在 builder 体内直读状态（踩坑记录 §95：参数求值阶段读状态＝零刷新依赖）；
-   * 自动线路 index 约定 -1。
-   */
-  @Builder
-  RouteOption(group: number, index: number, label: string, url: string, onSelect: () => void) {
-    Row() {
-      Text(label)
-        .fontSize(14)
-        .fontWeight((group === 0 ? this.selectedApiIndex : this.selectedImageIndex) === index
-          ? FontWeight.Bold : FontWeight.Normal)
-        .fontColor((group === 0 ? this.selectedApiIndex : this.selectedImageIndex) === index
-          ? $r('app.color.brand') : $r('app.color.text_primary'))
-      if ((group === 0 ? this.selectedApiIndex : this.selectedImageIndex) === index) {
-        Text(' ✓')
-          .fontSize(14)
-          .fontColor($r('app.color.brand'))
-      }
-      Blank()
-      if (url !== '') {
-        Text(url)
-          .fontSize(11)
-          .fontColor($r('app.color.text_tertiary'))
-          .maxLines(1)
-          .constraintSize({ maxWidth: 140 })
-      }
-    }
-    .width('100%')
-    .height(40)
-    .onClick(onSelect)
+    this.routeDialog = new CustomDialogController({
+      builder: RouteCenterDialog({
+        sources: options,
+        selectedSource: this.apiService.getCurrentImageSource(),
+        onSelect: (key: string): void => {
+          this.apiService.setImageSource(key);
+        }
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: false,
+      systemMaterial: this.dialogMaterial
+    });
+    this.routeDialog.open();
   }
 
   @Builder TabBarBuilder(icon: Resource, label: string, index: number) {
@@ -501,12 +412,6 @@ struct Index {
         .systemMaterial(this.lightMaterial)
         .margin({ right: 8 })
         .onClick(() => this.onToggleRoute())
-        .bindSheet(this.showRouteSheet!!, this.RouteSheetBuilder(), {
-          height: SheetSize.FIT_CONTENT,
-          dragBar: false,
-          showClose: true,
-          preferType: SheetType.BOTTOM
-        })
 
         // 搜索：40vp 圆形图标钮（同上，玻璃边缘 + 光感材质挂载）
         Stack() {
@@ -536,5 +441,86 @@ struct Index {
     }
     .mode(NavigationMode.Stack)
     .hideTitleBar(true)
+  }
+}
+
+/** 屏幕居中的线路选择弹窗：线路1–4，对齐官方弹窗形态 */
+@CustomDialog
+struct RouteCenterDialog {
+  controller?: CustomDialogController;
+  sources: ImageSourceOption[] = [];
+  selectedSource: string = '';
+  onSelect: (key: string) => void = () => {
+  };
+
+  build() {
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        Text('切换图源，加速你的体验')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+          .width('100%')
+          .textAlign(TextAlign.Center)
+
+        Row() {
+          Blank()
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(18)
+            .fontColor([$r('app.color.text_tertiary')])
+            .onClick(() => this.controller?.close())
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .height(44)
+
+      Grid() {
+        ForEach(this.sources, (item: ImageSourceOption) => {
+          GridItem() {
+            Column() {
+              Text(item.title)
+                .fontSize(13)
+                .fontWeight(item.key === this.selectedSource ? FontWeight.Bold : FontWeight.Normal)
+                .fontColor(item.key === this.selectedSource
+                  ? $r('app.color.text_on_accent') : $r('app.color.text_primary'))
+            }
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.Center)
+          }
+          .height(44)
+          .backgroundColor(item.key === this.selectedSource
+            ? $r('app.color.brand') : '#33FFFFFF')
+          .border({ width: 1, color: $r('app.color.brand') })
+          .borderRadius(8)
+          .onClick(() => {
+            this.onSelect(item.key);
+            this.controller?.close();
+          })
+        }, (item: ImageSourceOption) => item.key)
+      }
+      .columnsTemplate('1fr 1fr 1fr 1fr')
+      .columnsGap(6)
+      .rowsGap(8)
+      .height(44)
+      .width('100%')
+      .margin({ top: 14 })
+
+        Button('我现在觉得我很快了', { type: ButtonType.Normal })
+          .fontSize(14)
+          .fontColor(Color.White)
+          .backgroundColor($r('app.color.brand'))
+          .border({ width: 2, color: $r('app.color.brand') })
+          .borderRadius(18)
+          .padding({ left: 24, right: 24 })
+          .height(40)
+          .margin({ top: 16 })
+          .onClick(() => this.controller?.close())
+    }
+    .width('90%')
+    .height('auto')
+    .padding(20)
+    .backgroundColor(Color.Transparent)
   }
 }
