@@ -186,7 +186,7 @@ struct AlbumCommentPage {
     }
     this.isSending = true;
     try {
-      let msg = await this.apiService.sendComment(this.albumId.toString(), this.sendText.trim(), '');
+      let msg = await this.apiService.forumSend(this.albumId.toString(), this.sendText.trim(), '');
       console.info('[AlbumCommentPage] sendComment ok, msg=' + msg);
       this.sendText = '';
       // 发送成功后作废本地评论页再重载，保证拿到新评论
@@ -211,7 +211,7 @@ struct AlbumCommentPage {
     }
     this.isSending = true;
     try {
-      let msg = await this.apiService.sendComment(this.albumId.toString(), text, commentId);
+      let msg = await this.apiService.forumSend(this.albumId.toString(), text, commentId);
       // 回复成功后作废本地评论页再重载
       if (this.cache) {
         this.cache.clearCommentPages('manhua', this.ownerId());

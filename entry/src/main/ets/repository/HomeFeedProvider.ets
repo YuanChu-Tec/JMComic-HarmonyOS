@@ -57,7 +57,7 @@ export class HomeFeedProvider implements DataProvider {
 
   async fetch(key: string): Promise<void> {
     if (key === FEED_HOME_LATEST) {
-      let data = dataOf(await this.api.getLatest(0));
+      let data = dataOf(await this.api.latest(0));
       if (data === null) {
         return;
       }
@@ -65,7 +65,7 @@ export class HomeFeedProvider implements DataProvider {
       return;
     }
     if (key === FEED_HOME_PROMOTE) {
-      let data = dataOf(await this.api.getPromote(0));
+      let data = dataOf(await this.api.main());
       if (data === null) {
         return;
       }
@@ -95,40 +95,20 @@ export class MoreFeedProvider implements DataProvider {
       return;
     }
     if (parsed.feedKey === FEED_HOME_LATEST) {
-      let data = dataOf(await this.api.getLatest(parsed.page));
+      let data = dataOf(await this.api.latest(parsed.page));
       if (data === null) {
         return;
       }
       await AlbumDao.saveFeed(key, data, -1);
       return;
     }
-    // promote：先从本地首页 feed 里取该分区的标题，再按标题匹配服务器返回的分段
-    let title = await this.sectionTitleOf(parsed.feedKey, parsed.sectionKey);
-    let sections = dataOf(await this.api.getPromote(parsed.page));
-    if (sections === null) {
+    // promote：官方 promote_list 用分区 id + page 拉取，返回 { list, total }
+    let data = dataOf(await this.api.more(parsed.sectionKey, parsed.page));
+    if (data === null) {
       return;
     }
-    for (let section of sections) {
-      if (section.title === title) {
-        let content = section.content;
-        if (content === undefined || content === null) {
-          return;
-        }
-        await AlbumDao.saveFeed(key, content, -1);
-        return;
-      }
-    }
-  }
-
-  /** 从本地首页 feed 里取某个分区的标题；找不到返回空串 */
-  private async sectionTitleOf(feedKey: string, sectionKey: string): Promise<string> {
-    let source = await AlbumDao.loadFeed(feedKey);
-    for (let section of source.sections) {
-      if (section.key === sectionKey) {
-        return section.title;
-      }
-    }
-    return '';
+    let total = Number(data.total);
+    await AlbumDao.saveFeed(key, data.list, isNaN(total) ? -1 : total);
   }
 
   /** 解析 more:{feedKey}:{sectionKey}:p{N} */

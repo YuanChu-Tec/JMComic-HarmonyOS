@@ -6,7 +6,7 @@ import { CacheManager } from '../services/CacheManager';
 import { DataRepository, DataPolicy } from '../repository/DataRepository';
 import { MoreFeedSnapshot } from '../repository/FeedUtil';
 import { SearchFeedProvider } from '../repository/SearchFeedProvider';
-import { ORDER_NAME_MAP, TIME_NAME_MAP, PAGE_SIZE_SEARCH } from '../common/Constants';
+import { ORDER_NAME_MAP, PAGE_SIZE_SEARCH } from '../common/Constants';
 import { navPush, navPop } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
@@ -18,7 +18,6 @@ import { ErrorCenter } from '../common/ErrorCenter';
 const PRELOAD_GROUPS: number = 1;
 
 const SEARCH_ORDER_OPTIONS: string[] = ['mr', 'mv', 'tf', 'mp', 'mv_t', 'mv_w', 'mv_m'];
-const SEARCH_TIME_OPTIONS: string[] = ['a', 't', 'w', 'm'];
 /** 每页条数可选项 */
 const SEARCH_PAGE_SIZE_OPTIONS: number[] = [20, 40, 60, 80];
 
@@ -53,7 +52,6 @@ struct SearchPage {
   /** 本页是否已经拉过结果：避免加载中误判为"未找到" */
   @State resultLoaded: boolean = false;
   @State filterOrder: string = 'mr';
-  @State filterTime: string = 'a';
   @State showFilterSheet: boolean = false;
   /** 下拉刷新指示器：只有搜索态下才会亮起 */
   @State isRefreshing: boolean = false;
@@ -150,19 +148,12 @@ struct SearchPage {
   }
 
   private isFilterActive(): boolean {
-    return this.filterOrder !== 'mr' || this.filterTime !== 'a';
-  }
-
-  private isFixedRankOrder(order: string): boolean {
-    return order === 'mv_t' || order === 'mv_w' || order === 'mv_m';
+    return this.filterOrder !== 'mr';
   }
 
   private filterSummaryText(): string {
     let orderLabel = ORDER_NAME_MAP[this.filterOrder] ?? '最新';
     let parts: string[] = [orderLabel];
-    if (!this.isFixedRankOrder(this.filterOrder) && this.filterTime !== 'a') {
-      parts.push(TIME_NAME_MAP[this.filterTime] ?? '全部');
-    }
     if (this.totalCount > 0) {
       parts.push(`共 ${this.totalCount} 部`);
     }
@@ -170,7 +161,7 @@ struct SearchPage {
   }
 
   private searchServerKey(kw: string, serverPage: number): string {
-    return `search:${kw}:${this.filterOrder}:${this.filterTime}:sp${serverPage}`;
+    return SearchFeedProvider.key(kw, this.filterOrder, 'site', '', '', serverPage);
   }
 
   /** UI 页 → 服务端页范围 + 条索引范围，所有分页换算的唯一入口 */
@@ -290,7 +281,7 @@ struct SearchPage {
     serverPage: number,
     policy: DataPolicy
   ): Promise<MoreFeedSnapshot | null> {
-    let key = SearchFeedProvider.key(kw, this.filterOrder, this.filterTime, serverPage);
+    let key = SearchFeedProvider.key(kw, this.filterOrder, 'site', '', '', serverPage);
     let snapshot = await this.repo.get<MoreFeedSnapshot>('searchFeed', key, policy);
     if (snapshot !== null) {
       // 同一个 key 只订阅一次，避免刷新回调被重复触发
@@ -318,7 +309,7 @@ struct SearchPage {
     let albums: AlbumViewModel[] = [];
     let total = 0;
     for (let sp = range.spStart; sp <= range.spEnd; sp++) {
-      let key = SearchFeedProvider.key(kw, this.filterOrder, this.filterTime, sp);
+      let key = SearchFeedProvider.key(kw, this.filterOrder, 'site', '', '', sp);
       let snapshot = this.repoCache(key);
       if (snapshot === null) continue;
       if (snapshot.total > total) total = snapshot.total;
@@ -347,7 +338,7 @@ struct SearchPage {
     if (/^\d+$/.test(kw)) {
       this.isLoading = true;
       try {
-        let resp = await this.apiService.getAlbumDetail(parseInt(kw));
+        let resp = await this.apiService.detail(parseInt(kw));
         if (resp.code === 200 && resp.data) {
           if (this.cache) {
             this.cache.addSearchHistory(kw);
@@ -547,14 +538,12 @@ struct SearchPage {
     }
   }
 
-  private applyFilter(order: string, time: string): void {
+  private applyFilter(order: string): void {
     this.showFilterSheet = false;
-    let nextTime = this.isFixedRankOrder(order) ? 'a' : time;
-    if (this.filterOrder === order && this.filterTime === nextTime) {
+    if (this.filterOrder === order) {
       return;
     }
     this.filterOrder = order;
-    this.filterTime = nextTime;
     this.clearPages();
     this.doSearch(false, 1);
   }
@@ -591,7 +580,6 @@ struct SearchPage {
       this.totalCount = 0;
       this.totalPages = 1;
       this.filterOrder = 'mr';
-      this.filterTime = 'a';
       this.historyEditMode = false;
     } else {
       navPop();
@@ -610,11 +598,10 @@ struct SearchPage {
   FilterSheetBuilder() {
     SearchFilterSheet({
       initialOrder: this.filterOrder,
-      initialTime: this.filterTime,
       initialPageSize: this.displayPageSize,
       // @StorageProp 不能直接赋给普通属性，这里从 CacheManager 读同一份真相
       initialScrollMode: this.cache?.isSearchScrollMode() ?? false,
-      onConfirm: (order: string, time: string, pageSize: number, scrollMode: boolean) => {
+      onConfirm: (order: string, pageSize: number, scrollMode: boolean) => {
         let oldSize = Math.max(1, this.displayPageSize);
         let sizeChanged = pageSize !== this.displayPageSize;
         // 当前浏览的绝对位置：改条数后按它反算新页，保证继承当前浏览
@@ -623,7 +610,7 @@ struct SearchPage {
         if (this.cache) {
           this.cache.setSearchScrollMode(scrollMode);
         }
-        if (order === this.filterOrder && time === this.filterTime) {
+        if (order === this.filterOrder) {
           if (sizeChanged) {
             // 条数变了：按绝对位置反算新页，重新铺屏
             let newPage = Math.floor(flash / Math.max(1, pageSize)) + 1;
@@ -633,7 +620,7 @@ struct SearchPage {
           }
           // 只切模式不重载：当前页、滚动位置、列表内容都保留
         } else {
-          this.applyFilter(order, time);
+          this.applyFilter(order);
         }
         // 无论有没有改动都要关弹窗
         this.showFilterSheet = false;
@@ -1054,29 +1041,22 @@ struct SearchPage {
 @Component
 struct SearchFilterSheet {
   initialOrder: string = 'mr';
-  initialTime: string = 'a';
   initialPageSize: number = 80;
   initialScrollMode: boolean = false;
-  onConfirm: (order: string, time: string, pageSize: number, scrollMode: boolean) => void = () => {
+  onConfirm: (order: string, pageSize: number, scrollMode: boolean) => void = () => {
   };
   onClose: () => void = () => {
   };
 
   @State draftOrder: string = 'mr';
-  @State draftTime: string = 'a';
   @State draftPageSize: number = 80;
   /** false = 翻页模式，true = 滑动模式 */
   @State draftScrollMode: boolean = false;
 
   aboutToAppear(): void {
     this.draftOrder = this.initialOrder || 'mr';
-    this.draftTime = this.initialTime || 'a';
     this.draftPageSize = this.initialPageSize;
     this.draftScrollMode = this.initialScrollMode;
-  }
-
-  private isFixedRank(): boolean {
-    return this.draftOrder === 'mv_t' || this.draftOrder === 'mv_w' || this.draftOrder === 'mv_m';
   }
 
   build() {
@@ -1118,40 +1098,6 @@ struct SearchFilterSheet {
                   selected: this.draftOrder === v,
                   onTap: () => {
                     this.draftOrder = v;
-                    if (this.isFixedRank()) {
-                      this.draftTime = 'a';
-                    }
-                  }
-                })
-              }, (v: string) => v)
-            }
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-
-          Column() {
-            Row({ space: 8 }) {
-              Text('时间范围')
-                .fontSize(14)
-                .fontColor($r('app.color.text_secondary'))
-              if (this.isFixedRank()) {
-                Text('日/周/月排行已固定时间范围')
-                  .fontSize(11)
-                  .fontColor($r('app.color.text_tertiary'))
-              }
-            }
-            .margin({ bottom: 8 })
-
-            Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(SEARCH_TIME_OPTIONS, (v: string) => {
-                SearchFilterChip({
-                  label: TIME_NAME_MAP[v] ?? v,
-                  selected: this.draftTime === v,
-                  disabled: this.isFixedRank(),
-                  onTap: () => {
-                    if (!this.isFixedRank()) {
-                      this.draftTime = v;
-                    }
                   }
                 })
               }, (v: string) => v)
@@ -1244,7 +1190,6 @@ struct SearchFilterSheet {
           .fontColor($r('app.color.text_primary'))
           .onClick(() => {
             this.draftOrder = 'mr';
-            this.draftTime = 'a';
             this.draftPageSize = this.initialPageSize;
             this.draftScrollMode = this.initialScrollMode;
           })
@@ -1255,8 +1200,7 @@ struct SearchFilterSheet {
           .fontSize(15)
           .backgroundColor($r('app.color.brand'))
           .fontColor($r('app.color.text_on_accent'))
-          .onClick(() => this.onConfirm(this.draftOrder, this.draftTime, this.draftPageSize,
-            this.draftScrollMode))
+          .onClick(() => this.onConfirm(this.draftOrder, this.draftPageSize, this.draftScrollMode))
       }
       .width('100%')
       .margin({ top: 18, bottom: 8 })

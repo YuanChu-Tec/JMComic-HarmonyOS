@@ -2,7 +2,7 @@
  * 搜索列表的数据提供者：封装搜索 feed 的 key 解析、本地读写、网络拉取。
  * 页面只把 feedKey 交给 DataRepository，不直接接触 ApiService / AlbumDao。
  *
- * feedKey 格式：search:<keyword>:<order>:<time>:sp<N>
+ * feedKey 格式：search:<keyword>:<order>:<searchType>:<year>:<month>:sp<N>
  */
 
 import { ApiService } from '../network/ApiService';
@@ -16,13 +16,13 @@ export class SearchFeedProvider implements DataProvider {
   private api: ApiService = ApiService.getInstance();
 
   /** 构造搜索 feed 的 key，供页面调用 */
-  static key(keyword: string, order: string, time: string, serverPage: number): string {
-    return `search:${keyword}:${order}:${time}:sp${serverPage}`;
+  static key(keyword: string, order: string, searchType: string, year: string, month: string, serverPage: number): string {
+    return `search:${keyword}:${order}:${searchType}:${year}:${month}:sp${serverPage}`;
   }
 
   /** feedKey 的前缀（不含 spN），用于查 pageNumbers / 清理 */
-  static prefix(keyword: string, order: string, time: string): string {
-    return `search:${keyword}:${order}:${time}:sp`;
+  static prefix(keyword: string, order: string, searchType: string, year: string, month: string): string {
+    return `search:${keyword}:${order}:${searchType}:${year}:${month}:sp`;
   }
 
   async readLocal(key: string): Promise<DataEntry | null> {
@@ -36,7 +36,7 @@ export class SearchFeedProvider implements DataProvider {
     if (parsed === null) {
       return;
     }
-    let data = dataOf(await this.api.search(parsed.keyword, parsed.serverPage, parsed.order, parsed.time));
+    let data = dataOf(await this.api.search(parsed.keyword, parsed.serverPage, parsed.order, parsed.searchType, parsed.year, parsed.month));
     if (data === null) {
       return;
     }
@@ -54,19 +54,23 @@ export class SearchFeedProvider implements DataProvider {
     }
     let head = key.substring(0, idx);                  // search:<keyword>:<order>:<time>
     let parts = head.split(':');
-    if (parts.length < 4 || parts[0] !== 'search') {
+    if (parts.length < 6 || parts[0] !== 'search') {
       return null;
     }
-    let time = parts[parts.length - 1];
-    let order = parts[parts.length - 2];
-    let keyword = parts.slice(1, parts.length - 2).join(':');
+    let month = parts[parts.length - 1];
+    let year = parts[parts.length - 2];
+    let searchType = parts[parts.length - 3];
+    let order = parts[parts.length - 4];
+    let keyword = parts.slice(1, parts.length - 4).join(':');
     if (keyword.length === 0) {
       return null;
     }
     return {
       keyword: keyword,
       order: order,
-      time: time,
+      searchType: searchType,
+      year: year,
+      month: month,
       serverPage: sp
     } as ParsedKey;
   }
@@ -75,6 +79,8 @@ export class SearchFeedProvider implements DataProvider {
 interface ParsedKey {
   keyword: string;
   order: string;
-  time: string;
+  searchType: string;
+  year: string;
+  month: string;
   serverPage: number;
 }

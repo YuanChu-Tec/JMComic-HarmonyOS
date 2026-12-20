@@ -856,7 +856,7 @@ struct ProfilePage {
     let failed = new Set<string>();
     for (let id of targets) {
       try {
-        let res = await this.apiService.toggleFavorite(id);
+        let res = await this.apiService.addFavorite(id);
         if (res.status !== 'ok') {
           failed.add(id);
         } else {
@@ -1157,7 +1157,7 @@ struct ProfilePage {
     let failed = new Set<string>();
     for (let id of targets) {
       try {
-        await this.apiService.deleteWatchRecord(id);
+        await this.apiService.watchListUpdate(id);
       } catch (err) {
         console.error('[ProfilePage] deleteWatchRecord error:', JSON.stringify(err));
         failed.add(id);
@@ -2584,7 +2584,7 @@ struct ForumPage {
       return;
     }
     try {
-      let msg = await this.apiService.sendComment(albumId, text, commentId);
+      let msg = await this.apiService.forumSend(albumId, text, commentId);
       console.info('[ForumPage] 回复成功:', msg);
       ErrorCenter.toast(msg || '回复成功');
     } catch (err) {

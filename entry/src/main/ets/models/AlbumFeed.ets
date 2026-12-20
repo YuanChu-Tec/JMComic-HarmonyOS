@@ -63,7 +63,7 @@ export function feedFromPromote(key: string, sections: JmPromoteSection[]): Feed
   for (let i = 0; i < sections.length; i++) {
     let section = sections[i];
     result.push({
-      key: `promote-${i}`,
+      key: section.id !== undefined && section.id !== null ? String(section.id) : `promote-${i}`,
       title: section.title || '',
       ids: idsOf(section.content || []),
     } as FeedSection);

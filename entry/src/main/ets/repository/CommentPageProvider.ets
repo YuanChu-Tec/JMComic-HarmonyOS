@@ -75,7 +75,7 @@ export class CommentPageProvider implements DataProvider {
     }
     // 论坛评论的 ownerId 在缓存里固定为 forum，但接口不收 ownerId
     let owner = parsed.ownerId === FORUM_OWNER_ID ? '' : parsed.ownerId;
-    let data = await this.api.getComments(parsed.kind, owner, parsed.page);
+    let data = await this.api.forum(parsed.kind, owner, parsed.page);
     let list = data.list !== undefined && data.list !== null ? data.list : [];
     let cache = await CacheManager.getInstance();
     cache.saveCommentPage(parsed.kind, parsed.ownerId, parsed.page, JSON.stringify(list), data.total);

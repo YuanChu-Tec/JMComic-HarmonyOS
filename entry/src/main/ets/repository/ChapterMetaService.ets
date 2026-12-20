@@ -48,7 +48,7 @@ export class ChapterMetaService {
       return null;
     }
     try {
-      return await this.api.getChapterPictures(photoId, scrambleId);
+      return await this.api.comicRead(photoId, scrambleId);
     } catch (err) {
       if (!localLoaded) {
         // ArkTS 限制：不能把任意类型抛出去，统一包成 Error

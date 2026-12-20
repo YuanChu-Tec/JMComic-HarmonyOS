@@ -74,18 +74,6 @@ export const CATEGORY_3D: string = '3D';
 export const CATEGORY_ENGLISH_SITE: string = 'english_site';
 
 // 移动端 API 端点
-export const API_SEARCH: string = '/search';
-export const API_CATEGORIES_FILTER: string = '/categories/filter';
-export const API_ALBUM: string = '/album';
-export const API_CHAPTER: string = '/chapter';
-export const API_SCRAMBLE: string = '/chapter_view_template';
-export const API_FAVORITE: string = '/favorite';
-export const API_FAVORITE_FOLDER: string = '/favorite_folder';
-export const API_SETTING: string = '/setting';
-export const API_LOGIN: string = '/login';
-export const API_FORUM: string = '/forum';
-export const API_COMMENT: string = '/comment';
-export const API_WATCH_LIST: string = '/watch_list';
 
 // HTTP Headers
 export const APP_HEADERS_TEMPLATE: Record<string, string> = {

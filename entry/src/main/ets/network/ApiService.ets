@@ -7,40 +7,20 @@ import {
   DOMAIN_API_LIST,
   DOMAIN_IMAGE_LIST,
   PROT,
-  API_SEARCH,
-  API_ALBUM,
-  API_CHAPTER,
-  API_SCRAMBLE,
-  API_CATEGORIES_FILTER,
-  API_FAVORITE,
-  API_FAVORITE_FOLDER,
-  API_SETTING,
-  API_LOGIN,
-  API_FORUM,
-  API_COMMENT,
-  API_WATCH_LIST,
-  PAGE_SIZE_SEARCH,
-  PAGE_SIZE_FAVORITE,
-  IMAGE_SUFFIX_LIST,
-  APP_HEADERS_IMAGE,
   APP_TOKEN_SECRET,
-  APP_TOKEN_SECRET_2,
-  APP_VERSION,
-  DEFAULT_RETRY_TIMES,
 } from '../common/Constants';
 import {
   JmApiResponse,
   JmAlbumDetail,
   JmPromoteSection,
+  PromoteListData,
   SearchResultData,
-  AlbumDetailData,
   PictureData,
   JmImageInfo,
   FavoritePageData,
   FavoriteActionResult,
   JmUserData,
   CommentPageData,
-  CommentInfoRaw,
   SendCommentData,
   WatchListData,
   RespJmAlbumInfo,
@@ -48,9 +28,102 @@ import {
 import { FavoriteFolderType, UserSession } from '../models/Album';
 
 /**
+ * 官方 App 2.1.15 API 路径表。
+ *
+ * 来源：JMComic3v2.1.15 APK 的 assets/public/static/js/main.e24b45fb.js
+ * 官方模块 91142（API 配置对象）；路径均为相对 API 域名的路径。
+ * 本文件集中保存，避免业务层各自硬编码。
+ */
+export type OfficialApiResponse = JmApiResponse<Record<string, Object>>;
+
+export const API_APP_SETTING: string = '/setting';
+export const API_ADVERTISE_ALL: string = '/ad_content_all';
+export const API_ADVERTISE_CONTENT_COVER: string = '/advertise_all';
+export const API_NOVEL_LIST: string = '/novels';
+export const API_NOVEL_DETAIL: string = '/novel';
+export const API_NOVEL_CHAPTERS: string = '/novelchapters';
+export const API_NOVEL_SEARCH: string = '/search_novels';
+export const API_NOVEL_LIKE: string = '/like';
+export const API_NOVEL_COMMENT: string = '/comment';
+export const API_NOVEL_FAVORITES: string = '/novel_favorites';
+export const API_EDIT_NOVEL_FAVORITES: string = '/novel_favorites_folder';
+export const API_NOVEL_COIN_BUY: string = '/coin_buy_nc';
+export const API_COMIC_SEARCH: string = '/search';
+export const API_COMIC_HOT_TAGS: string = '/hot_tags';
+export const API_COMIC_RANDOM_RECOMMEND: string = '/random_recommend';
+export const API_COMIC_PROMOTE: string = '/promote';
+export const API_COMIC_LATEST: string = '/latest';
+export const API_COMIC_PROMOTE_LIST: string = '/promote_list';
+export const API_COMIC_SER_MORE_LIST: string = '/serialization';
+export const API_COMIC_CHAPTER: string = '/chapter';
+export const API_COMIC_DETAIL: string = '/album';
+export const API_COMIC_READ: string = '/comic_read';
+export const API_MEMBER_LOGIN: string = '/login';
+export const API_MEMBER_LOOUT: string = '/logout';
+export const API_MEMBER_REGISTER: string = '/register';
+export const API_MEMBER_REGISTER_CONFIRM: string = '/confirm';
+export const API_MEMBER_FORGOT: string = '/forgot';
+export const API_CATEGORIES_LIST: string = '/categories';
+export const API_CATEGORIES_FILTER_LIST: string = '/categories/filter';
+export const API_FORUM_LIST: string = '/forum';
+export const API_COMMENT_SEND: string = '/comment';
+export const API_COMMENT_VOTE: string = '/comment_vote';
+export const API_COMMENT_DETELE: string = '/comment_delete';
+export const API_CHECK_RECOMMEND_BN: string = '/check_recommend_book';
+export const API_FAVORITE_LIST: string = '/favorite';
+export const API_LIKE_DATA: string = '/like';
+export const API_HISTORY_LIST: string = '/watch_list';
+export const API_GAMES_LIST: string = '/allgames';
+export const API_VIDEOS_LIST: string = '/videos';
+export const API_VIDEOS_FILTER: string = '/videos/filter';
+export const API_LATEST_HANIME: string = '/latest_hanime';
+export const API_VIDEO_INFO: string = '/video';
+export const API_BAITU_CREATE_TOKEN: string = '/baitu-create-token';
+export const API_BLOGS_LIST: string = '/blogs';
+export const API_BLOG_INFO: string = '/blog';
+export const API_GAME_INFO: string = '/game';
+export const API_FAVORITE_FOLDER: string = '/favorite_folder';
+export const API_TASKS_LIST: string = '/tasks';
+export const API_TASKS_BUY_LIST: string = '/coin';
+export const API_ERROR_LOG: string = '/error_log';
+export const API_WEEK: string = '/week';
+export const API_WEEK__FILTER_LIST: string = '/week/filter';
+export const API_ALBUM_DOWNLOAD: string = '/album_download_2';
+export const API_USEREDIT: string = '/useredit';
+export const API_ADVERTISE: string = '/advertise';
+export const API_ADVERTISE_CONTENT: string = '/ad_content';
+export const API_DAILY: string = '/daily';
+export const API_DAILY_CHECK: string = '/daily_chk';
+export const API_DAILY_LIST: string = '/daily_list';
+export const API_DAILY_LIST_FILTER: string = '/daily_list/filter';
+export const API_TAGS_FAVORITE: string = '/tags_favorite';
+export const API_TAGS_FAVORITE_UPDATE: string = '/tags_favorite_update';
+export const API_COIN_BUY_COMICS: string = '/coin_buy_comics';
+export const API_COIN_BUY_CHARGE: string = '/coin_buy_charge';
+export const API_AD_FREE: string = '/ad_free';
+export const API_AD_FREE_PAY: string = '/payment';
+export const API_NOTIFICATIONS: string = '/notifications';
+export const API_NOTIFICATIONS_UNREAD: string = '/notifications/unreadCount';
+export const API_NOTIFICATIONS_SERTRACK: string = '/album_sertracking';
+export const API_NOTIFICATIONS_TRACK_LIST: string = '/album_tracking';
+export const API_CREATOR_AUTHOR: string = '/creator_author';
+export const API_CREATOR_WORK: string = '/creator_work';
+export const API_CREATOR_WORK_DETAIL: string = '/creator_author_work';
+export const API_CREATOR_WORK_INFO: string = '/creator_work_info';
+export const API_CREATOR_WORK_INFO_DETAIL: string = '/creator_work_info_detail';
+export const API_SUPPORT_REPORT: string = '/support_report';
+export const API_ICHIBAN_LIST: string = '/bonus';
+export const API_ICHIBAN_DETAIL: string = '/bonus_detail';
+export const API_ICHIBAN_DRAW: string = '/bonus_draw';
+export const API_ICHIBAN_RECORD: string = '/bonus_record';
+export const API_TAG_BLOCK_SETTING: string = '/tag_block';
+
+/**
  * API 服务层
  * 封装所有 JMComic API 调用
- * 对应 Python 项目中的 JmApiClient
+ *
+ * API 路径与参数契约对齐官方 App 2.1.15（APK 内置 Web 业务的 API 配置模块）；
+ * 官方未使用的旧接口保留在文件顶部并单独标注。
  *
  * 域名管理增强：
  * - 集成 DomainManager 实现域名故障转移
@@ -103,7 +176,7 @@ export class ApiService {
 
   /**
    * 初始化 API 服务（获取初始 Cookies）
-   * 对应 Python: JmApiClient.ensure_have_cookies() -> setting()
+   * 对应官方 App 2.1.15。
    * 
    * 移动端 API 要求必须携带 cookies，否则会返回 401 Unauthorized
    * 必须在登录或其他 API 调用前执行此方法
@@ -119,20 +192,13 @@ export class ApiService {
 
     try {
       console.info('[ApiService] 开始初始化，获取初始 Cookies...');
-      let ts = CryptoUtils.timestamp();
-      let headers = await this.buildTokenHeaders(ts);
-      
-      console.info(`[ApiService] 调用 /setting 接口, ts=${ts}, ` +
-        `tokenLength=${(headers['token'] ?? '').length}, tokenparam=${headers['tokenparam'] ?? ''}`);
-      // 调用 /setting 接口获取初始 cookies
-      let respStr = await this.requestApi(API_SETTING, 'GET', null, headers);
-      
-      console.info(`[ApiService] /setting 响应长度: ${respStr.length}, 前100字符: ${respStr.substring(0, 100)}`);
-      // setting 响应也是加密的，需要解密
-      let resp = await this.decryptResponse<Record<string, Object>>(respStr, ts);
-      
+      let resp = await this.sendAndDecrypt<Record<string, Object>>(API_APP_SETTING, 'GET', {
+        'app_img_shunt': '',
+        'lang': 'TW',
+        't': Math.floor(Date.now() / 1000).toString(),
+      });
       console.info(`[ApiService] /setting 解密后 code=${resp.code}, message=${resp.message}`);
-      
+
       if (resp.code === 200) {
         console.info('[ApiService] ✓ 初始化成功，已获取服务器配置');
         // 保存初始 cookies（从 HttpClient 的全局存储中获取）
@@ -216,7 +282,7 @@ export class ApiService {
    * 3. 成功 → 报告成功、返回结果
    * 4. 失败 → 报告失败、获取下一个最佳域名、重试
    *
-   * 这个方法是所有 API 调用的统一入口，对应 Java RetryAndDomainRedirectInterceptor
+   * 这个方法是所有 API 调用的统一入口，负责官方 App 同款的域名故障转移。
    *
    * @param path      API 路径 (如 '/search')
    * @param method    GET 或 POST
@@ -267,7 +333,7 @@ export class ApiService {
         // 检查是否是 HTTP 401 错误（认证失败）
         if (lastErr.message.includes('HTTP 401')) {
           console.error(`[ApiService] ✗ ${domain}${path}: 认证失败 (HTTP 401)`);
-          if (path === API_LOGIN) {
+          if (path === API_MEMBER_LOGIN) {
             throw new AppError('AUTH_INVALID_CREDENTIALS', '账号或密码错误，请检查后重试',
               lastErr.message, false);
           }
@@ -287,7 +353,7 @@ export class ApiService {
     // 所有域名都失败了
     if (lastErr) {
       // 如果是登录请求，提供友好提示
-      if (path === API_LOGIN) {
+      if (path === API_MEMBER_LOGIN) {
         if (lastErr.message.includes('HTTP 401')) {
           throw new AppError('AUTH_INVALID_CREDENTIALS', '账号或密码错误，请检查后重试',
             lastErr.message, false);
@@ -324,7 +390,7 @@ export class ApiService {
 
   /**
    * 搜索漫画
-   * 对应 QT: GetSearchReq2 — GET /search?search_query=xxx&page=N&o=mr&t=a
+   * 对应官方 App 2.1.15。
    *
    * @param keyword 搜索关键词
    * @param page 页码 (从 1 开始)
@@ -336,140 +402,91 @@ export class ApiService {
     keyword: string,
     page: number = 1,
     order: string = 'mr',
-    time: string = 'a'
+    searchType: string = 'site',
+    year: string = '',
+    month: string = ''
   ): Promise<JmApiResponse<SearchResultData>> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
-
-    let queryParams: Record<string, string> = {};
-    queryParams['main_tag'] = '0';
-    queryParams['search_query'] = keyword;
-    queryParams['page'] = page.toString();
-    queryParams['o'] = order || 'mr';
-    queryParams['t'] = time || 'a';
-    let queryString = ApiService.buildFormBody(queryParams);
-
-    let path = `${API_SEARCH}?${queryString}`;
-
-    let respStr = await this.requestApi(path, 'GET', null, headers);
-    return await this.decryptResponse<SearchResultData>(respStr, ts);
+    return await this.executeGet<SearchResultData>(API_COMIC_SEARCH, {
+      'search_query': keyword,
+      'o': order || 'mr',
+      'page': page.toString(),
+      'search_type': searchType || 'site',
+      'y': year,
+      'm': month,
+    });
   }
 
   /**
    * 获取首页推荐分类列表
-   * 对应 QT: GetIndexInfoReq2 — GET /promote?page=0
+   * 对应官方 App 2.1.15。
    *
    * 返回数据结构: [{title: "最新上传", content: [JmAlbumInfo, ...]}, ...]
    */
-  async getPromote(page: number = 0): Promise<JmApiResponse<JmPromoteSection[]>> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
-
-    let path = `/promote?page=${page}`;
-
-    let respStr = await this.requestApi(path, 'GET', null, headers);
-    return await this.decryptResponse<JmPromoteSection[]>(respStr, ts);
+  async main(): Promise<JmApiResponse<JmPromoteSection[]>> {
+    return await this.executeGet<JmPromoteSection[]>(API_COMIC_PROMOTE);
   }
 
   /**
    * 获取最新上传列表
-   * 对应 QT: GetLatestInfoReq2 — GET /latest?page=0
+   * 对应官方 App 2.1.15。
    */
-  async getLatest(page: number = 0): Promise<JmApiResponse<RespJmAlbumInfo[]>> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
-
-    let path = `/latest?page=${page}`;
-
-    let respStr = await this.requestApi(path, 'GET', null, headers);
-    return await this.decryptResponse<RespJmAlbumInfo[]>(respStr, ts);
+  async latest(page: number = 0): Promise<JmApiResponse<RespJmAlbumInfo[]>> {
+    return await this.executeGet<RespJmAlbumInfo[]>(API_COMIC_LATEST, {
+      'page': page.toString(),
+    });
   }
 
   /**
    * 获取分类列表 (首页推荐)
-   * 对应 QT: GetSearchCategoryReq2 — GET /categories/filter/?c=0&page=N&o=mr
+   * 对应官方 App 2.1.15。
    *
    * @param category 分类标识
    * @param order 排序方式
    * @param page 页码
    */
-  async getCategoryList(
+  async categoriesFilterList(
     category: string = '0',
     order: string = 'mr',
     page: number = 1
   ): Promise<JmApiResponse<SearchResultData>> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
-
-    let queryParams: Record<string, string> = {};
-    queryParams['page'] = page.toString();
-    queryParams['order'] = '';
-    queryParams['o'] = order;
-    if (category && category !== '0') {
-      queryParams['c'] = category;
-    }
-    let queryString = ApiService.buildFormBody(queryParams);
-
-    let path = `${API_CATEGORIES_FILTER}?${queryString}`;
-
-    let respStr = await this.requestApi(path, 'GET', null, headers);
-    return await this.decryptResponse<SearchResultData>(respStr, ts);
+    let params: Record<string, string> = {
+      'page': page.toString(),
+      'o': order,
+      'c': category,
+    };
+    return await this.executeGet<SearchResultData>(API_CATEGORIES_FILTER_LIST, params);
   }
 
   // ─── Album 详情 ───
 
   /**
    * 获取 Album 详情
-   * 对应 QT: GetBookInfoReq2 — GET /album/?comicName=&id=xxx
+   * 对应官方 App 2.1.15。
    *
    * @param albumId Album ID
    */
-  async getAlbumDetail(albumId: number): Promise<JmApiResponse<JmAlbumDetail>> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
-
-    let queryParams: Record<string, string> = {};
-    queryParams['id'] = albumId.toString();
-    let queryString = ApiService.buildFormBody(queryParams);
-
-    let path = `${API_ALBUM}?${queryString}`;
-
-    let respStr = await this.requestApi(path, 'GET', null, headers);
-    return await this.decryptResponse<JmAlbumDetail>(respStr, ts);
+  async detail(albumId: number): Promise<JmApiResponse<JmAlbumDetail>> {
+    return await this.executeGet<JmAlbumDetail>(API_COMIC_DETAIL, {
+      'id': albumId.toString(),
+    });
   }
 
   // ─── 图片/章节 ───
 
   /**
    * 获取章节的图片列表
-   * 对应 QT: GetBookEpsInfoReq2 — GET /chapter/?comicName=&skip=&id=xxx
-   * 对应 QT: GetBookEpsScrambleReq2 — GET /chapter_view_template/?id=xxx&mode=vertical&page=0&app_img_shunt=NaN
-   *
-   * 正确流程：
-   * 1. GET /chapter?id=xxx → 获取图片文件名等元数据
-   * 2. GET /chapter_view_template?id=xxx&mode=vertical&page=0&app_img_shunt=NaN → 从 HTML 提取 scramble_id
-   * 3. 用 scramble_id + imageDomain 构建正确的图片 URL
+   * 对应官方 App 2.1.15 的 comic_read action。
    *
    * @param photoId photo_id
-   * @param scrambleId scramble_id（从 album detail 预取，作为 fallback）
+   * @param scrambleId scramble_id（服务端未返回时作为 fallback）
    */
-  async getChapterPictures(photoId: string, scrambleId: number): Promise<PictureData> {
-    // ── 步骤 1: GET /chapter 获取图片元数据 ──
-    // 对应 QT: GetBookEpsInfoReq2 — GET /chapter/?comicName=&skip=&id={epsId}
-    let ts1 = CryptoUtils.timestamp();
-    let headers1 = await this.buildTokenHeaders(ts1);
-
-    let chapterParams: Record<string, string> = {};
-    chapterParams['comicName'] = '';
-    chapterParams['skip'] = '';
-    chapterParams['id'] = photoId;
-    let chapterQuery = ApiService.buildFormBody(chapterParams);
-    let chapterPath = `${API_CHAPTER}/?${chapterQuery}`;
-
-    let chapterResp = await this.requestApi(chapterPath, 'GET', null, headers1);
-    // /chapter 解密后是扁平结构: {id, name, series_id, series, tags, images: ["f1.webp", ...]}
-    // 不能用 PictureData 泛型，直接按 Record 解析
-    let apiResp = await this.decryptResponse<Record<string, Object>>(chapterResp, ts1);
+  async comicRead(photoId: string, scrambleId: number): Promise<PictureData> {
+    // 官方阅读 action：GET /comic_read?id=...&express=
+    // 返回 { id, scramble_id, images: [{ page, image }] }
+    let apiResp = await this.executeGet<Record<string, Object>>(API_COMIC_READ, {
+      'id': photoId,
+      'express': '',
+    });
 
     if (apiResp.code !== 200) {
       throw new Error(`获取章节失败: code=${apiResp.code}, msg=${apiResp.message}`);
@@ -479,43 +496,15 @@ export class ApiService {
       throw new Error('章节数据为空，photoId=' + photoId);
     }
 
-    // ── 步骤 2: GET /chapter_view_template 获取 scramble_id ──
-    // 该接口使用 APP_TOKEN_SECRET_2 密钥
-    let ts2 = CryptoUtils.timestamp();
-    let headers2 = await this.buildTokenHeaders(ts2, APP_TOKEN_SECRET_2);
-
-    let fetchedScrambleId: number = scrambleId;
-    try {
-      let scrambleParams: Record<string, string> = {};
-      scrambleParams['id'] = photoId;
-      scrambleParams['mode'] = 'vertical';
-      scrambleParams['page'] = '0';
-      scrambleParams['app_img_shunt'] = 'NaN';
-      let scrambleQuery = ApiService.buildFormBody(scrambleParams);
-      let scramblePath = `${API_SCRAMBLE}?${scrambleQuery}`;
-
-      let scrambleHtml = await this.requestApi(scramblePath, 'GET', null, headers2);
-      // 从 HTML 中提取 var scramble_id = 220980;
-      let regex = /var scramble_id = (\d+);/;
-      let match = scrambleHtml.match(regex);
-      if (match && match[1]) {
-        fetchedScrambleId = parseInt(match[1]);
-        console.info(`[ApiService] fetched scramble_id=${fetchedScrambleId} for photo=${photoId}`);
-      } else {
-        console.warn(`[ApiService] scramble_id not found in HTML, using fallback=${scrambleId}`);
-      }
-    } catch (err) {
-      console.error(`[ApiService] fetch scramble_id failed: ${JSON.stringify(err)}, using fallback=${scrambleId}`);
-    }
-
-    // ── 步骤 3: 构建正确的图片 URL ──
-    // images 是文件名字符串数组: ["00001.webp", "00002.webp", ...]
+    let fetchedScrambleId: number = Number(raw['scramble_id'] as Object) || scrambleId;
     let imageBaseUrl = this.getImageBaseUrl();
-    let rawImages: string[] = raw['images'] as string[] || [];
-    let photoName: string = (raw['name'] as string) || '';
-
+    let rawImages: Array<Record<string, Object>> = raw['images'] as Array<Record<string, Object>> || [];
     let jmImages: JmImageInfo[] = [];
-    for (let filename of rawImages) {
+    for (let item of rawImages) {
+      let filename: string = (item['image'] as string) || '';
+      if (filename.length === 0) {
+        continue;
+      }
       let imgUrl = `${imageBaseUrl}/media/photos/${photoId}/${filename}`;
       jmImages.push({
         img_name: filename,
@@ -524,12 +513,11 @@ export class ApiService {
       });
     }
 
-    // 封装为 PictureData 返回
     return {
       pictures: {
-        id: parseInt(photoId) || 0,
+        id: Number(raw['id'] as Object) || 0,
         photo_id: photoId,
-        name: photoName,
+        name: '',
         images: jmImages,
         scramble_id: fetchedScrambleId,
       }
@@ -594,12 +582,77 @@ export class ApiService {
     }
   }
 
+  /**
+   * 所有官方 API 的统一发送/解密管线。
+   * 业务方法只声明 path、method 和字段，不再各自拼 token/header/解密。
+   */
+  private async sendAndDecrypt<T>(
+    path: string,
+    method: 'GET' | 'POST',
+    params: Record<string, string> = {},
+    secret: string = APP_TOKEN_SECRET,
+    nonIdempotent: boolean = false,
+    outcomeMessage: string = '网络异常，操作可能已生效，请刷新确认后再重试'
+  ): Promise<JmApiResponse<T>> {
+    let ts = CryptoUtils.timestamp();
+    let headers = await this.buildTokenHeaders(ts, secret);
+    let form = ApiService.buildFormBody(params);
+    let postBody = form;
+
+    if (method === 'POST') {
+      // 官方 fetchPost 使用 FormData(multipart/form-data)，这里按同一编码发送
+      let boundary = `----JMComicBoundary${Date.now()}${Math.floor(Math.random() * 1000000)}`;
+      postBody = ApiService.buildMultipartBody(params, boundary);
+      headers['Content-Type'] = `multipart/form-data; boundary=${boundary}`;
+    }
+
+    let respStr: string;
+    if (method === 'GET') {
+      let fullPath = form.length > 0 ? `${path}?${form}` : path;
+      respStr = await this.requestApi(fullPath, 'GET', null, headers);
+    } else if (nonIdempotent) {
+      respStr = await this.postWriteOnce(path, postBody, headers, outcomeMessage);
+    } else {
+      respStr = await this.requestApi(path, 'POST', postBody, headers);
+    }
+    return await this.decryptResponse<T>(respStr, ts);
+  }
+
+  /** GET 业务接口：统一登录失效重登 */
+  private async executeGet<T>(
+    path: string,
+    params: Record<string, string> = {},
+    secret: string = APP_TOKEN_SECRET
+  ): Promise<JmApiResponse<T>> {
+    return await this.callWithRelogin<JmApiResponse<T>>(
+      async (): Promise<JmApiResponse<T>> => {
+        return await this.sendAndDecrypt<T>(path, 'GET', params, secret);
+      },
+      (r: JmApiResponse<T>): boolean => ApiService.isAuthExpiredResp(r)
+    );
+  }
+
+  /** POST 业务接口：统一 token/JWT、写请求策略与登录失效重登 */
+  private async executePost<T>(
+    path: string,
+    params: Record<string, string> = {},
+    nonIdempotent: boolean = true,
+    outcomeMessage: string = '网络异常，操作可能已生效，请刷新确认后再重试'
+  ): Promise<JmApiResponse<T>> {
+    return await this.callWithRelogin<JmApiResponse<T>>(
+      async (): Promise<JmApiResponse<T>> => {
+        return await this.sendAndDecrypt<T>(path, 'POST', params, APP_TOKEN_SECRET,
+          nonIdempotent, outcomeMessage);
+      },
+      (r: JmApiResponse<T>): boolean => ApiService.isAuthExpiredResp(r)
+    );
+  }
+
   // ─── 收藏系统 ───
 
   /**
    * 获取收藏夹分页数据
-   * 对应 Java: JmApiClient.getFavorites(FavoriteQuery)
-   * 对应 Python: JmApiClient.favorite_folder()
+   * 对应官方 App 2.1.15。
    *
    * API: GET /favorite?page=N&folder_id=N&o=mr|mp (需要登录 cookies)
    *
@@ -608,15 +661,12 @@ export class ApiService {
    * @param order 排序方式：'mr' 按收藏时间，'mp' 按更新时间
    * @returns 收藏夹一页数据
    */
-  async getFavorites(page: number = 1, folderId: string = '0', order: string = 'mr'): Promise<JmApiResponse<FavoritePageData>> {
-    return await this.callWithRelogin<JmApiResponse<FavoritePageData>>(async (): Promise<JmApiResponse<FavoritePageData>> => {
-      let ts = CryptoUtils.timestamp();
-      let headers = await this.buildTokenHeaders(ts);
-
-      let path = `${API_FAVORITE}?page=${page}&folder_id=${folderId}&o=${order}`;
-      let respStr = await this.requestApi(path, 'GET', null, headers);
-      return await this.decryptResponse<FavoritePageData>(respStr, ts);
-    }, (r: JmApiResponse<FavoritePageData>): boolean => ApiService.isAuthExpiredResp(r));
+  async getFavoriteList(page: number = 1, folderId: string = '0', order: string = 'mr'): Promise<JmApiResponse<FavoritePageData>> {
+    return await this.executeGet<FavoritePageData>(API_FAVORITE_LIST, {
+      'page': page.toString(),
+      'folder_id': folderId,
+      'o': order,
+    });
   }
 
   /**
@@ -624,25 +674,15 @@ export class ApiService {
    * 服务端自动判断：已收藏则取消，未收藏则添加
    *
    * API: POST /favorite  body: aid=albumId
-   * 对应 Java: JmApiClient.toggleAlbumFavorite()
-   * 对应 Python: JmApiClient.add_favorite_album()
+   * 对应官方 App 2.1.15。
    *
    * @param albumId 本子ID
    * @returns 操作结果 {status: "ok", msg: "..."}
    */
-  async toggleFavorite(albumId: string): Promise<FavoriteActionResult> {
-    let resp = await this.callWithRelogin<JmApiResponse<FavoriteActionResult>>(async (): Promise<JmApiResponse<FavoriteActionResult>> => {
-      let ts = CryptoUtils.timestamp();
-      let headers = await this.buildTokenHeaders(ts);
-
-      let bodyParams: Record<string, string> = {};
-      bodyParams['aid'] = albumId;
-      let body = ApiService.buildFormBody(bodyParams);
-
-      let respStr = await this.postWriteOnce(API_FAVORITE, body, headers,
-        '网络异常，收藏状态可能已变化，请刷新确认后再重试');
-      return await this.decryptResponse<FavoriteActionResult>(respStr, ts);
-    }, (r: JmApiResponse<FavoriteActionResult>): boolean => ApiService.isAuthExpiredResp(r));
+  async addFavorite(albumId: string): Promise<FavoriteActionResult> {
+    let resp = await this.executePost<FavoriteActionResult>(API_FAVORITE_LIST, {
+      'aid': albumId,
+    }, true, '网络异常，收藏状态可能已变化，请刷新确认后再重试');
     if (resp.code !== 200) {
       throw new Error(resp.message || '收藏操作失败');
     }
@@ -659,38 +699,24 @@ export class ApiService {
    * @returns 观看记录分页数据 {list: JmAlbumInfo[]}
    */
   async getWatchList(page: number = 1): Promise<JmApiResponse<WatchListData>> {
-    return await this.callWithRelogin<JmApiResponse<WatchListData>>(async (): Promise<JmApiResponse<WatchListData>> => {
-      let ts = CryptoUtils.timestamp();
-      let headers = await this.buildTokenHeaders(ts);
-
-      let path = `${API_WATCH_LIST}?page=${page}`;
-      let respStr = await this.requestApi(path, 'GET', null, headers);
-      return await this.decryptResponse<WatchListData>(respStr, ts);
-    }, (r: JmApiResponse<WatchListData>): boolean => ApiService.isAuthExpiredResp(r));
+    return await this.executeGet<WatchListData>(API_HISTORY_LIST, {
+      'page': page.toString(),
+    });
   }
 
   /**
    * 删除单条观看记录
    *
    * API: POST /watch_list，表单参数 id（官方 App watchListUpdate thunk 同款契约）
-   * 接口来源：官方客户端 v2.1.14 JS bundle 静态逆向（2026-11-22）
+   * 接口来源：官方 App 2.1.15 的 JS bundle
    * 注意：接口一次只删一条，批量删除由调用方循环本方法
    *
    * @param albumId 作品ID（字符串形式，与列表项 id 对应）
    */
-  async deleteWatchRecord(albumId: string): Promise<void> {
-    let resp = await this.callWithRelogin<JmApiResponse<WatchListData>>(async (): Promise<JmApiResponse<WatchListData>> => {
-      let ts = CryptoUtils.timestamp();
-      let headers = await this.buildTokenHeaders(ts);
-
-      let params: Record<string, string> = {};
-      params['id'] = albumId;
-      let body = ApiService.buildFormBody(params);
-
-      let respStr = await this.postWriteOnce(API_WATCH_LIST, body, headers,
-        '网络异常，观看记录可能已删除，请刷新确认后再重试');
-      return await this.decryptResponse<WatchListData>(respStr, ts);
-    }, (r: JmApiResponse<WatchListData>): boolean => ApiService.isAuthExpiredResp(r));
+  async watchListUpdate(albumId: string): Promise<void> {
+    let resp = await this.executePost<WatchListData>(API_HISTORY_LIST, {
+      'id': albumId,
+    }, true, '网络异常，观看记录可能已删除，请刷新确认后再重试');
     if (resp.code !== 200) {
       throw new Error(resp.message || '删除观看记录失败');
     }
@@ -700,7 +726,7 @@ export class ApiService {
    * 管理收藏夹（新建/重命名/移动/删除文件夹）
    *
    * API: POST /favorite_folder
-   * 对应 Java: JmApiClient.manageFavoriteFolder()
+   * 对应官方 App 2.1.15。
    *
    * @param type       操作类型：add/edit/move/del
    * @param folderId   文件夹ID
@@ -708,11 +734,12 @@ export class ApiService {
    * @param albumId    本子ID（move时需要）
    * @returns 操作结果
    */
-  async manageFavoriteFolder(
+  async editFavoriteFolder(
     type: FavoriteFolderType,
     folderId: string = '',
     folderName: string = '',
-    albumId: string = ''
+    albumId: string = '',
+    order: string = 'mr'
   ): Promise<FavoriteActionResult> {
     let actionText: string = '收藏夹操作';
     if (type === FavoriteFolderType.ADD) {
@@ -724,27 +751,23 @@ export class ApiService {
     } else if (type === FavoriteFolderType.DELETE) {
       actionText = '删除收藏夹';
     }
-    let resp = await this.callWithRelogin<JmApiResponse<FavoriteActionResult>>(async (): Promise<JmApiResponse<FavoriteActionResult>> => {
-      let ts = CryptoUtils.timestamp();
-      let headers = await this.buildTokenHeaders(ts);
 
-      let params: Record<string, string> = {};
-      params['type'] = type;
-      if (folderId) {
-        params['folder_id'] = folderId;
-      }
-      if (folderName) {
-        params['folder_name'] = folderName;
-      }
-      if (albumId) {
-        params['aid'] = albumId;
-      }
+    let params: Record<string, string> = {
+      'type': type,
+      'o': order,
+    };
+    if (folderId) {
+      params['folder_id'] = folderId;
+    }
+    if (folderName) {
+      params['folder_name'] = folderName;
+    }
+    if (albumId) {
+      params['aid'] = albumId;
+    }
 
-      let body = ApiService.buildFormBody(params);
-      let respStr = await this.postWriteOnce(API_FAVORITE_FOLDER, body, headers,
-        `网络异常，${actionText}可能已生效，请刷新确认后再重试`);
-      return await this.decryptResponse<FavoriteActionResult>(respStr, ts);
-    }, (r: JmApiResponse<FavoriteActionResult>): boolean => ApiService.isAuthExpiredResp(r));
+    let resp = await this.executePost<FavoriteActionResult>(API_FAVORITE_FOLDER, params,
+      true, `网络异常，${actionText}可能已生效，请刷新确认后再重试`);
     if (resp.code !== 200) {
       throw new Error(resp.message || '收藏夹操作失败');
     }
@@ -756,15 +779,15 @@ export class ApiService {
    * API: POST /favorite_folder  body: type=move&folder_id=FID&aid=albumId
    */
   async moveFavoriteToFolder(albumId: string, folderId: string): Promise<FavoriteActionResult> {
-    return await this.manageFavoriteFolder(FavoriteFolderType.MOVE, folderId, '', albumId);
+    return await this.editFavoriteFolder(FavoriteFolderType.MOVE, folderId, '', albumId);
   }
 
   // ─── 登录系统 ───
 
   /**
    * 用户登录
-   * 对应 Python: JmApiClient.login() — App API 版本
-   * 对应 QT: LoginReq2 — POST /login {username, password}
+   * 对应官方 App 2.1.15。
+   * 对应官方 App 2.1.15。
    *
    * API: POST /login
    * body: username=xxx&password=xxx
@@ -797,28 +820,14 @@ export class ApiService {
       }
     }
 
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
-
-    let bodyParams: Record<string, string> = {};
-    bodyParams['username'] = username;
-    bodyParams['password'] = password;
-    let body = ApiService.buildFormBody(bodyParams);
-
-    console.info(`[ApiService] 准备登录, username=${username}, ts=${ts}`);
-    // token 不落日志，只记录长度与版本参数
-    console.info(`[ApiService] 登录 headers: tokenLength=${(headers['token'] ?? '').length}, ` +
-      `tokenparam=${headers['tokenparam'] ?? ''}, auth=${headers['Authorization'] ? 'yes' : 'no'}`);
+    console.info(`[ApiService] 准备登录, username=${username}, cookiesLength=${cookiesStr.length}`);
     // 密码不落日志：只记录账号与长度，避免明文凭据泄露
     console.info(`[ApiService] 登录 body: username=${username}, passwordLength=${password.length}`);
-    console.info(`[ApiService] 当前 cookies 长度: ${cookiesStr.length}`);
-    
-    let respStr = await this.requestApi(API_LOGIN, 'POST', body, headers);
 
-    console.info(`[ApiService] 登录响应长度: ${respStr.length}`);
-    
-    // login 响应也是加密的（双层结构），需要解密
-    let resp = await this.decryptResponse<JmUserData>(respStr, ts);
+    let resp = await this.sendAndDecrypt<JmUserData>(API_MEMBER_LOGIN, 'POST', {
+      'username': username,
+      'password': password,
+    });
     if (resp.code !== 200) {
       console.error(`[ApiService] 登录失败: code=${resp.code}, message=${resp.message}`);
       
@@ -887,6 +896,11 @@ export class ApiService {
    * 退出登录
    */
   logout(): void {
+    // 官方 logout action：通知服务端注销；失败不阻塞本地退出
+    this.sendAndDecrypt<Record<string, Object>>(API_MEMBER_LOOUT, 'POST', {}, APP_TOKEN_SECRET, true)
+      .catch((err: Error) => {
+        console.warn('[ApiService] server logout failed: ' + err.message);
+      });
     this.userSession.logout();
     HttpClient.deleteCookie('AVS');
     AppStorage.setOrCreate('isLoggedIn', false);
@@ -897,30 +911,26 @@ export class ApiService {
 
   /**
    * 获取评论列表
-   * 对应 QT: GetCommentReq2 — GET /forum?mode=manhua&aid=xxx&page=N
+   * 对应官方 App 2.1.15。
    *
    * @param mode 评论模式: all(所有)/manhua(漫画)/chat(闲聊)
    * @param albumId 漫画ID (可选，指定漫画时传入)
    * @param page 页码 (从1开始)
    * @returns 评论列表和总数
    */
-  async getComments(mode: string = 'manhua', albumId: string = '', page: number = 1): Promise<CommentPageData> {
-    let ts = CryptoUtils.timestamp();
-    let headers = await this.buildTokenHeaders(ts);
-
-    let queryParams: Record<string, string> = {};
-    queryParams['mode'] = mode;
+  async forum(mode: string = 'manhua', albumId: string = '', page: number = 1, uid: string = ''): Promise<CommentPageData> {
+    let params: Record<string, string> = {
+      'mode': mode,
+      'page': page.toString(),
+    };
     if (albumId) {
-      queryParams['aid'] = albumId;
+      params['aid'] = albumId;
     }
-    queryParams['page'] = page.toString();
-    let queryString = ApiService.buildFormBody(queryParams);
+    if (uid) {
+      params['uid'] = uid;
+    }
 
-    let path = `${API_FORUM}?${queryString}`;
-    let respStr = await this.requestApi(path, 'GET', null, headers);
-
-    // 评论接口也是加密响应
-    let resp = await this.decryptResponse<CommentPageData>(respStr, ts);
+    let resp = await this.executeGet<CommentPageData>(API_FORUM_LIST, params);
     let pageData: CommentPageData | null = resp.data as CommentPageData;
     let listLen: number = pageData && pageData.list ? pageData.list.length : 0;
     console.info(`[getComments] aid=${albumId}, code=${resp.code} message=${resp.message} ` +
@@ -933,43 +943,37 @@ export class ApiService {
 
   /**
    * 获取我的评论
-   * 对应 QT: GetMyCommentReq2 — GET /forum?mode=undefined&uid=xxx&page=N
+   * 对应官方 App 2.1.15。
    *
    * @param uid 用户ID
    * @param page 页码
    */
   async getMyComments(uid: string, page: number = 1): Promise<CommentPageData> {
-    return this.getComments('undefined', '', page);
+    return this.forum('undefined', '', page, uid);
   }
 
   /**
    * 发送评论
-   * 对应 QT: SendCommentReq2 — POST /comment {comment, aid, comment_id}
+   * 对应官方 App 2.1.15。
    *
    * @param albumId 漫画ID
    * @param comment 评论内容
    * @param commentId 父评论ID (可选，回复时传入)
    */
-  async sendComment(albumId: string, comment: string, commentId: string = ''): Promise<string> {
-    let resp = await this.callWithRelogin<JmApiResponse<SendCommentData>>(async (): Promise<JmApiResponse<SendCommentData>> => {
-      let ts = CryptoUtils.timestamp();
-      let headers = await this.buildTokenHeaders(ts);
+  async forumSend(albumId: string, comment: string, commentId: string = ''): Promise<string> {
+    let params: Record<string, string> = {
+      'comment': comment,
+      'aid': albumId,
+    };
+    // 官方新评论不传 comment_id；只有回复时才带父评论 ID
+    if (commentId) {
+      params['comment_id'] = commentId;
+    }
+    console.info(`[sendComment] request aid=${albumId}, commentLength=${comment.length}, ` +
+      `commentId=${commentId}`);
 
-      let bodyParams: Record<string, string> = {};
-      bodyParams['comment'] = comment;
-      bodyParams['aid'] = albumId;
-      // /comment 必须带 comment_id；省略会被服务端判为 Bad ID（Java 参考同样传 0）
-      bodyParams['comment_id'] = commentId || '0';
-      let body = ApiService.buildFormBody(bodyParams);
-      console.info(`[sendComment] request aid=${albumId}, commentLength=${comment.length}, ` +
-        `commentId=${commentId || '0'}, authHeader=${headers['Authorization'] ? 'yes' : 'no'}`);
-
-      // 评论是非幂等写操作：超时/网络中断不自动换域重发，避免服务端重复留言
-      let respStr: string = await this.postWriteOnce(API_COMMENT, body, headers,
-        '网络超时，评论可能已发送，请刷新评论确认后再重试');
-      console.info(`[sendComment] raw resp: ${respStr.substring(0, 600)}`);
-      return await this.decryptResponse<SendCommentData>(respStr, ts);
-    }, (r: JmApiResponse<SendCommentData>): boolean => ApiService.isAuthExpiredResp(r));
+    let resp = await this.executePost<SendCommentData>(API_COMMENT_SEND, params,
+      true, '网络超时，评论可能已发送，请刷新评论确认后再重试');
     let sendData: SendCommentData | null = resp.data as SendCommentData;
     console.info(`[sendComment] code=${resp.code} message=${resp.message} data=${JSON.stringify(sendData)}`);
     if (resp.code !== 200) {
@@ -986,11 +990,388 @@ export class ApiService {
     return msg;
   }
 
+  // ─── 官方命名 API（App 2.1.15）───
+
+  /** 官方 getSettings：读取 App 配置。参数按官方 action 的表单/查询字段原样传入。 */
+  async getSettings(appImgShunt: string = '', lang: string = 'TW'): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_APP_SETTING, {
+      'app_img_shunt': appImgShunt,
+      'lang': lang,
+      't': Math.floor(Date.now() / 1000).toString(),
+    });
+  }
+
+  /** 官方 settings：提交语言等设置。参数按官方 action 的表单/查询字段原样传入。 */
+  async settings(language: string): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_APP_SETTING, {
+      'language': language,
+      't': Math.floor(Date.now() / 1000).toString(),
+    }, false);
+  }
+
+  /** 官方 register：注册账号。参数按官方 action 的表单/查询字段原样传入。 */
+  async signUp(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_MEMBER_REGISTER, params, true);
+  }
+
+  /** 官方 confirm：确认注册。参数按官方 action 的表单/查询字段原样传入。 */
+  async signUpConfirm(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_MEMBER_REGISTER_CONFIRM, params, true);
+  }
+
+  /** 官方 forgot：找回密码。参数按官方 action 的表单/查询字段原样传入。 */
+  async forgot(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_MEMBER_FORGOT, params, true);
+  }
+
+  /** 官方 hot_tags：热门标签。参数按官方 action 的表单/查询字段原样传入。 */
+  async hot_tags(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_COMIC_HOT_TAGS, params);
+  }
+
+  /** 官方 random_recommend：随机推荐。参数按官方 action 的表单/查询字段原样传入。 */
+  async recommend(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_COMIC_RANDOM_RECOMMEND, params);
+  }
+
+  /** 官方 promote_list：按分区 id 与页码获取更多，返回 {list,total}。 */
+  async more(id: string, page: number = 1): Promise<JmApiResponse<PromoteListData>> {
+    return await this.executeGet<PromoteListData>(API_COMIC_PROMOTE_LIST, {
+      'id': id,
+      'page': page.toString(),
+    });
+  }
+
+  /** 官方 serialization：系列更多。参数按官方 action 的表单/查询字段原样传入。 */
+  async serializationMore(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_COMIC_SER_MORE_LIST, params);
+  }
+
+  /** 官方 categories：分类列表。参数按官方 action 的表单/查询字段原样传入。 */
+  async categoriesList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_CATEGORIES_LIST, params);
+  }
+
+  /** 官方 comment_delete：删除评论。参数按官方 action 的表单/查询字段原样传入。 */
+  async commentDelete(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_COMMENT_DETELE, params, true);
+  }
+
+  /** 官方 check_recommend_book：推荐本校验。参数按官方 action 的表单/查询字段原样传入。 */
+  async checkRecommendBN(albumId: string): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_CHECK_RECOMMEND_BN, { 'aid': albumId }, false);
+  }
+
+  /** 官方 like：点赞/取消点赞。参数按官方 action 的表单/查询字段原样传入。 */
+  async addLike(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_LIKE_DATA, params, true);
+  }
+
+  /** 官方 useredit：读取用户资料，路径为 /useredit/{uid}。 */
+  async getInfoList(uid: string): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(`${API_USEREDIT}/${uid}`);
+  }
+
+  /** 官方 useredit：修改用户资料，路径为 /useredit/{uid}。 */
+  async editInfoList(uid: string, params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(`${API_USEREDIT}/${uid}`, params, true);
+  }
+
+  /** 官方 tags_favorite：收藏标签。参数按官方 action 的表单/查询字段原样传入。 */
+  async tagsFavoriteList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_TAGS_FAVORITE, params);
+  }
+
+  /** 官方 tags_favorite_update：更新收藏标签。参数按官方 action 的表单/查询字段原样传入。 */
+  async tagsFavoriteUpdate(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_TAGS_FAVORITE_UPDATE, params, true);
+  }
+
+  /** 官方 novels：小说列表。参数按官方 action 的表单/查询字段原样传入。 */
+  async novel(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_NOVEL_LIST, params);
+  }
+
+  /** 官方 novel：小说详情。参数按官方 action 的表单/查询字段原样传入。 */
+  async novelDetail(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_NOVEL_DETAIL, params);
+  }
+
+  /** 官方 novelchapters：小说章节。参数按官方 action 的表单/查询字段原样传入。 */
+  async novelChapters(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_NOVEL_CHAPTERS, params);
+  }
+
+  /** 官方 search_novels：搜索小说。参数按官方 action 的表单/查询字段原样传入。 */
+  async novelSearch(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_NOVEL_SEARCH, params);
+  }
+
+  /** 官方 like：小说点赞。参数按官方 action 的表单/查询字段原样传入。 */
+  async novelAddLike(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_NOVEL_LIKE, params, true);
+  }
+
+  /** 官方 comment：小说评论。参数按官方 action 的表单/查询字段原样传入。 */
+  async novelAddComment(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_NOVEL_COMMENT, params, true);
+  }
+
+  /** 官方 novel_favorites：小说收藏列表。参数按官方 action 的表单/查询字段原样传入。 */
+  async novelFavoritesList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_NOVEL_FAVORITES, params);
+  }
+
+  /** 官方 novel_favorites：添加/取消小说收藏（POST）。参数按官方 action 原样传入。 */
+  async novelAddFavorites(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_NOVEL_FAVORITES, params, true);
+  }
+
+  /** 官方 novel_favorites_folder：编辑小说收藏夹。参数按官方 action 的表单/查询字段原样传入。 */
+  async editNovelFavoritesList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_EDIT_NOVEL_FAVORITES, params, true);
+  }
+
+  /** 官方 coin_buy_nc：购买小说。参数按官方 action 的表单/查询字段原样传入。 */
+  async novelCoinBuy(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_NOVEL_COIN_BUY, params, true);
+  }
+
+  /** 官方 allgames：游戏列表。参数按官方 action 的表单/查询字段原样传入。 */
+  async gamesList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_GAMES_LIST, params);
+  }
+
+  /** 官方 game：游戏详情。参数按官方 action 的表单/查询字段原样传入。 */
+  async gameInfo(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_GAME_INFO, params);
+  }
+
+  /** 官方 videos：视频列表。参数按官方 action 的表单/查询字段原样传入。 */
+  async moviesList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_VIDEOS_LIST, params);
+  }
+
+  /** 官方 videos/filter：视频筛选。参数按官方 action 的表单/查询字段原样传入。 */
+  async videosFilter(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_VIDEOS_FILTER, params);
+  }
+
+  /** 官方 latest_hanime：最新里番。参数按官方 action 的表单/查询字段原样传入。 */
+  async latestHanime(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_LATEST_HANIME, params);
+  }
+
+  /** 官方 video：视频详情。参数按官方 action 的表单/查询字段原样传入。 */
+  async videoDetail(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_VIDEO_INFO, params);
+  }
+
+  /** 官方 blogs：博客列表。参数按官方 action 的表单/查询字段原样传入。 */
+  async blogsList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_BLOGS_LIST, params);
+  }
+
+  /** 官方 blog：博客详情。参数按官方 action 的表单/查询字段原样传入。 */
+  async blogsInfo(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_BLOG_INFO, params);
+  }
+
+  /** 官方 creator_author：创作者作者。参数按官方 action 的表单/查询字段原样传入。 */
+  async creator_author(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_CREATOR_AUTHOR, params);
+  }
+
+  /** 官方 creator_work：创作者作品。参数按官方 action 的表单/查询字段原样传入。 */
+  async creator_work(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_CREATOR_WORK, params);
+  }
+
+  /** 官方 creator_author_work：创作者作品详情。参数按官方 action 的表单/查询字段原样传入。 */
+  async creator_author_work(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_CREATOR_WORK_DETAIL, params);
+  }
+
+  /** 官方 creator_work_info：创作者作品信息。参数按官方 action 的表单/查询字段原样传入。 */
+  async creator_work_info(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_CREATOR_WORK_INFO, params);
+  }
+
+  /** 官方 creator_work_info_detail：创作者作品信息详情。参数按官方 action 的表单/查询字段原样传入。 */
+  async creator_work_info_detail(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_CREATOR_WORK_INFO_DETAIL, params);
+  }
+
+  /** 官方 tasks：任务列表。 */
+  async tasksList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_TASKS_LIST, params);
+  }
+
+  /** 官方 tasks：更新任务状态（官方 fetchPost）。 */
+  async changeTasks(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_TASKS_LIST, params, true);
+  }
+
+  /** 官方 coin：金币任务（官方 fetchPost）。 */
+  async tasksBuy(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_TASKS_BUY_LIST, params, false);
+  }
+
+  /** 官方 coin_buy_comics：金币购买漫画。参数按官方 action 的表单/查询字段原样传入。 */
+  async coinBuy(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_COIN_BUY_COMICS, params, true);
+  }
+
+  /** 官方 coin_buy_charge：充值金币。参数按官方 action 的表单/查询字段原样传入。 */
+  async charge(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_COIN_BUY_CHARGE, params, true);
+  }
+
+  /** 官方 advertise：广告配置。参数按官方 action 的表单/查询字段原样传入。 */
+  async gamesBanners(type: string, group: string, version: string = ''): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_ADVERTISE, {
+      'type': type,
+      'group': group,
+      'v': version,
+    });
+  }
+
+  /** 官方 ad_content_all：全部广告。参数按官方 action 的表单/查询字段原样传入。 */
+  async allAdsContent(ipcountry: string = 'TW', version: string = ''): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_ADVERTISE_ALL, {
+      'ipcountry': ipcountry,
+      'v': version,
+    });
+  }
+
+  /** 官方 advertise_all：封面广告。参数按官方 action 的表单/查询字段原样传入。 */
+  async coverAds(ipcountry: string = 'TW', version: string = ''): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_ADVERTISE_CONTENT_COVER, {
+      'ipcountry': ipcountry,
+      'v': version,
+    });
+  }
+
+  /** 官方 ad_free：免广告信息（官方 fetchPost）。 */
+  async AdFree(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_AD_FREE, params, false);
+  }
+
+  /** 官方 payment：免广告支付（官方 fetchGet）。 */
+  async AdFreePay(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_AD_FREE_PAY, params);
+  }
+
+  /** 官方 daily：每日内容。参数按官方 action 的表单/查询字段原样传入。 */
+  async getDaily(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_DAILY, params);
+  }
+
+  /** 官方 daily_chk：每日签到。参数按官方 action 的表单/查询字段原样传入。 */
+  async dailySignCheck(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_DAILY_CHECK, params, true);
+  }
+
+  /** 官方 daily_list：每日列表。参数按官方 action 的表单/查询字段原样传入。 */
+  async getDailyOption(userId: string): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_DAILY_LIST, { 'user_id': userId });
+  }
+
+  /** 官方 daily_list/filter：每日筛选（官方 fetchPost，参数 data）。 */
+  async dailyListFilter(data: string): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_DAILY_LIST_FILTER, { 'data': data }, false);
+  }
+
+  /** 官方 week：周榜。参数按官方 action 的表单/查询字段原样传入。 */
+  async week(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_WEEK, params);
+  }
+
+  /** 官方 week/filter：周榜筛选。参数按官方 action 的表单/查询字段原样传入。 */
+  async weekFilter(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_WEEK__FILTER_LIST, params);
+  }
+
+  /** 官方 notifications：通知列表。 */
+  async getNotificationsList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_NOTIFICATIONS, params);
+  }
+
+  /** 官方 notifications：标记通知已读（官方 fetchPost）。 */
+  async postNotificationsList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_NOTIFICATIONS, params, true);
+  }
+
+  /** 官方 notifications/unreadCount：未读数。参数按官方 action 的表单/查询字段原样传入。 */
+  async notificationsUnread(): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_NOTIFICATIONS_UNREAD);
+  }
+
+  /** 官方 album_sertracking：读取作品追踪状态（官方 fetchGet）。 */
+  async notificationsSertrack(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_NOTIFICATIONS_SERTRACK, params);
+  }
+
+  /** 官方 album_sertracking：设置作品追踪（官方 fetchPost）。 */
+  async postNotificationsSertrack(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_NOTIFICATIONS_SERTRACK, params, true);
+  }
+
+  /** 官方 album_tracking：作品追踪列表（官方 fetchPost）。 */
+  async notificationsTrackList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_NOTIFICATIONS_TRACK_LIST, params, false);
+  }
+
+  /** 官方 tag_block：标签屏蔽设置。参数按官方 action 的表单/查询字段原样传入。 */
+  async tagBlock(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_TAG_BLOCK_SETTING, params);
+  }
+
+  /** 官方 support_report：读取反馈表单/列表/详情（官方 fetchGet）。 */
+  async supportReportList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_SUPPORT_REPORT, params);
+  }
+
+  /** 官方 support_report：提交反馈（官方 fetchPost）。 */
+  async supportReportImg(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executePost<Record<string, Object>>(API_SUPPORT_REPORT, params, true);
+  }
+
+  /** 官方 baitu-create-token：创建百度 token（官方 fetchGet）。 */
+  async baituToken(): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_BAITU_CREATE_TOKEN);
+  }
+
+  /** 官方 bonus：扭蛋列表。参数按官方 action 的表单/查询字段原样传入。 */
+  async ichibanList(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_ICHIBAN_LIST, params);
+  }
+
+  /** 官方 bonus_detail：扭蛋详情。参数按官方 action 的表单/查询字段原样传入。 */
+  async ichibanDetail(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_ICHIBAN_DETAIL, params);
+  }
+
+  /** 官方 bonus_draw：扭蛋抽取（官方 fetchGet）。 */
+  async ichibanDraw(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_ICHIBAN_DRAW, params);
+  }
+
+  /** 官方 bonus_record：扭蛋记录。参数按官方 action 的表单/查询字段原样传入。 */
+  async ichibanRecord(params: Record<string, string> = {}): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(API_ICHIBAN_RECORD, params);
+  }
+
+  /** 官方 album_download_2：按作品 ID 获取下载信息。 */
+  async getAlbumDownload(albumId: string): Promise<OfficialApiResponse> {
+    return await this.executeGet<Record<string, Object>>(`${API_ALBUM_DOWNLOAD}/${albumId}`);
+  }
+
   // ─── 辅助方法 ───
 
   /**
    * 构建带 token/tokenparam 的请求头
-   * 对应 QT: ServerReq.GetHeader()
+   * 对应官方 App 2.1.15。
    *
    * token = MD5(timestamp + secret)
    * tokenparam = "timestamp,version"
@@ -1006,8 +1387,6 @@ export class ApiService {
     let headers: Record<string, string> = {
       'token': tokenResult[0],
       'tokenparam': tokenResult[1],
-      // 本端是 x-www-form-urlencoded 登录流；服务端需要它才下发 jwttoken（官方 FormData 流可不带）
-      'version': APP_VERSION,
     };
     // 官方 App 2.1.15 的写请求同时携带 JWT；仅 AVS 时评论等写操作会被服务端拒绝
     if (this.userSession.jwtToken.length > 0) {
@@ -1023,7 +1402,7 @@ export class ApiService {
    * 外层明文 JSON: {"code": 200, "data": "<base64加密字符串>", "message": "..."}
    * data 字段: base64 → AES-ECB 解密 → 明文 JSON: {"total": "...", "content": [...]}
    *
-   * 对应 QT: v = json.loads(response); result = ParseData(v.get("data"))
+   * 对应官方 App 2.1.15。
    */
   private async decryptResponse<T>(respStr: string, ts: string): Promise<JmApiResponse<T>> {
     // 0. 清洗响应文本：服务器可能在 JSON 开头返回 UTF-8 BOM（U+FEFF），
@@ -1079,6 +1458,22 @@ export class ApiService {
     }
     let pattern: RegExp = /^[A-Za-z0-9+/]+={0,2}$/;
     return pattern.test(text);
+  }
+
+  /**
+   * 构建官方 fetchPost 同款 multipart/form-data body
+   */
+  private static buildMultipartBody(params: Record<string, string>, boundary: string): string {
+    let parts: string[] = [];
+    let keys = Object.keys(params);
+    for (let i = 0; i < keys.length; i++) {
+      let key = keys[i];
+      parts.push(`--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="${key}"\r\n\r\n` +
+        `${params[key]}\r\n`);
+    }
+    parts.push(`--${boundary}--\r\n`);
+    return parts.join('');
   }
 
   /**

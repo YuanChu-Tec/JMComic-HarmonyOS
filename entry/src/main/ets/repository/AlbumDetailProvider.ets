@@ -50,7 +50,7 @@ export class AlbumDetailProvider implements DataProvider {
     if (id <= 0) {
       return;
     }
-    let data = dataOf(await this.api.getAlbumDetail(id));
+    let data = dataOf(await this.api.detail(id));
     if (data === null) {
       return;
     }

@@ -42,7 +42,7 @@ export class FavoriteFeedProvider implements DataProvider {
     if (page < 1 || parts.length < 5) {
       return;
     }
-    let data = dataOf(await this.api.getFavorites(page, parts[2], parts[3]));
+    let data = dataOf(await this.api.getFavoriteList(page, parts[2], parts[3]));
     if (data === null) {
       return;
     }
@@ -102,7 +102,7 @@ export class CategoryFeedProvider implements DataProvider {
     if (page < 1 || parts.length < 4) {
       return;
     }
-    let data = dataOf(await this.api.getCategoryList(parts[1], parts[2], page));
+    let data = dataOf(await this.api.categoriesFilterList(parts[1], parts[2], page));
     if (data === null) {
       return;
     }

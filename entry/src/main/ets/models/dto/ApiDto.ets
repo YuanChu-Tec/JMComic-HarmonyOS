@@ -9,8 +9,16 @@
 // ─── 专辑 / 列表 ───
 
 export interface JmPromoteSection {
+  id?: string | number;
+  type?: string;
   title: string;
   content: RespJmAlbumInfo[];
+}
+
+/** 官方 promote_list 返回：{ list, total } */
+export interface PromoteListData {
+  list: RespJmAlbumInfo[];
+  total: string | number;
 }
 
 export interface RespJmAlbumInfo {

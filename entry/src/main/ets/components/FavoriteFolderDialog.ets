@@ -38,7 +38,7 @@ export async function loadLatestFavoriteFolders(
 ): Promise<FavoriteFolderItem[]> {
   let username = apiService.getUserSession().username;
   try {
-    let resp = await apiService.getFavorites(1, '0');
+    let resp = await apiService.getFavoriteList(1, '0');
     if (resp.code === 200 && resp.data) {
       let folders = normalizeFavoriteFolders(resp.data.folder_list);
       if (username) {
@@ -115,7 +115,7 @@ export struct FavoriteFolderDialog {
     this.creatingFolder = true;
     try {
       let apiService = ApiService.getInstance();
-      let res = await apiService.manageFavoriteFolder(FavoriteFolderType.ADD, '', name);
+      let res = await apiService.editFavoriteFolder(FavoriteFolderType.ADD, '', name);
       if (res.status && res.status !== 'ok') {
         this.showToast(res.msg || '创建文件夹失败');
         return;
@@ -328,7 +328,7 @@ export struct FavoriteFolderManageDialog {
     }
     this.busy = true;
     try {
-      let res = await ApiService.getInstance().manageFavoriteFolder(FavoriteFolderType.ADD, '', name);
+      let res = await ApiService.getInstance().editFavoriteFolder(FavoriteFolderType.ADD, '', name);
       if (res.status && res.status !== 'ok') {
         this.showToast(res.msg || '创建失败');
         return;
@@ -353,7 +353,7 @@ export struct FavoriteFolderManageDialog {
     }
     this.busy = true;
     try {
-      let res = await ApiService.getInstance().manageFavoriteFolder(FavoriteFolderType.EDIT, fid, name);
+      let res = await ApiService.getInstance().editFavoriteFolder(FavoriteFolderType.EDIT, fid, name);
       if (res.status && res.status !== 'ok') {
         this.showToast(res.msg || '重命名失败');
         return;
@@ -387,7 +387,7 @@ export struct FavoriteFolderManageDialog {
     }
     this.busy = true;
     try {
-      let res = await ApiService.getInstance().manageFavoriteFolder(FavoriteFolderType.DELETE, folder.FID);
+      let res = await ApiService.getInstance().editFavoriteFolder(FavoriteFolderType.DELETE, folder.FID);
       if (res.status && res.status !== 'ok') {
         this.showToast(res.msg || '删除失败');
         return;

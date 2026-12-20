@@ -180,7 +180,7 @@ struct ImageViewerPage {
         this.isFavorited = local.isFavorite;
       }
       while (true) {
-        let resp = await this.apiService.getFavorites(page, '0');
+        let resp = await this.apiService.getFavoriteList(page, '0');
         if (resp.code !== 200 || !resp.data) return;
         if (page === 1) {
           let username = this.apiService.getUserSession().username;
@@ -262,7 +262,7 @@ struct ImageViewerPage {
     if (this.favLoading) return;
     this.favLoading = true;
     try {
-      let result = await this.apiService.toggleFavorite(this.albumId.toString());
+      let result = await this.apiService.addFavorite(this.albumId.toString());
       if (ApiService.isFavoriteActionOk(result)) {
         this.isFavorited = false;
         await AlbumDao.setFavorite(this.albumId, false);
@@ -310,7 +310,7 @@ struct ImageViewerPage {
     if (this.favLoading) return;
     this.favLoading = true;
     try {
-      let result = await this.apiService.toggleFavorite(this.albumId.toString());
+      let result = await this.apiService.addFavorite(this.albumId.toString());
       if (!ApiService.isFavoriteActionOk(result)) {
         this.showToast(result?.msg || '收藏操作失败，请重试');
         return;

@@ -396,7 +396,7 @@ export class DownloadService {
     let apiService = ApiService.getInstance();
 
     // 1. 获取图片列表（含真实 scramble_id）
-    let pictureData: PictureData = await apiService.getChapterPictures(task.photoId, task.scrambleId);
+    let pictureData: PictureData = await apiService.comicRead(task.photoId, task.scrambleId);
     let images: JmImageInfo[] = pictureData.pictures.images;
     let scrambleId: number = pictureData.pictures.scramble_id || task.scrambleId;
     // 与阅读器用同一份元数据构造上下文，命中同一份仓库文件
