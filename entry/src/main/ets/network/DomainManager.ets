@@ -1,5 +1,5 @@
-import { http } from '@kit.NetworkKit';
-import { PROT, APP_HEADERS_TEMPLATE } from '../common/Constants';
+import { PROT } from '../common/Constants';
+import { HttpClient } from './HttpClient';
 
 /**
  * 死域名标记值：远大于正常失败计数
@@ -298,21 +298,21 @@ export class DomainManager {
    * 任何 HTTP 响应（包括 3xx/4xx）都视为可达，仅超时和连接失败视为不可达
    */
   private async probeSingleDomain(domain: string): Promise<boolean> {
-    let httpRequest = http.createHttp();
     try {
       let url = `${PROT}${domain}/`;
-      await httpRequest.request(url, {
-        method: http.RequestMethod.HEAD,
-        header: APP_HEADERS_TEMPLATE,
+      await HttpClient.headWithOptions(url, {
+        retries: 1,
+        withAppHeaders: false,
+        withCookies: false,
         connectTimeout: PROBE_TIMEOUT,
         readTimeout: PROBE_TIMEOUT,
+        maxLimit: 64 * 1024,
+        acceptAnyStatus: true,
       });
-      // 收到响应即视为可达
+      // 收到任何 HTTP 响应（含 3xx/4xx）即视为可达
       return true;
     } catch (err) {
       return false;
-    } finally {
-      httpRequest.destroy();
     }
   }
 

@@ -1,6 +1,21 @@
 import { http } from '@kit.NetworkKit';
 import { APP_HEADERS_TEMPLATE, DEFAULT_RETRY_TIMES } from '../common/Constants';
 
+/** 通用 HTTP 请求选项；业务层只传策略，不直接碰 createHttp */
+export interface HttpRequestOptions {
+  headers?: Record<string, string>;
+  retries?: number;
+  /** 是否合并 JM App 公共头，默认 true；第三方 API 必须显式 false */
+  withAppHeaders?: boolean;
+  /** 是否附带全局 JM Cookie，默认 true；第三方 API 必须显式 false */
+  withCookies?: boolean;
+  connectTimeout?: number;
+  readTimeout?: number;
+  maxLimit?: number;
+  /** 探头类请求：3xx/4xx 也算收到响应，不抛错 */
+  acceptAnyStatus?: boolean;
+}
+
 /**
  * HTTP 网络请求客户端
  * 封装 @ohos.net.http，提供重试机制和 Cookie 管理
@@ -123,7 +138,7 @@ export class HttpClient {
     headers: Record<string, string> = {},
     retries: number = DEFAULT_RETRY_TIMES
   ): Promise<string> {
-    return HttpClient.requestWithRetry(url, http.RequestMethod.GET, null, headers, retries);
+    return HttpClient.getWithOptions(url, { headers: headers, retries: retries });
   }
 
   /**
@@ -140,7 +155,46 @@ export class HttpClient {
     headers: Record<string, string> = {},
     retries: number = DEFAULT_RETRY_TIMES
   ): Promise<string> {
-    return HttpClient.requestWithRetry(url, http.RequestMethod.POST, body, headers, retries);
+    return HttpClient.postWithOptions(url, body, { headers: headers, retries: retries });
+  }
+
+  /** 带完整选项的 GET */
+  static async getWithOptions(url: string, options: HttpRequestOptions = {}): Promise<string> {
+    return HttpClient.requestWithOptions(url, http.RequestMethod.GET, null, options);
+  }
+
+  /** 带完整选项的 POST */
+  static async postWithOptions(
+    url: string,
+    body: string = '',
+    options: HttpRequestOptions = {}
+  ): Promise<string> {
+    return HttpClient.requestWithOptions(url, http.RequestMethod.POST, body, options);
+  }
+
+  /** HEAD 探活：收到任何 HTTP 响应都算成功，只有连接失败/超时才抛错 */
+  static async headWithOptions(url: string, options: HttpRequestOptions = {}): Promise<void> {
+    await HttpClient.requestWithOptions(url, http.RequestMethod.HEAD, null, {
+      headers: options.headers,
+      retries: options.retries,
+      withAppHeaders: options.withAppHeaders,
+      withCookies: options.withCookies,
+      connectTimeout: options.connectTimeout,
+      readTimeout: options.readTimeout,
+      maxLimit: options.maxLimit,
+      acceptAnyStatus: true,
+    });
+  }
+
+  /** 通用请求入口：所有超时/重试/Cookie/公共头策略集中在这里 */
+  private static async requestWithOptions(
+    url: string,
+    method: http.RequestMethod,
+    body: string | null,
+    options: HttpRequestOptions
+  ): Promise<string> {
+    return HttpClient.requestWithRetry(url, method, body, options.headers ?? {},
+      options.retries ?? DEFAULT_RETRY_TIMES, options);
   }
 
   /**
@@ -151,13 +205,14 @@ export class HttpClient {
     method: http.RequestMethod,
     body: string | null,
     headers: Record<string, string>,
-    retries: number
+    retries: number,
+    options: HttpRequestOptions
   ): Promise<string> {
     let lastErr: Error | null = null;
 
     for (let i = 0; i < retries; i++) {
       try {
-        return await HttpClient.doRequest(url, method, body, headers);
+        return await HttpClient.doRequest(url, method, body, headers, options);
       } catch (err) {
         lastErr = err as Error;
         console.warn(`HttpClient request failed (attempt ${i + 1}/${retries}): ${url}`);
@@ -178,19 +233,23 @@ export class HttpClient {
     url: string,
     method: http.RequestMethod,
     body: string | null,
-    extraHeaders: Record<string, string>
+    extraHeaders: Record<string, string>,
+    options: HttpRequestOptions
   ): Promise<string> {
     let request = http.createHttp();
 
-    // 合并请求头
-    let allHeaders: Record<string, string> = HttpClient.mergeHeaders(APP_HEADERS_TEMPLATE, extraHeaders);
+    // 合并请求头：第三方 API 显式关闭 App 公共头
+    let baseHeaders: Record<string, string> = options.withAppHeaders === false ? {} : APP_HEADERS_TEMPLATE;
+    let allHeaders: Record<string, string> = HttpClient.mergeHeaders(baseHeaders, extraHeaders);
 
-    // 添加 Cookie header（如果有 cookies）
-    let cookiesStr = HttpClient.getCookiesString();
-    if (cookiesStr.length > 0) {
-      allHeaders['Cookie'] = cookiesStr;
-      // 只记录 Cookie 长度，避免会话凭据落日志
-      console.info(`[HttpClient] Sending cookies, length=${cookiesStr.length}`);
+    // 添加 Cookie header（第三方 API 显式关闭，避免 JM 会话凭据外泄）
+    if (options.withCookies !== false) {
+      let cookiesStr = HttpClient.getCookiesString();
+      if (cookiesStr.length > 0) {
+        allHeaders['Cookie'] = cookiesStr;
+        // 只记录 Cookie 长度，避免会话凭据落日志
+        console.info(`[HttpClient] Sending cookies, length=${cookiesStr.length}`);
+      }
     }
 
     if (method === http.RequestMethod.POST && body) {
@@ -203,16 +262,21 @@ export class HttpClient {
         header: allHeaders,
         extraData: body || undefined,
         expectDataType: http.HttpDataType.STRING,
-        connectTimeout: 15000,
-        readTimeout: 30000,
+        connectTimeout: options.connectTimeout ?? 15000,
+        readTimeout: options.readTimeout ?? 30000,
         // 响应体积上限（开发规范 §7.1 封装基线）：API JSON 响应 5MB，防异常大响应撑爆内存
-        maxLimit: 5 * 1024 * 1024,
+        maxLimit: options.maxLimit ?? 5 * 1024 * 1024,
       });
 
       // 只在成功响应时保存 Cookies，避免错误响应覆盖正确的 cookies
       if (response.responseCode === 200) {
         HttpClient.parseAndSaveCookies(response.header as Record<string, string | string[]>);
         return HttpClient.sanitizeResponseText(response.result as string);
+      }
+
+      // 探头请求：3xx/4xx 也视为“域名可达”，返回空串不抛错
+      if (options.acceptAnyStatus === true) {
+        return '';
       }
 
       // 非 200 时把状态码与响应体写入日志，便于定位 401/403 的具体服务端提示

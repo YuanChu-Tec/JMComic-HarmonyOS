@@ -1,5 +1,5 @@
 import { bundleManager } from '@kit.AbilityKit';
-import { http } from '@kit.NetworkKit';
+import { HttpClient } from '../network/HttpClient';
 
 /**
  * 版本更新管理
@@ -59,24 +59,22 @@ export class UpdateManager {
 
   /** 拉取最新版本号（已归一化），失败或格式非法返回空串 */
   async fetchLatestVersion(): Promise<string> {
-    let request = http.createHttp();
     try {
-      let response = await request.request(LATEST_RELEASE_API, {
-        method: http.RequestMethod.GET,
-        header: { 'Accept': 'application/vnd.github+json' },
+      let body = await HttpClient.getWithOptions(LATEST_RELEASE_API, {
+        headers: { 'Accept': 'application/vnd.github+json' },
+        retries: 1,
+        // 第三方 API：不带 JM App 头，也不带 JM 会话 Cookie
+        withAppHeaders: false,
+        withCookies: false,
         connectTimeout: 10000,
         readTimeout: 10000,
+        maxLimit: 512 * 1024,
       });
-      if (response.responseCode !== 200) {
-        return '';
-      }
-      let data = JSON.parse(response.result as string) as GitHubRelease;
+      let data = JSON.parse(body) as GitHubRelease;
       return this.normalizeVersion(data.tag_name || data.name || '');
     } catch (err) {
       console.error('[UpdateManager] 获取最新版本失败: ' + JSON.stringify(err));
       return '';
-    } finally {
-      request.destroy();
     }
   }
 
