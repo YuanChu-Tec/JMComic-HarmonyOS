@@ -3,7 +3,7 @@ import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ApiService } from '../network/ApiService';
-import { DownloadService, ChapterDownloadInfo } from '../network/DownloadService';
+import { DownloadService, ChapterDownloadInfo } from '../services/DownloadService';
 import { CacheManager } from '../services/CacheManager';
 import { PhotoViewModel, AlbumViewModel } from '../models/Album';
 import { ComicAlbum, detailFromAlbum } from '../models/ComicAlbum';

@@ -6,10 +6,11 @@
 
 import { AlbumDao } from '../storage/AlbumDao';
 import { JmAlbumInfo, albumToJmAlbumInfo } from '../models/Album';
+import { FeedAlbums } from '../models/AlbumFeed';
 import { JmApiResponse } from '../models/dto/ApiDto';
 import { DataEntry } from './DataRepository';
 
-/** 分页列表一页的快照（更多 / 收藏 / 历史 / 分类共用） */
+/** 分页列表一页的快照（搜索 / 更多 / 收藏 / 历史 / 分类共用） */
 export interface MoreFeedSnapshot extends DataEntry {
   albums: JmAlbumInfo[];
   /** 列表总数；接口不返回时为 -1 */
@@ -17,14 +18,19 @@ export interface MoreFeedSnapshot extends DataEntry {
   updatedAt: number;
 }
 
-/** 单分区列表：本地 feed → 快照；没有内容返回 null */
-export async function readSingleSection(key: string): Promise<MoreFeedSnapshot | null> {
-  let feed = await AlbumDao.loadFeed(key);
+/** 单分区列表：feed → 快照；没有内容返回 null */
+export function feedToMoreSnapshot(feed: FeedAlbums): MoreFeedSnapshot | null {
   if (feed.sections.length === 0 || feed.sections[0].albums.length === 0) {
     return null;
   }
   let albums = feed.sections[0].albums.map((album) => albumToJmAlbumInfo(album));
   return { albums: albums, total: feed.total, updatedAt: feed.updatedAt } as MoreFeedSnapshot;
+}
+
+/** 单分区列表：本地 feed → 快照；没有内容返回 null */
+export async function readSingleSection(key: string): Promise<MoreFeedSnapshot | null> {
+  let feed = await AlbumDao.loadFeed(key);
+  return feedToMoreSnapshot(feed);
 }
 
 /**

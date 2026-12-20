@@ -24,18 +24,6 @@ export interface IDownloadTaskJSON {
   addTime: number;
 }
 
-export interface IAlbumViewModelJSON {
-  id: string;
-  name: string;
-  author: string;
-  coverUrl: string;
-  description: string;
-  totalViews: string;
-  totalPicture: string;
-  likes: string;
-  category: string;
-}
-
 // ─── 规范化列表项（DTO → 本地模型的中间形态，逐步由 ComicAlbum 取代）──
 
 export interface JmAlbumInfo {
@@ -256,6 +244,21 @@ export class AlbumViewModel {
     return vm;
   }
 
+  /** 列表模型 → 视图模型：搜索页等仍以 AlbumViewModel 渲染的场景 */
+  static fromJmAlbumInfo(info: JmAlbumInfo, coverUrl: string): AlbumViewModel {
+    let vm = new AlbumViewModel();
+    vm.id = info.id;
+    vm.name = info.name;
+    vm.description = info.description;
+    vm.author = info.author.length === 1 ? info.author[0] : info.author.join(', ');
+    vm.category = info.category;
+    vm.totalViews = info.total_views || '0';
+    vm.totalPicture = info.total_picture || '0';
+    vm.likes = info.likes || '0';
+    vm.coverUrl = coverUrl;
+    return vm;
+  }
+
   /** 实体 → 视图模型：读库后渲染卡片用，字段与 fromApiInfo 对齐 */
   static fromAlbum(album: ComicAlbum, coverUrl: string): AlbumViewModel {
     let vm = new AlbumViewModel();
@@ -269,38 +272,6 @@ export class AlbumViewModel {
     vm.likes = album.likes || '0';
     vm.coverUrl = coverUrl;
     return vm;
-  }
-
-  toJSON(): IAlbumViewModelJSON {
-    return {
-      id: this.id.toString(),
-      name: this.name,
-      author: this.author,
-      coverUrl: this.coverUrl,
-      description: this.description,
-      totalViews: this.totalViews,
-      totalPicture: this.totalPicture,
-      likes: this.likes,
-      category: this.category,
-    };
-  }
-
-  static fromJSON(obj: IAlbumViewModelJSON): AlbumViewModel {
-    let vm = new AlbumViewModel();
-    vm.id = parseInt(obj.id) || 0;
-    vm.name = obj.name || '';
-    vm.author = obj.author || '';
-    vm.coverUrl = obj.coverUrl || '';
-    vm.description = obj.description || '';
-    vm.totalViews = obj.totalViews || '0';
-    vm.totalPicture = obj.totalPicture || '0';
-    vm.likes = obj.likes || '0';
-    vm.category = obj.category || '';
-    return vm;
-  }
-
-  static fromJSONArray(arr: IAlbumViewModelJSON[]): AlbumViewModel[] {
-    return arr.map(item => AlbumViewModel.fromJSON(item));
   }
 }
 
@@ -321,10 +292,4 @@ export class PhotoViewModel {
     vm.scrambleId = info.scramble_id;
     return vm;
   }
-}
-
-export class ImageViewModel {
-  imgName: string = '';
-  imgUrl: string = '';
-  downloadUrl: string = '';
 }

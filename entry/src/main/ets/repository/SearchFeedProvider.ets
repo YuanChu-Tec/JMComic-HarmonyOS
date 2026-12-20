@@ -8,8 +8,7 @@
 import { ApiService } from '../network/ApiService';
 import { AlbumDao } from '../storage/AlbumDao';
 import { DataEntry, DataProvider } from './DataRepository';
-import { dataOf, parseTotal, parseTrailingNumber } from './FeedUtil';
-import { FeedSnapshot, feedToSnapshot } from './FeedSnapshot';
+import { dataOf, feedToMoreSnapshot, MoreFeedSnapshot, parseTotal, parseTrailingNumber } from './FeedUtil';
 
 export class SearchFeedProvider implements DataProvider {
   readonly type: string = 'searchFeed';
@@ -28,10 +27,7 @@ export class SearchFeedProvider implements DataProvider {
 
   async readLocal(key: string): Promise<DataEntry | null> {
     let feed = await AlbumDao.loadFeed(key);
-    if (feed.sections.length === 0 || feed.sections[0].albums.length === 0) {
-      return null;
-    }
-    return feedToSnapshot(feed, this.api);
+    return feedToMoreSnapshot(feed);
   }
 
   /** 只负责拉取并落库；读回交给 DataRepository，网络数据不直接返回给页面 */

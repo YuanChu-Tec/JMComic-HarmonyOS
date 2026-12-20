@@ -1,6 +1,6 @@
 import { image } from '@kit.ImageKit';
 import { ApiService } from '../network/ApiService';
-import { DownloadService, ChapterDownloadInfo } from '../network/DownloadService';
+import { DownloadService, ChapterDownloadInfo } from '../services/DownloadService';
 import { CacheManager } from '../services/CacheManager';
 import { ComicLibrary, LibraryContext } from '../services/ComicLibrary';
 import { ChapterMetaService } from '../repository/ChapterMetaService';

@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { zlib } from '@kit.BasicServicesKit';
-import { DownloadService } from '../network/DownloadService';
+import { DownloadService } from './DownloadService';
 import { ComicLibrary } from './ComicLibrary';
 
 /** 批量导出的专辑引用（下载管理页构建） */

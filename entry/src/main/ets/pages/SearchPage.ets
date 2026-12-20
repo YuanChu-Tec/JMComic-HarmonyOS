@@ -4,7 +4,7 @@ import { AlbumViewModel } from '../models/Album';
 import { AlbumDao } from '../storage/AlbumDao';
 import { CacheManager } from '../services/CacheManager';
 import { DataRepository, DataPolicy } from '../repository/DataRepository';
-import { FeedSnapshot } from '../repository/FeedSnapshot';
+import { MoreFeedSnapshot } from '../repository/FeedUtil';
 import { SearchFeedProvider } from '../repository/SearchFeedProvider';
 import { ORDER_NAME_MAP, TIME_NAME_MAP, PAGE_SIZE_SEARCH } from '../common/Constants';
 import { navPush, navPop } from '../common/NavHelper';
@@ -259,6 +259,16 @@ struct SearchPage {
     return count;
   }
 
+  /** 仓储快照（JmAlbumInfo）→ 搜索页卡片模型，封面 URL 在这一层生成 */
+  private toViewModels(snapshot: MoreFeedSnapshot): AlbumViewModel[] {
+    let albums: AlbumViewModel[] = [];
+    for (let album of snapshot.albums) {
+      albums.push(AlbumViewModel.fromJmAlbumInfo(album,
+        this.apiService.coverSource(album.id, '_3x4', album.image)));
+    }
+    return albums;
+  }
+
   /** 从某服务端页的 albums 中切出本 UI 页落在这一页的部分 */
   private sliceServerAlbums(albums: AlbumViewModel[], sp: number, range: PageRange): AlbumViewModel[] {
     let offset = (sp - 1) * this.serverPageSize;
@@ -279,9 +289,9 @@ struct SearchPage {
     kw: string,
     serverPage: number,
     policy: DataPolicy
-  ): Promise<FeedSnapshot | null> {
+  ): Promise<MoreFeedSnapshot | null> {
     let key = SearchFeedProvider.key(kw, this.filterOrder, this.filterTime, serverPage);
-    let snapshot = await this.repo.get<FeedSnapshot>('searchFeed', key, policy);
+    let snapshot = await this.repo.get<MoreFeedSnapshot>('searchFeed', key, policy);
     if (snapshot !== null) {
       // 同一个 key 只订阅一次，避免刷新回调被重复触发
       if (!this.subscribedKeys.has(key)) {
@@ -312,7 +322,7 @@ struct SearchPage {
       let snapshot = this.repoCache(key);
       if (snapshot === null) continue;
       if (snapshot.total > total) total = snapshot.total;
-      let part = this.sliceServerAlbums(snapshot.albums, sp, range);
+      let part = this.sliceServerAlbums(this.toViewModels(snapshot), sp, range);
       for (let album of part) albums.push(album);
     }
     if (albums.length === 0) return;
@@ -325,8 +335,8 @@ struct SearchPage {
   }
 
   /** 从 repo 的内存缓存取快照（同步，刷新回调里用） */
-  private repoCache(key: string): FeedSnapshot | null {
-    return this.repo.peek<FeedSnapshot>('searchFeed', key);
+  private repoCache(key: string): MoreFeedSnapshot | null {
+    return this.repo.peek<MoreFeedSnapshot>('searchFeed', key);
   }
 
   async doSearch(isNewSearch: boolean = true, targetPage: number = 1): Promise<void> {
@@ -442,7 +452,7 @@ struct SearchPage {
       nextSps.add(sp);
       if (snapshot === null) continue;
       if (snapshot.total > latestTotal) latestTotal = snapshot.total;
-      let part = this.sliceServerAlbums(snapshot.albums, sp, range);
+      let part = this.sliceServerAlbums(this.toViewModels(snapshot), sp, range);
       for (let album of part) sliced.push(album);
     }
     this.shownSps = nextSps;

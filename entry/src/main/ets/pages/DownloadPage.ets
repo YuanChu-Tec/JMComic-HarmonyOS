@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { navPop } from '../common/NavHelper';
-import { DownloadService } from '../network/DownloadService';
+import { DownloadService } from '../services/DownloadService';
 import { ApiService } from '../network/ApiService';
 import { DownloadTask, DownloadStatus } from '../models/Album';
 import { ZipExporter, AlbumExportRef } from '../services/ZipExporter';

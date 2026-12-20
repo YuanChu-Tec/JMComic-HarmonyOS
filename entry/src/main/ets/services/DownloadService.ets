@@ -3,7 +3,7 @@ import { common, wantAgent } from '@kit.AbilityKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { UIContext } from '@kit.ArkUI';
-import { ApiService } from './ApiService';
+import { ApiService } from '../network/ApiService';
 import { DownloadTask, DownloadStatus, IDownloadTaskJSON } from '../models/Album';
 import { JmImageInfo, PictureData } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
