@@ -3,9 +3,9 @@ import { navPop } from '../common/NavHelper';
 import { DownloadService } from '../network/DownloadService';
 import { ApiService } from '../network/ApiService';
 import { DownloadTask, DownloadStatus } from '../models/Album';
-import { ZipExporter, AlbumExportRef } from '../common/ZipExporter';
-import { CacheManager } from '../common/CacheManager';
-import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { ZipExporter, AlbumExportRef } from '../services/ZipExporter';
+import { CacheManager } from '../services/CacheManager';
+import { HAIRLINE_BORDER } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 /** 下载列表按专辑分组（专辑按状态档位排序：待导出>下载中>等待下载>下载失败>已导出，同档内最近添加倒序） */

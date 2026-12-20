@@ -1,10 +1,10 @@
 import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
-import { ThemeSetting } from '../common/ThemeSetting';
-import { CacheManager } from '../common/CacheManager';
-import { ComicLibrary } from '../common/ComicLibrary';
+import { ThemeSetting } from '../components/ThemeSetting';
+import { CacheManager } from '../services/CacheManager';
+import { ComicLibrary } from '../services/ComicLibrary';
 import { navPop } from '../common/NavHelper';
-import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { HAIRLINE_BORDER } from '../utils/UiEffects';
 import { AppDatabase } from '../storage/AppDatabase';
 import { ErrorCenter } from '../common/ErrorCenter';
 

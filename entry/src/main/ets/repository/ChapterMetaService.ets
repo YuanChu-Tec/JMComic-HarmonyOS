@@ -11,7 +11,7 @@
  * - 请求失败且本地也没内容 → 抛错，由页面显示失败态
  */
 
-import { ComicLibrary, LibraryContext } from '../common/ComicLibrary';
+import { ComicLibrary, LibraryContext } from '../services/ComicLibrary';
 import { ApiService } from '../network/ApiService';
 import { PictureData } from '../models/dto/ApiDto';
 

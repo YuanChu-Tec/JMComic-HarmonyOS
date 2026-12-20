@@ -1,6 +1,6 @@
 import { ApiService } from '../network/ApiService';
 import { UserSession } from '../models/Album';
-import { AccountManager } from '../common/AccountManager';
+import { AccountManager } from '../services/AccountManager';
 import { navPop } from '../common/NavHelper';
 import { ErrorCenter } from '../common/ErrorCenter';
 

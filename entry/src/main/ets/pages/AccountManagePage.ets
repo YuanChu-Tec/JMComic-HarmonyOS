@@ -1,7 +1,7 @@
 import { ApiService } from '../network/ApiService';
-import { AccountManager, SavedAccount } from '../common/AccountManager';
+import { AccountManager, SavedAccount } from '../services/AccountManager';
 import { navPop, navPush } from '../common/NavHelper';
-import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { HAIRLINE_BORDER } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 /**
@@ -165,7 +165,7 @@ struct AccountManagePage {
                       .objectFit(ImageFit.Cover)
                       .backgroundColor($r('app.color.bg_secondary'))
                   } else {
-                    Image($r('app.media.ic_default_avatar'))
+                    Image($r('app.media.ic_head'))
                       .width(44)
                       .height(44)
                       .borderRadius(22)

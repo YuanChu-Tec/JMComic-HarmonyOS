@@ -1,9 +1,9 @@
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common, Want } from '@kit.AbilityKit';
 import { ApiService } from '../network/ApiService';
-import { UpdateManager, RELEASES_PAGE_URL } from '../common/UpdateManager';
+import { UpdateManager, RELEASES_PAGE_URL } from '../services/UpdateManager';
 import { navPop } from '../common/NavHelper';
-import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { HAIRLINE_BORDER } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 /**

@@ -6,9 +6,9 @@ import { UIContext } from '@kit.ArkUI';
 import { ApiService } from './ApiService';
 import { DownloadTask, DownloadStatus, IDownloadTaskJSON } from '../models/Album';
 import { JmImageInfo, PictureData } from '../models/dto/ApiDto';
-import { CacheManager } from '../common/CacheManager';
-import { ComicLibrary, LibraryContext } from '../common/ComicLibrary';
-import { DownloadNotifier, DownloadAggregateStats } from '../common/DownloadNotifier';
+import { CacheManager } from '../services/CacheManager';
+import { ComicLibrary, LibraryContext } from '../services/ComicLibrary';
+import { DownloadNotifier, DownloadAggregateStats } from '../services/DownloadNotifier';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 /** 加入下载队列的章节描述（详情页构建） */
@@ -31,7 +31,7 @@ export interface ChapterDownloadInfo {
  * 下载器只登记任务清单并标记「已下载」，不再自己复制或落盘图片。
  *
  * 专辑全部章节完成时经 DownloadNotifier 发布通知并 toast 提醒；
- * 导出 zip 由下载管理页手动触发（见 common/ZipExporter）。
+ * 导出 zip 由下载管理页手动触发（见 services/ZipExporter）。
  */
 export class DownloadService {
   private static instance: DownloadService | null = null;

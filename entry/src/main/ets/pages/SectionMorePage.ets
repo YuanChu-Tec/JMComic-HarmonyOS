@@ -4,14 +4,14 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { JmAlbumInfo } from '../models/Album';
 import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
 import { AlbumDao } from '../storage/AlbumDao';
-import { CacheManager } from '../common/CacheManager';
-import { JmAlbumCard } from './JmAlbumCard';
+import { CacheManager } from '../services/CacheManager';
+import { JmAlbumCard } from '../components/JmAlbumCard';
 import { MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE } from '../common/Constants';
 import { navPop } from '../common/NavHelper';
 // 参数形状复用中央定义（原本地 interface SectionMorePageParams）
 import { SectionMoreParams } from '../common/RouteParams';
 import { ErrorCenter } from '../common/ErrorCenter';
-import { HAIRLINE_BORDER } from '../common/UiEffects';
+import { HAIRLINE_BORDER } from '../utils/UiEffects';
 import { DataRepository, DataPolicy } from '../repository/DataRepository';
 import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
 import { MoreFeedSnapshot } from '../repository/FeedUtil';

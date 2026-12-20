@@ -7,7 +7,7 @@
  * @StorageProp 首帧即持有已保存值，Select 的选中项与显示文案据此初始化——
  * 不会出现「打开时下拉框空白、直到用户手动选择才有值」的缺省态。
  */
-import { ThemeManager, ThemeModeKey } from '../common/ThemeManager';
+import { ThemeManager, ThemeModeKey } from '../utils/ThemeManager';
 
 @Component
 export struct ThemeSetting {

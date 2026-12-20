@@ -7,8 +7,8 @@
 
 import { ApiService } from '../network/ApiService';
 import { AlbumDao } from '../storage/AlbumDao';
-import { CacheManager } from '../common/CacheManager';
-import { normalizeFavoriteFolders } from '../common/FavoriteFolderDialog';
+import { CacheManager } from '../services/CacheManager';
+import { normalizeFavoriteFolders } from '../components/FavoriteFolderDialog';
 import { FavoriteAlbumItem, RespJmAlbumInfo, SearchResultData } from '../models/dto/ApiDto';
 import { DataEntry, DataProvider } from './DataRepository';
 import { dataOf, parseTotal, parseTrailingNumber, readSingleSection } from './FeedUtil';

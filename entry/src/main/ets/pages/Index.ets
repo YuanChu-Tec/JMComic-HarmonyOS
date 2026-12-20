@@ -1,14 +1,14 @@
 import { display, uiMaterial, curves } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
-import { HoldingHandleUtil } from '../common/HoldingHandleUtil';
-import { getLightMaterial, HAIRLINE_BORDER } from '../common/UiEffects';
+import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
+import { getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
 import {
   FavoriteFolderDialog,
   FavoriteFolderManageDialog,
   loadLatestFavoriteFolders,
   normalizeFavoriteFolders
-} from '../common/FavoriteFolderDialog';
+} from '../components/FavoriteFolderDialog';
 import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
 import {
@@ -18,7 +18,7 @@ import { parseCommentRaw } from '../models/ComicAlbum';
 import {
   CommentPageData, CommentInfoRaw, FavoriteFolderItem
 } from '../models/dto/ApiDto';
-import { CacheManager } from '../common/CacheManager';
+import { CacheManager } from '../services/CacheManager';
 import { DataRepository, DataPolicy } from '../repository/DataRepository';
 import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
 import { MoreFeedSnapshot } from '../repository/FeedUtil';
@@ -35,15 +35,15 @@ import {
   MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE,
 } from '../common/Constants';
 import { HdsTabs, HdsTabsController, hdsMaterial } from '@kit.UIDesignKit';
-import { CommentItemComponent } from '../common/CommentItem';
+import { CommentItemComponent } from '../components/CommentItem';
 import { DeviceUtils } from 'common';
-import { AccountManager, ActiveCredentials } from '../common/AccountManager';
-import { ComicLibrary, CleanupRule } from '../common/ComicLibrary';
+import { AccountManager, ActiveCredentials } from '../services/AccountManager';
+import { ComicLibrary, CleanupRule } from '../services/ComicLibrary';
 import { ComicAlbum, CommentInfo, COMMENT_MODE_ALL, COMMENT_MODE_MANHUA, COMMENT_MODE_CHAT,
   COMMENT_MODE_NAME_MAP } from '../models/ComicAlbum';
 import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
 import { AlbumDao } from '../storage/AlbumDao';
-import { JmAlbumCard } from './JmAlbumCard';
+import { JmAlbumCard } from '../components/JmAlbumCard';
 import { navPush } from '../common/NavHelper';
 import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 
@@ -1217,7 +1217,7 @@ struct ProfilePage {
                 .objectFit(ImageFit.Cover)
                 .backgroundColor($r('app.color.bg_secondary'))
             } else {
-              Image($r('app.media.ic_default_avatar'))
+              Image($r('app.media.ic_head'))
                 .width(52)
                 .height(52)
                 .borderRadius(26)

@@ -2,9 +2,9 @@ import { AbilityConstant, Configuration, UIAbility, Want } from '@kit.AbilityKit
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { ThemeManager } from '../common/ThemeManager';
-import { UpdateManager, RELEASES_PAGE_URL } from '../common/UpdateManager';
-import { CacheManager } from '../common/CacheManager';
+import { ThemeManager } from '../utils/ThemeManager';
+import { UpdateManager, RELEASES_PAGE_URL } from '../services/UpdateManager';
+import { CacheManager } from '../services/CacheManager';
 import { DataRepository } from '../repository/DataRepository';
 import { SearchFeedProvider } from '../repository/SearchFeedProvider';
 import { HomeFeedProvider, MoreFeedProvider } from '../repository/HomeFeedProvider';

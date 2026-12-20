@@ -1,9 +1,9 @@
 import { ApiService } from '../network/ApiService';
-import { CacheManager } from './CacheManager';
+import { CacheManager } from '../services/CacheManager';
 import { FavoriteFolderItem } from '../models/dto/ApiDto';
 import { FavoriteFolderType } from '../models/Album';
-import { HAIRLINE_BORDER } from './UiEffects';
-import { ErrorCenter } from './ErrorCenter';
+import { HAIRLINE_BORDER } from '../utils/UiEffects';
+import { ErrorCenter } from '../common/ErrorCenter';
 
 /**
  * 归一化服务端返回的收藏夹列表：

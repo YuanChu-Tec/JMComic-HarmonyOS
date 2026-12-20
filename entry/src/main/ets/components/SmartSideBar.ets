@@ -25,7 +25,7 @@
  */
 
 import { curves, display } from '@kit.ArkUI';
-import { HAIRLINE_BORDER } from './UiEffects';
+import { HAIRLINE_BORDER } from '../utils/UiEffects';
 
 /** 停靠边：0 左，1 右，2 底 */
 const DOCK_LEFT: number = 0;

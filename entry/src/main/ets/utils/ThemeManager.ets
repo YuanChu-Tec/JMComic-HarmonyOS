@@ -15,7 +15,7 @@
  *  - COLOR_MODE_NOT_SET(-1) 不覆盖系统，资源自动在 base/dark 之间切换（即跟随系统）
  */
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
-import { CacheManager } from './CacheManager';
+import { CacheManager } from '../services/CacheManager';
 
 export type ThemeModeKey = 'system' | 'light' | 'dark';
 

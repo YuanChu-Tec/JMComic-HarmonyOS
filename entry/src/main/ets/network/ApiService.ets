@@ -1,7 +1,7 @@
 import { HttpClient } from './HttpClient';
 import { DomainManager } from './DomainManager';
 import { CryptoUtils } from '../common/CryptoUtils';
-import { ComicLibrary } from '../common/ComicLibrary';
+import { ComicLibrary } from '../services/ComicLibrary';
 import { AppError } from '../common/AppError';
 import {
   DOMAIN_API_LIST,

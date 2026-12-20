@@ -1,15 +1,15 @@
 import { image } from '@kit.ImageKit';
 import { ApiService } from '../network/ApiService';
 import { DownloadService, ChapterDownloadInfo } from '../network/DownloadService';
-import { CacheManager } from '../common/CacheManager';
-import { ComicLibrary, LibraryContext } from '../common/ComicLibrary';
+import { CacheManager } from '../services/CacheManager';
+import { ComicLibrary, LibraryContext } from '../services/ComicLibrary';
 import { ChapterMetaService } from '../repository/ChapterMetaService';
 import { JmImageInfo, FavoriteAlbumItem, FavoriteFolderItem, PictureData } from '../models/dto/ApiDto';
 import { AlbumDao } from '../storage/AlbumDao';
 import { navPop } from '../common/NavHelper';
 import { ImageViewerParams } from '../common/RouteParams';
-import { FavoriteFolderDialog, loadLatestFavoriteFolders, normalizeFavoriteFolders } from '../common/FavoriteFolderDialog';
-import { SmartSideBar, SideBarItemData } from '../common/SmartSideBar';
+import { FavoriteFolderDialog, loadLatestFavoriteFolders, normalizeFavoriteFolders } from '../components/FavoriteFolderDialog';
+import { SmartSideBar, SideBarItemData } from '../components/SmartSideBar';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 interface ChapterInfo {

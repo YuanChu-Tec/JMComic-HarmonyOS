@@ -6,7 +6,7 @@
  */
 
 import { ApiService } from '../network/ApiService';
-import { CacheManager } from '../common/CacheManager';
+import { CacheManager } from '../services/CacheManager';
 import { CommentInfo, parseCommentRaw } from '../models/ComicAlbum';
 import { CommentInfoRaw } from '../models/dto/ApiDto';
 import { DataEntry, DataProvider } from './DataRepository';

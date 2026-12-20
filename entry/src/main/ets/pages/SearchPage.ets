@@ -2,16 +2,16 @@ import { display } from '@kit.ArkUI';
 import { ApiService } from '../network/ApiService';
 import { AlbumViewModel } from '../models/Album';
 import { AlbumDao } from '../storage/AlbumDao';
-import { CacheManager } from '../common/CacheManager';
+import { CacheManager } from '../services/CacheManager';
 import { DataRepository, DataPolicy } from '../repository/DataRepository';
 import { FeedSnapshot } from '../repository/FeedSnapshot';
 import { SearchFeedProvider } from '../repository/SearchFeedProvider';
 import { ORDER_NAME_MAP, TIME_NAME_MAP, PAGE_SIZE_SEARCH } from '../common/Constants';
 import { navPush, navPop } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
-import { HAIRLINE_BORDER } from '../common/UiEffects';
-import { SmartSideBar, SideBarItemData } from '../common/SmartSideBar';
-import { PageGroup, AlbumGroupView, AlbumRowDataSource } from '../common/AlbumGroupList';
+import { HAIRLINE_BORDER } from '../utils/UiEffects';
+import { SmartSideBar, SideBarItemData } from '../components/SmartSideBar';
+import { PageGroup, AlbumGroupView, AlbumRowDataSource } from '../components/AlbumGroupList';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 /** 距列表尾部还剩多少组时开始预加载下一页 */

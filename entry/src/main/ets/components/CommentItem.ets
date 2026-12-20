@@ -1,7 +1,7 @@
 import { ApiService } from '../network/ApiService';
 import { CommentInfo } from '../models/ComicAlbum';
-import { navPush } from './NavHelper';
-import { AlbumDetailParams } from './RouteParams';
+import { navPush } from '../common/NavHelper';
+import { AlbumDetailParams } from '../common/RouteParams';
 
 @Component
 export struct CommentItemComponent {
@@ -52,7 +52,7 @@ export struct CommentItemComponent {
               .objectFit(ImageFit.Cover)
               .backgroundColor($r('app.color.bg_secondary'))
           } else {
-            Image($r('app.media.ic_default_avatar'))
+            Image($r('app.media.ic_head'))
               .width(48)
               .height(48)
               .borderRadius(24)
@@ -155,7 +155,7 @@ export struct CommentItemComponent {
                     .objectFit(ImageFit.Cover)
                     .backgroundColor($r('app.color.bg_secondary'))
                 } else {
-                  Image($r('app.media.ic_default_avatar'))
+                  Image($r('app.media.ic_head'))
                     .width(32)
                     .height(32)
                     .borderRadius(16)

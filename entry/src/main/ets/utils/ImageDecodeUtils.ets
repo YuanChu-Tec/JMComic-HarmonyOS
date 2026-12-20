@@ -1,7 +1,7 @@
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
-import { SCRAMBLE_268850, SCRAMBLE_421926 } from './Constants';
+import { SCRAMBLE_268850, SCRAMBLE_421926 } from '../common/Constants';
 
 /**
  * 图片解密工具类
