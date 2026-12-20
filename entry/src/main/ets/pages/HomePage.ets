@@ -67,7 +67,6 @@ export struct HomePage {
   @State loadFailed: boolean = false;
   /** 下拉刷新指示器：只表示用户手动拉取中，与首屏 isLoading 分开 */
   @State isRefreshing: boolean = false;
-  @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   /** 切回首页时递增：先渲染本地，再联网拉最新 */
   @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
@@ -77,8 +76,6 @@ export struct HomePage {
   private localUpdatedAt: number = 0;
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
-  /** 首页 Tab 自己的导航栈 */
-  pathStack: NavPathStack = new NavPathStack();
 
   async aboutToAppear(): Promise<void> {
     console.info('[HomePage] aboutToAppear');
@@ -239,11 +236,10 @@ export struct HomePage {
   }
 
   build() {
-    Navigation(this.pathStack) {
-      NavDestination() {
-        Refresh({ refreshing: $$this.isRefreshing }) {
-      Scroll() {
-        Column() {
+    Refresh({ refreshing: $$this.isRefreshing }) {
+        List() {
+          ListItem() {
+            Column() {
           if (this.isLoading) {
             Column() {
               LoadingProgress()
@@ -354,30 +350,20 @@ export struct HomePage {
           }
         }
         .width('100%')
-        .padding({ top: this.topSafeHeight + 64, bottom: this.bottomSafeHeight + 100 })
+        }
       }
-      .width('100%')
-      .height('100%')
-      // 内容不足一屏（空数据/加载失败）时顶部对齐，避免 Scroll 垂直居中
-      .align(Alignment.Top)
-      .scrollBar(BarState.Off)
-      .backgroundColor($r('app.color.bg_page'))
+        .width('100%')
+        .height('100%')
+        .scrollBar(BarState.Off)
+        .backgroundColor($r('app.color.bg_page'))
+        }
+        .onRefreshing(() => {
+          this.pullRefresh();
+        })
+        .width('100%')
+        .height('100%')
     }
-    .onRefreshing(() => {
-      this.pullRefresh();
-    })
-    .width('100%')
-    .height('100%')
-      }
-      .hideTitleBar(true)
-    }
-    .hideTitleBar(true)
-    .mode(NavigationMode.Stack)
-    .width('100%')
-    .height('100%')
   }
-
-}
 
 
 /** NavDestination 路由入口：与 TabContent 共用同一 HomePage 组件 */

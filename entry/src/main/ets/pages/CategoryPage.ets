@@ -70,7 +70,6 @@ export struct CategoryPage {
   @State loadFailed: boolean = false;
   /** 下拉刷新指示器：用户显式拉取，与首屏 isLoading 分开 */
   @State isRefreshing: boolean = false;
-  @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   /** 切回分类页时递增，按新的 TTL 重新判断 */
   @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
@@ -84,7 +83,6 @@ export struct CategoryPage {
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
   /** 分类 Tab 自己的导航栈 */
-  pathStack: NavPathStack = new NavPathStack();
   private isTablet: boolean = (display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels) >= 600;
 
   // 分类标签数据
@@ -286,9 +284,7 @@ export struct CategoryPage {
   }
 
   build() {
-    Navigation(this.pathStack) {
-      NavDestination() {
-        Stack() {
+    Stack() {
       // ── 漫画列表（全屏滚动） ──
       Column() {
         // ── 漫画列表 (瀑布流) ──
@@ -390,8 +386,8 @@ export struct CategoryPage {
           // 结果只有一行时内容不足一屏，Scroll 会垂直居中，这里显式顶部对齐
           .align(Alignment.Top)
           .scrollBar(BarState.Off)
-          // 浮层底边在 topSafeHeight + 60 + 约 86（排序行 + 分类行），这里保持与首行的原间距
-          .padding({ top: this.topSafeHeight + 184 })
+          // 浮层高度约 86vp，列表首行保持 38vp 间距
+          .padding({ top: 124 })
           .onReachEnd(() => this.loadMore())
           }
           .onRefreshing(() => {
@@ -454,9 +450,8 @@ export struct CategoryPage {
         .scrollBar(BarState.Off)
         .height(52)
       }
-      // 顶边贴齐全局顶部栏底边：顶部栏 = topSafeHeight + 16(上内边距) + 40(按钮) + 4(下内边距) = +60，
-      // 原先写 +48 会向上钻进顶部栏 12vp
-      .position({ x: 0, y: this.topSafeHeight + 60 })
+      // 内容区已由 Navigation 标题栏排布，浮层从内容区顶部开始
+      .position({ x: 0, y: 0 })
       .width('100%')
       .padding({ top: 4 })
       .backgroundColor($r('app.color.overlay_bg'))
@@ -466,13 +461,6 @@ export struct CategoryPage {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_card'))
-        }
-        .hideTitleBar(true)
-      }
-      .hideTitleBar(true)
-      .mode(NavigationMode.Stack)
-      .width('100%')
-      .height('100%')
   }
 
   @Builder

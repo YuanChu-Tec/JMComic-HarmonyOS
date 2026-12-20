@@ -69,7 +69,6 @@ export struct ForumPage {
   @State loadFailed: boolean = false;
   /** 下拉刷新指示器：用户显式拉取，与首屏 isLoading 分开 */
   @State isRefreshing: boolean = false;
-  @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   /** 切回讨论区时递增，按新的 TTL 重新判断 */
   @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
@@ -86,7 +85,6 @@ export struct ForumPage {
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
   /** 讨论区 Tab 自己的导航栈 */
-  pathStack: NavPathStack = new NavPathStack();
 
   async aboutToAppear(): Promise<void> {
     this.cache = await CacheManager.getInstance();
@@ -227,9 +225,7 @@ export struct ForumPage {
   }
 
   build() {
-    Navigation(this.pathStack) {
-      NavDestination() {
-        Column() {
+    Column() {
       // ── 模式筛选栏 ──
       Row() {
         ForEach(this.modes, (item: ForumModeItem) => {
@@ -376,15 +372,8 @@ export struct ForumPage {
     }
     .width('100%')
     .height('100%')
-    .padding({ top: this.topSafeHeight + 64 })
+    .padding({ top: 0 })
     .backgroundColor($r('app.color.bg_page'))
-        }
-        .hideTitleBar(true)
-      }
-      .hideTitleBar(true)
-      .mode(NavigationMode.Stack)
-      .width('100%')
-      .height('100%')
   }
 
   async handleSendReply(commentId: string, albumId: string, text: string): Promise<void> {

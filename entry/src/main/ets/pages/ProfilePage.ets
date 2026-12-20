@@ -53,7 +53,6 @@ import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 // ═══════════════════════════════════════════
 @Component
 export struct ProfilePage {
-  @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   @StorageProp('isLoggedIn') @Watch('onLoginStateChanged') isLoggedIn: boolean = false;
   /** 冷启动静默复验中：期间不发起需要登录的请求，避免拿未验证的会话打空枪 */
@@ -109,7 +108,6 @@ export struct ProfilePage {
   private isPulling: boolean = false;
   private isTablet: boolean = (display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels) >= 600;
   /** 个人中心 Tab 自己的导航栈：Tab 内跳转不污染根 Navigation */
-  pathStack: NavPathStack = new NavPathStack();
 
   async aboutToAppear(): Promise<void> {
     AppStorage.setOrCreate('isLoggedIn', this.apiService.isLoggedIn());
@@ -872,9 +870,7 @@ export struct ProfilePage {
   }
 
   build() {
-    Navigation(this.pathStack) {
-      NavDestination() {
-        Refresh({ refreshing: $$this.isRefreshing }) {
+    Refresh({ refreshing: $$this.isRefreshing }) {
     Scroll(this.outerScroller) {
       Column() {
         if (this.isLoggedIn) {
@@ -1303,7 +1299,7 @@ export struct ProfilePage {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: this.topSafeHeight + 64 })
+      .padding({ left: 16, right: 16, top: 0 })
     }
     .width('100%')
     .height('100%')
@@ -1315,13 +1311,6 @@ export struct ProfilePage {
     .onRefreshing(() => {
       this.pullRefresh();
     })
-    .width('100%')
-    .height('100%')
-      }
-      .hideTitleBar(true)
-    }
-    .hideTitleBar(true)
-    .mode(NavigationMode.Stack)
     .width('100%')
     .height('100%')
   }

@@ -1,7 +1,7 @@
 import { display, uiMaterial, curves } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
-import { getLightMaterial, getDialogMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
+import { getDialogMaterial } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
 import {
   FavoriteFolderDialog,
@@ -75,29 +75,29 @@ const HOLDING_STABLE_MS = 500;
 @Component
 struct Index {
   @State currentIndex: number = 0;
+  @State capsuleAngle: number = 0;
   private routeDialog: CustomDialogController | null = null;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   // Navigation 根容器导航栈：唯一实例，经 AppStorage 供全部页面/组件使用（NavHelper）
   private pathStack: NavPathStack = new NavPathStack();
-  private homeStack: NavPathStack = new NavPathStack();
-  private categoryStack: NavPathStack = new NavPathStack();
-  private forumStack: NavPathStack = new NavPathStack();
-  private profileStack: NavPathStack = new NavPathStack();
   private controller: HdsTabsController = new HdsTabsController();
   private apiService: ApiService = ApiService.getInstance();
   // 沉浸光感材质（API 26，三重门控）：官方约束其仅在标题栏/底部 TabBar 生效，内容区不生效
   // （UiEffects 内有说明）。此处保留挂载是「支持即启用」的口径；顶栏图标钮的可视化边缘
   // 由玻璃底 + 发丝描边承担，材质不生效时不会退化为裸图标
-  private lightMaterial: uiMaterial.ImmersiveMaterial | undefined = getLightMaterial();
   private dialogMaterial: uiMaterial.ImmersiveMaterial | undefined = getDialogMaterial();
+  private capsuleTimer: number = -1;
+  private capsuleStep: number = 0;
+  private readonly capsuleAngles: number[] = [-18, 15, -10, 6, 0];
   // 待生效的握姿换边定时器（-1 表示无）
   private holdDebounceTimer: number = -1;
 
   async aboutToAppear(): Promise<void> {
     // 注册全局导航栈（须早于任何子组件的跳转调用）
     AppStorage.setOrCreate('navPathStack', this.pathStack);
-    setActiveNavPathStack(this.homeStack);
+    setActiveNavPathStack(this.pathStack);
+    this.startCapsuleAnimation();
     // 智感握姿：订阅系统左右手握持事件（不支持的设备内部静默降级，按钮恒停默认右下）
     HoldingHandleUtil.start((status: motion.HoldingHandStatus) => {
       this.handleHoldingStatusChange(status);
@@ -220,6 +220,7 @@ struct Index {
 
   aboutToDisappear(): void {
     // 丢弃尚未生效的换边 + 停止握持订阅，防泄漏与销毁后误落位
+    this.stopCapsuleAnimation();
     if (this.holdDebounceTimer !== -1) {
       clearTimeout(this.holdDebounceTimer);
       this.holdDebounceTimer = -1;
@@ -266,6 +267,33 @@ struct Index {
     }, HOLDING_STABLE_MS);
   }
 
+  /** 官方扭蛋图标旋转动画：500ms 序列 + 1500ms 停顿后重复 */
+  private startCapsuleAnimation(): void {
+    this.stopCapsuleAnimation();
+    this.capsuleStep = 0;
+    this.capsuleTimer = setTimeout(() => this.stepCapsuleAnimation(), 1500);
+  }
+
+  private stepCapsuleAnimation(): void {
+    let angle = this.capsuleAngles[this.capsuleStep];
+    this.getUIContext().animateTo({ duration: 100, curve: Curve.EaseInOut }, () => {
+      this.capsuleAngle = angle;
+    });
+    this.capsuleStep++;
+    let delay: number = this.capsuleStep >= this.capsuleAngles.length ? 1500 : 100;
+    if (this.capsuleStep >= this.capsuleAngles.length) {
+      this.capsuleStep = 0;
+    }
+    this.capsuleTimer = setTimeout(() => this.stepCapsuleAnimation(), delay);
+  }
+
+  private stopCapsuleAnimation(): void {
+    if (this.capsuleTimer !== -1) {
+      clearTimeout(this.capsuleTimer);
+      this.capsuleTimer = -1;
+    }
+  }
+
   onSearch(): void {
     navPush('SearchPage');
   }
@@ -291,6 +319,50 @@ struct Index {
     this.routeDialog.open();
   }
 
+  @Builder SharedTopBar() {
+    Row() {
+      Image($r('app.media.new_logo'))
+        .width(100)
+        .aspectRatio(837 / 263)
+        .objectFit(ImageFit.Contain)
+
+      Blank()
+
+      Row({ space: 20 }) {
+        Image($r('app.media.top_icon_capsule'))
+          .width(24)
+          .height(24)
+          .fillColor($r('app.color.text_primary'))
+          .rotate({ angle: this.capsuleAngle })
+          .onClick(() => ErrorCenter.toast('扭蛋功能未接入'))
+
+        Image($r('app.media.top_icon_flash'))
+          .width(24)
+          .height(24)
+          .fillColor($r('app.color.text_primary'))
+          .onClick(() => this.onToggleRoute())
+
+        Image($r('app.media.top_icon_calendar'))
+          .width(24)
+          .height(24)
+          .fillColor($r('app.color.text_primary'))
+          .onClick(() => ErrorCenter.toast('周榜功能未接入'))
+
+        Image($r('app.media.top_icon_search'))
+          .width(24)
+          .height(24)
+          .fillColor($r('app.color.text_primary'))
+          .onClick(() => this.onSearch())
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 12, right: 12, top: this.topSafeHeight, bottom: 0 })
+    .backgroundColor($r('app.color.header_bg'))
+    .backdropBlur(20)
+    .alignItems(VerticalAlign.Center)
+  }
+
   @Builder TabBarBuilder(icon: Resource, label: string, index: number) {
     Column() {
       SymbolGlyph(icon)
@@ -313,25 +385,25 @@ struct Index {
         HdsTabs({ controller: this.controller, index: this.currentIndex }) {
           // ── 首页 ──
           TabContent() {
-            HomePage({ pathStack: this.homeStack })
+            HomePage()
           }
           .tabBar(this.TabBarBuilder($r('sys.symbol.house'), '首页', 0))
 
           // ── 分类 ──
           TabContent() {
-            CategoryPage({ pathStack: this.categoryStack })
+            CategoryPage()
           }
           .tabBar(this.TabBarBuilder($r('sys.symbol.square_grid_2x2'), '分类', 1))
 
           // ── 讨论区 ──
           TabContent() {
-            ForumPage({ pathStack: this.forumStack })
+            ForumPage()
           }
           .tabBar(this.TabBarBuilder($r('sys.symbol.message'), '讨论区', 2))
 
           // ── 个人中心 ──
           TabContent() {
-            ProfilePage({ pathStack: this.profileStack })
+            ProfilePage()
           }
           .tabBar(this.TabBarBuilder($r('sys.symbol.person'), '个人中心', 3))
         }
@@ -359,15 +431,8 @@ struct Index {
         .height('100%')
         .onChange((index: number) => {
           this.currentIndex = index;
-          if (index === 0) {
-            setActiveNavPathStack(this.homeStack);
-          } else if (index === 1) {
-            setActiveNavPathStack(this.categoryStack);
-          } else if (index === 2) {
-            setActiveNavPathStack(this.forumStack);
-          } else {
-            setActiveNavPathStack(this.profileStack);
-          }
+          // 所有二级页统一压入根 Navigation，才能覆盖共享顶栏/底栏
+          setActiveNavPathStack(this.pathStack);
           // 切页时让常驻列表页按 TTL 重判一次；未过期列表内部会直接返回，不发请求
           let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
           AppStorage.setOrCreate('feedRefreshTick', tick + 1);
@@ -376,71 +441,18 @@ struct Index {
         // Fallback for unsupported SystemCapability
       }
 
-      // ── 沉浸式顶部栏（浮层 + 毛玻璃） ──
-      Row() {
-        Text('JMComic')
-          .fontSize(22)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
-
-        Button({ type: ButtonType.Normal }) {
-          Text('防失联')
-            .fontSize(13)
-            .fontColor($r('app.color.brand'))
-        }
-        .backgroundColor($r('app.color.brand_bg'))
-        .borderRadius(14)
-        .height(32)
-        .padding({ left: 10, right: 10 })
-        .margin({ left: 8 })
-        .onClick(() => navPush('AboutPage'))
-
-        Blank()
-
-        // 线路：40vp 圆形图标钮（纯 symbol，无文字）。玻璃底 + 发丝描边保证可视化边缘：
-        // 官方约束沉浸光感材质仅在标题栏/TabBar 生效，内容区曾因材质不生效+透明底退化为裸图标
-        Stack() {
-          SymbolGlyph($r('sys.symbol.link'))
-            .fontSize(22)
-            .fontColor([$r('app.color.text_primary')])
-        }
-        .width(40)
-        .height(40)
-        .borderRadius(20)
-        .backgroundColor($r('app.color.overlay_bg'))
-        .border(HAIRLINE_BORDER)
-        .systemMaterial(this.lightMaterial)
-        .margin({ right: 8 })
-        .onClick(() => this.onToggleRoute())
-
-        // 搜索：40vp 圆形图标钮（同上，玻璃边缘 + 光感材质挂载）
-        Stack() {
-          SymbolGlyph($r('sys.symbol.magnifyingglass'))
-            .fontSize(22)
-            .fontColor([$r('app.color.text_primary')])
-        }
-        .width(40)
-        .height(40)
-        .borderRadius(20)
-        .backgroundColor($r('app.color.overlay_bg'))
-        .border(HAIRLINE_BORDER)
-        .systemMaterial(this.lightMaterial)
-        .onClick(() => this.onSearch())
-      }
-      .position({ x: 0, y: 0 })
-      .width('100%')
-      .padding({ left: 16, right: 16, top: this.topSafeHeight + 16, bottom: 4 })
-      .backgroundColor($r('app.color.header_bg'))
-      .backdropBlur(20)
-      .zIndex(10)
-
     }
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_page'))
     }
+    .title({
+      builder: this.SharedTopBar.bind(this),
+      height: 40 + this.topSafeHeight
+    } as NavigationCustomTitle)
+    .titleMode(NavigationTitleMode.Mini)
+    .hideBackButton(true)
     .mode(NavigationMode.Stack)
-    .hideTitleBar(true)
   }
 }
 
