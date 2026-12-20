@@ -5,9 +5,16 @@
  * Index 在 aboutToAppear 中把根容器实例写入 AppStorage('navPathStack')。
  */
 
-/** 取全局导航栈；未初始化时返回 null（调用方无需判空，navPush 内部已兜底） */
+/** 取当前 Tab 的导航栈；没有 Tab 栈时回退根栈 */
 export function getNavPathStack(): NavPathStack | null {
-  return AppStorage.get<NavPathStack>('navPathStack') ?? null;
+  return AppStorage.get<NavPathStack>('activeNavPathStack')
+    ?? AppStorage.get<NavPathStack>('navPathStack')
+    ?? null;
+}
+
+/** 切换当前 Tab 的导航栈（Index 在 Tab 切换时写入） */
+export function setActiveNavPathStack(stack: NavPathStack | null): void {
+  AppStorage.setOrCreate('activeNavPathStack', stack);
 }
 
 /** 跳转到指定 NavDestination（router.pushUrl 的替代） */

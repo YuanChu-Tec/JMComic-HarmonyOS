@@ -1,0 +1,1481 @@
+import { display, uiMaterial, curves } from '@kit.ArkUI';
+import { motion } from '@kit.MultimodalAwarenessKit';
+import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
+import { getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
+import { ErrorCenter } from '../common/ErrorCenter';
+import {
+  FavoriteFolderDialog,
+  FavoriteFolderManageDialog,
+  loadLatestFavoriteFolders,
+  normalizeFavoriteFolders
+} from '../components/FavoriteFolderDialog';
+import { HttpClient } from '../network/HttpClient';
+import { ApiService } from '../network/ApiService';
+import {
+  AlbumViewModel, JmAlbumInfo, albumToJmAlbumInfo, respToJmAlbumInfo
+} from '../models/Album';
+import { parseCommentRaw } from '../models/ComicAlbum';
+import {
+  CommentPageData, CommentInfoRaw, FavoriteFolderItem
+} from '../models/dto/ApiDto';
+import { CacheManager } from '../services/CacheManager';
+import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
+import { MoreFeedSnapshot } from '../repository/FeedUtil';
+import {
+  CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID
+} from '../repository/CommentPageProvider';
+import {
+  CATEGORY_ALL, CATEGORY_DOUJIN, CATEGORY_SINGLE, CATEGORY_SHORT,
+  CATEGORY_ANOTHER, CATEGORY_HANMAN, CATEGORY_MEIMAN,
+  CATEGORY_DOUJIN_COSPLAY, CATEGORY_3D, CATEGORY_ENGLISH_SITE,
+  CATEGORY_NAME_MAP, ORDER_BY_LATEST, ORDER_MONTH_RANKING,
+  ORDER_WEEK_RANKING, ORDER_DAY_RANKING, ORDER_BY_LIKE,
+  ORDER_NAME_MAP, PAGE_SIZE_FAVORITE,
+  MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE,
+} from '../common/Constants';
+import { HdsTabs, HdsTabsController, hdsMaterial } from '@kit.UIDesignKit';
+import { CommentItemComponent } from '../components/CommentItem';
+import { DeviceUtils } from 'common';
+import { AccountManager, ActiveCredentials } from '../services/AccountManager';
+import { ComicLibrary, CleanupRule } from '../services/ComicLibrary';
+import { ComicAlbum, CommentInfo, COMMENT_MODE_ALL, COMMENT_MODE_MANHUA, COMMENT_MODE_CHAT,
+  COMMENT_MODE_NAME_MAP } from '../models/ComicAlbum';
+import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
+import { AlbumDao } from '../storage/AlbumDao';
+import { JmAlbumCard } from '../components/JmAlbumCard';
+import { navPush } from '../common/NavHelper';
+import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
+
+
+// ═══════════════════════════════════════════
+// 个人中心（显示登录状态和用户信息 + 收藏漫画流）
+// ═══════════════════════════════════════════
+@Component
+export struct ProfilePage {
+  @StorageProp('topSafeHeight') topSafeHeight: number = 0;
+  @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  @StorageProp('isLoggedIn') @Watch('onLoginStateChanged') isLoggedIn: boolean = false;
+  /** 冷启动静默复验中：期间不发起需要登录的请求，避免拿未验证的会话打空枪 */
+  @StorageProp('sessionPending') @Watch('onSessionPendingChanged') sessionPending: boolean = false;
+  @StorageProp('activeUsername') @Watch('onActiveUserChanged') activeUsername: string = '';
+  /** 切回个人中心时递增，按新的 TTL 重新判断 */
+  @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
+  /** 收藏 / 历史各自最近一次落库时间 */
+  private favLocalUpdatedAt: number = 0;
+  private watchLocalUpdatedAt: number = 0;
+  @State favAlbums: AlbumViewModel[] = [];
+  @State favFolders: FavoriteFolderItem[] = [];
+  @State favCurrentFolderId: string = '0';
+  @State favIsLoading: boolean = false;
+  /** 收藏请求在跑：与 favIsLoading 分开，静默刷新时不显示加载态但同样挡重复 */
+  private favIsFetching: boolean = false;
+  /** 收藏请求序号：切文件夹或强制刷新时递增，丢弃过期慢响应 */
+  private favRequestSeq: number = 0;
+  /** 收藏排序：'mr' 按收藏时间（默认），'mp' 按更新时间 */
+  @State favOrder: string = 'mr';
+  /** 收藏管理态（长按多选批量移动/取消收藏） */
+  @State favSelectMode: boolean = false;
+  @State favSelectedIds: Set<string> = new Set<string>();
+  @State favBatchBusy: boolean = false;
+  private favFolderDialog: CustomDialogController | null = null;
+  private favManageDialog: CustomDialogController | null = null;
+  @State favCurrentPage: number = 1;
+  @State favHasMore: boolean = true;
+  @State favTotal: number = 0;
+  @State favNeedLoad: boolean = false;
+  @State favLoadFailed: boolean = false;
+  @State watchTotal: number = 0;
+  @State watchLoadFailed: boolean = false;
+  @State watchAlbums: AlbumViewModel[] = [];
+  @State watchIsLoading: boolean = false;
+  /** 历史请求在跑：与 watchIsLoading 分开，静默刷新时不显示加载态但同样挡重复 */
+  private watchIsFetching: boolean = false;
+  @State watchCurrentPage: number = 1;
+  @State watchHasMore: boolean = true;
+  // 历史管理态：长按进入，复选框多选，底部胶囊承载删除/取消
+  @State watchSelectMode: boolean = false;
+  @State watchSelectedIds: Set<string> = new Set<string>();
+  @State isDeleting: boolean = false;
+  /** 下拉刷新指示器：只在登录态下由用户手动触发 */
+  @State isRefreshing: boolean = false;
+  private tabsController: TabsController = new TabsController();
+  private outerScroller: Scroller = new Scroller();
+  private apiService: ApiService = ApiService.getInstance();
+  private repo: DataRepository = DataRepository.getInstance();
+  private cache: CacheManager | null = null;
+  private loadedUsername: string = '';
+  /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
+  private isPulling: boolean = false;
+  private isTablet: boolean = (display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels) >= 600;
+  /** 个人中心 Tab 自己的导航栈：Tab 内跳转不污染根 Navigation */
+  pathStack: NavPathStack = new NavPathStack();
+
+  async aboutToAppear(): Promise<void> {
+    AppStorage.setOrCreate('isLoggedIn', this.apiService.isLoggedIn());
+    this.cache = await CacheManager.getInstance();
+    this.favOrder = this.cache.getFavoriteOrder();
+    // 按当前会话用户加载收藏/历史（多账号切换时按用户去重刷新）
+    this.ensureLoadedForUser();
+  }
+
+  /** 组件销毁兜底：管理态若未退出，停掉握姿监听防泄漏 */
+  aboutToDisappear(): void {
+    this.exitWatchSelectMode();
+    this.exitFavSelectMode();
+  }
+
+  /** 当isLoggedIn变化时（自动登录完成/退出登录），加载或清空用户数据 */
+  onLoginStateChanged(): void {
+    if (this.isLoggedIn) {
+      this.ensureLoadedForUser();
+    } else {
+      // 登出时若处于管理态，对称退出
+      this.exitWatchSelectMode();
+      this.exitFavSelectMode();
+      this.loadedUsername = '';
+      this.resetUserData();
+    }
+  }
+
+  /** 活跃账号变化（切换/新增账号）时刷新收藏/历史 */
+  onActiveUserChanged(): void {
+    if (this.isLoggedIn) {
+      this.ensureLoadedForUser();
+    }
+  }
+
+  /**
+   * 静默复验结束才真正加载：复验前恢复的会话可能已被服务端作废，
+   * 此时先按失效 cookie 去拉收藏/历史只会白跑一趟并闪「加载失败」。
+   */
+  onSessionPendingChanged(): void {
+    if (!this.sessionPending && this.isLoggedIn) {
+      this.ensureLoadedForUser();
+    }
+  }
+
+  /** 同一账号仅加载一次；账号变更时重置列表并重新加载 */
+  private ensureLoadedForUser(): void {
+    if (this.sessionPending) return;
+    let username = this.apiService.getUserSession().username;
+    if (!username || this.loadedUsername === username) return;
+    this.loadedUsername = username;
+    // 账号切换前退出管理态：防旧账号选中集残留导致跨账号误删
+    this.exitWatchSelectMode();
+    this.exitFavSelectMode();
+    this.resetUserData();
+    this.favNeedLoad = true;
+    this.loadFavorites();
+    this.loadWatchCount();
+    this.loadWatchHistory();
+  }
+
+  private resetUserData(): void {
+    this.favAlbums = [];
+    this.favFolders = [];
+    this.favCurrentFolderId = '0';
+    this.favCurrentPage = 1;
+    this.favHasMore = true;
+    this.favTotal = 0;
+    this.favNeedLoad = false;
+    this.favLoadFailed = false;
+    this.watchAlbums = [];
+    this.watchTotal = 0;
+    this.watchCurrentPage = 1;
+    this.watchHasMore = true;
+    this.watchLoadFailed = false;
+  }
+
+  async loadWatchCount(): Promise<void> {
+    // 本地优先：已落库的历史页足够给出条数
+    let snapshots = await AlbumDao.loadFeedPages(this.watchPrefix());
+    let count = 0;
+    for (let snapshot of snapshots) {
+      if (snapshot.sections.length > 0) {
+        count += snapshot.sections[0].albums.length;
+      }
+    }
+    if (count > 0) {
+      this.watchTotal = count;
+      return;
+    }
+    // 本地缺失才走网络
+    try {
+      let resp = await this.apiService.getWatchList(1);
+      if (resp.code === 200 && resp.data) {
+        this.watchTotal = resp.data.list.length;
+        console.info('[ProfilePage] loadWatchCount done, count:', this.watchTotal);
+      } else {
+        console.warn('[ProfilePage] loadWatchCount bad resp:', resp.code);
+      }
+    } catch (err) {
+      console.warn('[ProfilePage] load watch count error:', JSON.stringify(err));
+    }
+  }
+
+  async onLogin(): Promise<void> {
+    if (!this.isLoggedIn) {
+      navPush('LoginPage');
+    }
+  }
+
+  /** 进入账号管理页（切换/添加账号、退出登录） */
+  onOpenAccountManage(): void {
+    navPush('AccountManagePage');
+  }
+
+  /** 进入设置页（黑白模式、清理缓存等） */
+  onOpenSettings(): void {
+    navPush('SettingsPage');
+  }
+
+  /** 进入下载管理页（后台下载队列与导出压缩包） */
+  onOpenDownloads(): void {
+    navPush('DownloadPage');
+  }
+
+  /** 当前收藏夹在库里的分页前缀（按账号 + 文件夹 + 排序隔离） */
+  private favPrefix(): string {
+    return `fav:${this.loadedUsername}:${this.favCurrentFolderId}:${this.favOrder}:p`;
+  }
+
+  /** 从库里读出该收藏夹的全部已落库页并渲染 */
+  private async renderFavoritesFromStore(): Promise<boolean> {
+    let snapshots = await AlbumDao.loadFeedPages(this.favPrefix());
+    let albums: AlbumViewModel[] = [];
+    this.favLocalUpdatedAt = 0;
+    for (let snapshot of snapshots) {
+      this.favLocalUpdatedAt = Math.max(this.favLocalUpdatedAt, snapshot.updatedAt);
+      if (snapshot.sections.length === 0) continue;
+      for (let album of snapshot.sections[0].albums) {
+        albums.push(AlbumViewModel.fromAlbum(album,
+          this.apiService.coverSource(album.id, '_3x4', album.imageName)));
+      }
+    }
+    // 本地这个收藏夹读不到内容时保留屏上列表，旧内容留到新数据落库
+    if (albums.length > 0) {
+      this.favAlbums = albums;
+    }
+    if (this.cache) {
+      let folders = normalizeFavoriteFolders(this.cache.loadFavoriteFolders(this.loadedUsername));
+      if (folders.length > 0) {
+        this.favFolders = folders;
+      }
+    }
+    return albums.length > 0;
+  }
+
+  async loadFavorites(force: boolean = false): Promise<void> {
+    if (!force && this.favIsFetching) return;
+    let seq = ++this.favRequestSeq;
+    this.favIsFetching = true;
+    this.favLoadFailed = false;
+    let prefix = this.favPrefix();
+    let page = this.favCurrentPage;
+    // 首屏无内容 → 全屏加载态；翻页 → 底部加载条；
+    // 刷新（第一页且已有内容，含切收藏夹 / 过期重拉）→ 静默替换，旧列表留到新数据落库
+    this.favIsLoading = this.favAlbums.length === 0 || page > 1;
+    try {
+      // 1. 本地优先：首页回放全部已落库页，翻页只看这一页在不在
+      if (page === 1) {
+        let hasLocal = await this.renderFavoritesFromStore();
+        if (seq !== this.favRequestSeq) return;
+        if (hasLocal && !this.isFavStale()) {
+          let pages = await AlbumDao.feedPageNumbers(prefix);
+          if (seq !== this.favRequestSeq) return;
+          this.favCurrentPage = pages.length > 0 ? pages[pages.length - 1] : 1;
+          this.favNeedLoad = false;
+          return;
+        }
+        if (hasLocal) {
+          // 过期：旧分页作废回第一页重拉，不清 favAlbums，避免整页闪成加载态
+          await AlbumDao.clearFeedPrefix(prefix);
+          if (seq !== this.favRequestSeq) return;
+          this.favCurrentPage = 1;
+          page = 1;
+        }
+      }
+      // 2. repository 决定读本地还是联网：本地有就直接返回，没有才下载落库
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('favoriteFeed',
+        `${prefix}${page}`, DataPolicy.LoadIfMissing);
+      if (seq !== this.favRequestSeq) return;
+      if (snapshot === null) {
+        return;
+      }
+      this.favTotal = snapshot.total;
+      await this.renderFavoritesFromStore();
+      this.favHasMore = snapshot.albums.length >= PAGE_SIZE_FAVORITE;
+      // 第一页确认空（该收藏夹本来就没内容）→ 清屏显空态
+      if (page === 1 && snapshot.albums.length === 0) {
+        this.favAlbums = [];
+      }
+    } catch (err) {
+      if (seq !== this.favRequestSeq) return;
+      console.error('[ProfilePage] loadFavorites error:', JSON.stringify(err));
+      this.favLoadFailed = true;
+    } finally {
+      if (seq === this.favRequestSeq) {
+        this.favIsFetching = false;
+        this.favIsLoading = false;
+      }
+    }
+  }
+
+  onFolderChange(folderId: string): void {
+    let target = String(folderId);
+    if (this.favCurrentFolderId === target) return;
+    this.exitFavSelectMode();
+    this.favCurrentFolderId = target;
+    this.favCurrentPage = 1;
+    this.favHasMore = true;
+    this.favAlbums = [];
+    this.loadFavorites(true);
+  }
+
+  /** 切换收藏排序（按收藏时间 mr / 按更新时间 mp） */
+  private onFavOrderToggle(): void {
+    let next = this.favOrder === 'mr' ? 'mp' : 'mr';
+    this.favOrder = next;
+    this.cache?.setFavoriteOrder(next);
+    this.exitFavSelectMode();
+    this.favCurrentPage = 1;
+    this.favHasMore = true;
+    this.favAlbums = [];
+    this.loadFavorites(true);
+  }
+
+  /** 打开收藏夹管理弹窗（新建 / 重命名 / 删除自定义文件夹） */
+  private async openFolderManageDialog(): Promise<void> {
+    if (!this.cache) {
+      this.cache = await CacheManager.getInstance();
+    }
+    let folders = await loadLatestFavoriteFolders(this.apiService, this.cache);
+    this.favFolders = folders;
+    this.favManageDialog = new CustomDialogController({
+      builder: FavoriteFolderManageDialog({
+        folders: folders,
+        onFoldersChanged: (updated: FavoriteFolderItem[]) => {
+          this.favFolders = updated;
+          if (this.favCurrentFolderId !== '0'
+            && !updated.some((f: FavoriteFolderItem) => f.FID === this.favCurrentFolderId)) {
+            this.favCurrentFolderId = '0';
+          }
+          AlbumDao.clearFeedPrefix(`fav:${this.loadedUsername}:`).then(() => {
+            this.favCurrentPage = 1;
+            this.favHasMore = true;
+            this.favAlbums = [];
+            this.loadFavorites(true);
+          });
+        }
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: true
+    });
+    this.favManageDialog.open();
+  }
+
+  // ─── 收藏管理态（长按多选批量移动/取消收藏） ───
+
+  private enterFavSelectMode(albumId: number): void {
+    if (this.favSelectMode) return;
+    this.favSelectMode = true;
+    this.favSelectedIds = new Set<string>([String(albumId)]);
+  }
+
+  private exitFavSelectMode(): void {
+    if (!this.favSelectMode) return;
+    this.favSelectMode = false;
+    this.favSelectedIds = new Set<string>();
+  }
+
+  private toggleFavSelected(albumId: number): void {
+    let key = String(albumId);
+    let next = new Set<string>(this.favSelectedIds);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    this.favSelectedIds = next;
+  }
+
+  /** 收藏管理态胶囊层：移动文件夹 / 取消收藏 / 取消 */
+  @Builder
+  favGripCapsuleLayer() {
+    Stack() {
+      Row() {
+        this.watchCapsuleButton($r('sys.symbol.square_grid_2x2'), '移动', $r('app.color.text_primary'),
+          (): void => { this.onFavBatchMoveClick(); })
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .height(30)
+          .color($r('sys.color.comp_divider'))
+        this.watchCapsuleButton($r('sys.symbol.trash'), '移出', '#FF5A5F',
+          (): void => { this.onFavBatchRemoveClick(); })
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .height(30)
+          .color($r('sys.color.comp_divider'))
+        this.watchCapsuleButton($r('sys.symbol.xmark'), '取消', $r('app.color.text_primary'),
+          (): void => { this.exitFavSelectMode(); })
+      }
+      .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+      .borderRadius(34)
+      .backgroundBlurStyle(BlurStyle.Thin)
+      .backgroundColor('#33000000')
+      .enabled(!this.favBatchBusy)
+      .opacity(this.favBatchBusy ? 0.5 : 1)
+      .onClick(() => {})
+      .linearGradient({
+        angle: 180,
+        colors: [['#1FFFFFFF', 0], ['#00FFFFFF', 0.4]]
+      })
+      .border({ width: 0.5, color: '#1AFFFFFF' })
+      .offset({ y: -92 })
+      .transition(TransitionEffect.OPACITY
+        .combine(TransitionEffect.translate({ y: 60 }))
+        .animation({ duration: 250, curve: Curve.EaseInOut }))
+    }
+    .width('100%')
+    .height('100%')
+    .alignContent(Alignment.Bottom)
+    .hitTestBehavior(HitTestMode.Transparent)
+  }
+
+  private async onFavBatchMoveClick(): Promise<void> {
+    if (this.favBatchBusy) return;
+    if (this.favSelectedIds.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: '请先选择要移动的漫画', duration: 2000 });
+      return;
+    }
+    if (!this.cache) {
+      this.cache = await CacheManager.getInstance();
+    }
+    let folders = await loadLatestFavoriteFolders(this.apiService, this.cache);
+    this.favFolders = folders;
+    this.favFolderDialog = new CustomDialogController({
+      builder: FavoriteFolderDialog({
+        folders: folders,
+        mode: 'move',
+        onFoldersChanged: (updated: FavoriteFolderItem[]) => {
+          this.favFolders = updated;
+        },
+        onConfirm: (folderId: string, folderName: string) => {
+          this.executeFavBatchMove(folderId, folderName);
+        }
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: true
+    });
+    this.favFolderDialog.open();
+  }
+
+  private async executeFavBatchMove(folderId: string, folderName: string): Promise<void> {
+    if (this.favBatchBusy) return;
+    let targets: string[] = Array.from(this.favSelectedIds);
+    this.favBatchBusy = true;
+    let failed = 0;
+    for (let id of targets) {
+      try {
+        let res = await this.apiService.moveFavoriteToFolder(id, folderId);
+        if (res.status && res.status !== 'ok') {
+          failed++;
+        }
+      } catch (err) {
+        console.warn('[ProfilePage] batch move error:', JSON.stringify(err));
+        failed++;
+      }
+    }
+    this.favBatchBusy = false;
+    await AlbumDao.clearFeedPrefix(`fav:${this.loadedUsername}:`);
+    this.exitFavSelectMode();
+    this.favCurrentPage = 1;
+    this.favHasMore = true;
+    this.favAlbums = [];
+    await this.loadFavorites(true);
+    let okCount = targets.length - failed;
+    if (failed === 0) {
+      this.getUIContext().getPromptAction().showToast({
+        message: `已将 ${okCount} 部漫画移动至「${folderName}」`,
+        duration: 2000
+      });
+    } else {
+      this.getUIContext().getPromptAction().showToast({
+        message: `${okCount} 部移动成功，${failed} 部失败`,
+        duration: 2000
+      });
+    }
+  }
+
+  private async onFavBatchRemoveClick(): Promise<void> {
+    if (this.favBatchBusy) return;
+    if (this.favSelectedIds.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: '请先选择要移出的漫画', duration: 2000 });
+      return;
+    }
+    let count = this.favSelectedIds.size;
+    let ok = await this.confirmDialog('取消收藏', `确定将选中的 ${count} 部漫画移出收藏夹吗？`, '移出');
+    if (!ok) return;
+
+    let targets: string[] = Array.from(this.favSelectedIds);
+    this.favBatchBusy = true;
+    let failed = new Set<string>();
+    for (let id of targets) {
+      try {
+        let res = await this.apiService.addFavorite(id);
+        if (res.status !== 'ok') {
+          failed.add(id);
+        } else {
+          await AlbumDao.setFavorite(Number(id), false);
+        }
+      } catch (err) {
+        console.warn('[ProfilePage] batch remove fav error:', JSON.stringify(err));
+        failed.add(id);
+      }
+    }
+    this.favBatchBusy = false;
+    this.favAlbums = this.favAlbums.filter((a: AlbumViewModel) => {
+      let key = String(a.id);
+      return targets.indexOf(key) === -1 || failed.has(key);
+    });
+    await AlbumDao.clearFeedPrefix(`fav:${this.loadedUsername}:`);
+    this.favCurrentPage = 1;
+    if (failed.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: `已移出 ${count} 部收藏`, duration: 2000 });
+      this.exitFavSelectMode();
+    } else {
+      this.getUIContext().getPromptAction().showToast({
+        message: `${count - failed.size} 部已移出，${failed.size} 部失败`,
+        duration: 2000
+      });
+      this.favSelectedIds = new Set<string>(failed);
+    }
+  }
+
+  /** 观看历史在库里的分页前缀（按账号隔离） */
+  private watchPrefix(): string {
+    return `watch:${this.loadedUsername}:p`;
+  }
+
+  /** 从库里读出全部已落库的历史页并渲染 */
+  private async renderWatchFromStore(): Promise<boolean> {
+    let snapshots = await AlbumDao.loadFeedPages(this.watchPrefix());
+    let albums: AlbumViewModel[] = [];
+    this.watchLocalUpdatedAt = 0;
+    for (let snapshot of snapshots) {
+      this.watchLocalUpdatedAt = Math.max(this.watchLocalUpdatedAt, snapshot.updatedAt);
+      if (snapshot.sections.length === 0) continue;
+      for (let album of snapshot.sections[0].albums) {
+        albums.push(AlbumViewModel.fromAlbum(album,
+          this.apiService.coverSource(album.id, '_3x4', album.imageName)));
+      }
+    }
+    // 本地读不到历史时保留屏上列表，旧内容留到新数据落库
+    if (albums.length > 0) {
+      this.watchAlbums = albums;
+      this.watchTotal = albums.length;
+    }
+    return albums.length > 0;
+  }
+
+  /** 收藏 / 历史本地数据是否过期（间隔与开关都由设置页控制） */
+  private isFavStale(): boolean {
+    return Date.now() - this.favLocalUpdatedAt > CacheManager.feedTtlMs();
+  }
+
+  private isWatchStale(): boolean {
+    return Date.now() - this.watchLocalUpdatedAt > CacheManager.feedTtlMs();
+  }
+
+  onFeedRefreshTick(): void {
+    if (!this.isLoggedIn) return;
+    this.favCurrentPage = 1;
+    this.favHasMore = true;
+    this.loadFavorites(true);
+    this.loadWatchHistory();
+  }
+
+  /**
+   * 下拉刷新：收藏与历史都从第一页重拉。
+   * 未登录时没有可刷新的数据，直接收掉指示器，不发请求。
+   * 与首页同款：不清 favAlbums / watchAlbums，也不置 favIsLoading / watchIsLoading，
+   * 旧内容留在屏上，落库后由 renderXxxFromStore 整体替换。
+   */
+  private async pullRefresh(): Promise<void> {
+    if (!this.isLoggedIn || this.isPulling) {
+      this.isRefreshing = false;
+      return;
+    }
+    this.isPulling = true;
+    let failed = true;
+    try {
+      let favPrefix = this.favPrefix();
+      // 旧分页不再对应这份收藏夹，整批作废后只重拉第一页
+      await AlbumDao.clearFeedPrefix(favPrefix);
+      this.repo.clearType('favoriteFeed');
+      let favSnap = await this.repo.get<MoreFeedSnapshot>('favoriteFeed',
+        `${favPrefix}1`, DataPolicy.RefreshBlocking);
+      if (favSnap !== null) {
+        this.favTotal = favSnap.total;
+        this.favCurrentPage = 1;
+        this.favHasMore = favSnap.albums.length >= PAGE_SIZE_FAVORITE;
+        await this.renderFavoritesFromStore();
+        failed = false;
+      }
+
+      let watchPrefix = this.watchPrefix();
+      await AlbumDao.clearFeedPrefix(watchPrefix);
+      this.repo.clearType('watchFeed');
+      let watchSnap = await this.repo.get<MoreFeedSnapshot>('watchFeed',
+        `${watchPrefix}1`, DataPolicy.RefreshBlocking);
+      if (watchSnap !== null) {
+        this.watchCurrentPage = 1;
+        this.watchHasMore = watchSnap.albums.length > 0;
+        await this.renderWatchFromStore();
+        failed = false;
+      }
+      if (failed) {
+        ErrorCenter.toast('刷新失败，已保留本地内容');
+      }
+    } catch (err) {
+      console.error('[ProfilePage] pull refresh error:', JSON.stringify(err));
+      ErrorCenter.toast('刷新失败，已保留本地内容');
+    } finally {
+      this.isPulling = false;
+      this.isRefreshing = false;
+    }
+  }
+
+  async loadWatchHistory(): Promise<void> {
+    if (this.watchIsFetching) return;
+    this.watchIsFetching = true;
+    this.watchLoadFailed = false;
+    let prefix = this.watchPrefix();
+    let page = this.watchCurrentPage;
+    // 首屏无内容 → 全屏加载态；翻页 → 底部加载条；过期重拉 → 静默替换
+    this.watchIsLoading = this.watchAlbums.length === 0 || page > 1;
+    try {
+      // 1. 本地优先
+      if (page === 1) {
+        let hasLocal = await this.renderWatchFromStore();
+        if (hasLocal && !this.isWatchStale()) {
+          let pages = await AlbumDao.feedPageNumbers(prefix);
+          this.watchCurrentPage = pages.length > 0 ? pages[pages.length - 1] : 1;
+          return;
+        }
+        if (hasLocal) {
+          // 过期：旧分页作废回第一页重拉，不清 watchAlbums，避免整页闪成加载态
+          await AlbumDao.clearFeedPrefix(prefix);
+          this.watchCurrentPage = 1;
+          page = 1;
+        }
+      }
+      // 2. repository 决定读本地还是联网：本地有就直接返回，没有才下载落库
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('watchFeed',
+        `${prefix}${page}`, DataPolicy.LoadIfMissing);
+      if (snapshot === null) {
+        return;
+      }
+      await this.renderWatchFromStore();
+      // 无新数据时停止加载
+      this.watchHasMore = snapshot.albums.length > 0;
+      // 第一页确认空（没有任何历史）→ 清屏显空态
+      if (page === 1 && snapshot.albums.length === 0) {
+        this.watchAlbums = [];
+      }
+    } catch (err) {
+      console.error('[ProfilePage] loadWatchHistory error:', JSON.stringify(err));
+      this.watchLoadFailed = true;
+    } finally {
+      this.watchIsFetching = false;
+      this.watchIsLoading = false;
+      // 本地计算历史总数
+      this.watchTotal = this.watchAlbums.length;
+    }
+  }
+
+  loadMoreWatch(): void {
+    if (this.watchIsFetching || !this.watchHasMore) return;
+    this.watchCurrentPage++;
+    this.loadWatchHistory();
+  }
+
+  // ─── 历史管理态（长按多选删除） ───
+
+  /** 长按进入历史管理态，并自动选中长按项 */
+  enterWatchSelectMode(albumId: number): void {
+    if (this.watchSelectMode) return;
+    this.watchSelectMode = true;
+    this.watchSelectedIds = new Set<string>([String(albumId)]);
+  }
+
+  /** 退出管理态：清选中 */
+  exitWatchSelectMode(): void {
+    if (!this.watchSelectMode) return;
+    this.watchSelectMode = false;
+    this.watchSelectedIds = new Set<string>();
+  }
+
+  /** 管理态下点卡片：切换选中（重新赋值 Set 确保触发刷新） */
+  toggleWatchSelected(albumId: number): void {
+    let key = String(albumId);
+    let next = new Set<string>(this.watchSelectedIds);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    this.watchSelectedIds = next;
+  }
+
+  /** 管理态胶囊层：全屏包装（Transparent 不拦空白区点击），胶囊悬浮于 HdsTabs 上方居中 */
+  @Builder
+  watchGripCapsuleLayer() {
+    Stack() {
+      Row() {
+        this.watchCapsuleButton($r('sys.symbol.trash'), '删除', '#FF5A5F',
+          (): void => { this.onWatchDeleteClick(); })
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .height(30)
+          .color($r('sys.color.comp_divider'))
+        this.watchCapsuleButton($r('sys.symbol.xmark'), '取消', $r('app.color.text_primary'),
+          (): void => { this.exitWatchSelectMode(); })
+      }
+      .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+      .borderRadius(34)
+      .backgroundBlurStyle(BlurStyle.Thin)
+      .backgroundColor('#33000000')
+      // 删除请求进行中禁用整颗胶囊，防并发第二轮删除/中途退出
+      .enabled(!this.isDeleting)
+      .opacity(this.isDeleting ? 0.5 : 1)
+      // 吸收胶囊缝隙（分隔线/内边距）点击，防穿透误触下层列表
+      .onClick(() => {})
+      // 「光在胶囊内」：顶缘白光泽渐隐 + 发丝描边，静态属性
+      .linearGradient({
+        angle: 180,
+        colors: [['#1FFFFFFF', 0], ['#00FFFFFF', 0.4]]
+      })
+      .border({ width: 0.5, color: '#1AFFFFFF' })
+      // 居中（Stack Bottom 对齐默认水平居中），上抬 HdsTabs 悬浮栏总占用 + 8vp 间隔
+      .offset({ y: -92 })
+      // 出现/退出转场：淡入并自底部上滑
+      .transition(TransitionEffect.OPACITY
+        .combine(TransitionEffect.translate({ y: 60 }))
+        .animation({ duration: 250, curve: Curve.EaseInOut }))
+    }
+    .width('100%')
+    .height('100%')
+    .alignContent(Alignment.Bottom)
+    .hitTestBehavior(HitTestMode.Transparent)
+  }
+
+  @Builder
+  watchCapsuleButton(icon: Resource, label: string, color: ResourceColor, action: () => void) {
+    Column() {
+      SymbolGlyph(icon)
+        .fontSize(20)
+        .fontColor([color])
+      Text(label)
+        .fontSize(11)
+        .fontColor(color)
+        .margin({ top: 2 })
+    }
+    .width(60)
+    .height(48)
+    .justifyContent(FlexAlign.Center)
+    .onClick(() => action())
+  }
+
+  /** 确认弹窗（统一走 UIContext 形态）：返回是否点击了确认键 */
+  private async confirmDialog(title: string, message: string, confirmText: string): Promise<boolean> {
+    try {
+      let result = await this.getUIContext().getPromptAction().showDialog({
+        title: title,
+        message: message,
+        buttons: [
+          { text: '取消', color: '#999999' },
+          { text: confirmText, color: '#FF5A5F' }
+        ]
+      });
+      return result.index === 1;
+    } catch (err) {
+      console.warn('[ProfilePage] dialog dismissed:', JSON.stringify(err));
+      return false;
+    }
+  }
+
+  /** 胶囊删除钮：确认后逐条调删除接口；部分失败时保留管理态与剩余选中 */
+  async onWatchDeleteClick(): Promise<void> {
+    if (this.isDeleting) return;
+    if (this.watchSelectedIds.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: '请先选择要删除的记录', duration: 2000 });
+      return;
+    }
+    let count = this.watchSelectedIds.size;
+    let ok = await this.confirmDialog('删除观看记录', `确定删除选中的 ${count} 条观看记录吗？删除后不可恢复。`, '删除');
+    if (!ok) return;
+
+    // 快照待删集合：循环/过滤全程基于快照，不读实时选中态（防循环中被取消导致失真）
+    let targets: string[] = Array.from(this.watchSelectedIds);
+    this.isDeleting = true;
+    let failed = new Set<string>();
+    for (let id of targets) {
+      try {
+        await this.apiService.watchListUpdate(id);
+      } catch (err) {
+        console.error('[ProfilePage] deleteWatchRecord error:', JSON.stringify(err));
+        failed.add(id);
+      }
+    }
+    this.isDeleting = false;
+
+    // 从列表移除删除成功的项，删除失败的保留（判断基于 targets 快照）
+    this.watchAlbums = this.watchAlbums.filter((a: AlbumViewModel) => {
+      let key = String(a.id);
+      return targets.indexOf(key) === -1 || failed.has(key);
+    });
+    this.watchTotal = this.watchAlbums.length;
+
+    // 服务端已变更：作废本地历史分页，下次读取重新联网拉取
+    await AlbumDao.clearFeedPrefix(this.watchPrefix());
+    this.watchCurrentPage = 1;
+
+    if (failed.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: `已删除 ${count} 条观看记录`, duration: 2000 });
+      this.exitWatchSelectMode();
+    } else {
+      this.getUIContext().getPromptAction().showToast({
+        message: `${count - failed.size} 条已删除，${failed.size} 条删除失败`,
+        duration: 2000
+      });
+      // 仅保留失败项的选中态，可重试
+      this.watchSelectedIds = new Set<string>(failed);
+    }
+  }
+
+  buildAvatarUrl(): string {
+    let photo = this.apiService.getUserSession().photo;
+    if (!photo) return '';
+    let domain = this.apiService.getImageDomain();
+    return `https://${domain}/media/users/${photo}`;
+  }
+
+  onAlbumClick(album: AlbumViewModel): void {
+    navPush('AlbumDetailPage', { albumId: album.id, albumName: album.name } as AlbumDetailParams);
+  }
+
+  build() {
+    Navigation(this.pathStack) {
+      NavDestination() {
+        Refresh({ refreshing: $$this.isRefreshing }) {
+    Scroll(this.outerScroller) {
+      Column() {
+        if (this.isLoggedIn) {
+          // ── 已登录状态 ──
+
+          // 账号信息栏（紧凑）：头像居左，昵称/等级纵向排列并与头像居中对齐，右缘箭头；整行点击进入账号管理
+          Row() {
+            if (this.buildAvatarUrl()) {
+              Image(this.buildAvatarUrl())
+                .width(52)
+                .height(52)
+                .borderRadius(26)
+                .objectFit(ImageFit.Cover)
+                .backgroundColor($r('app.color.bg_secondary'))
+            } else {
+              Image($r('app.media.ic_head'))
+                .width(52)
+                .height(52)
+                .borderRadius(26)
+                .objectFit(ImageFit.Cover)
+                .backgroundColor($r('app.color.bg_secondary'))
+            }
+
+            Column() {
+              Text(this.apiService.getUserSession().username)
+                .fontSize(17)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+              Text(`Lv.${this.apiService.getUserSession().level} · ${this.apiService.getUserSession().levelName}`)
+                .fontSize(12)
+                .fontColor($r('app.color.text_tertiary'))
+                .margin({ top: 3 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .margin({ left: 12 })
+            .layoutWeight(1)
+
+            SymbolGlyph($r('sys.symbol.chevron_right'))
+              .fontSize(18)
+              .fontColor([$r('app.color.text_disabled')])
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+          .backgroundColor($r('app.color.bg_card'))
+          .borderRadius(12)
+          .margin({ top: 16 })
+          .onClick(() => this.onOpenAccountManage())
+
+          // ── 下载管理入口 ──
+          this.DownloadEntryCard()
+
+          // ── 设置入口 ──
+          this.SettingsEntryCard()
+
+          // ── 收藏/历史列表 ──
+          Tabs({ controller: this.tabsController, barPosition: BarPosition.Start }) {
+            // 收藏 Tab
+            TabContent() {
+              Stack() {
+              List() {
+                ListItem() {
+                  Column() {
+                    // 收藏夹标签
+                    if (this.favFolders.length > 0) {
+                      Scroll() {
+                        Row() {
+                          Text('全部')
+                            .fontSize(13)
+                            .fontColor(this.favCurrentFolderId === '0' ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+                            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                            .backgroundColor(this.favCurrentFolderId === '0' ? $r('app.color.brand') : $r('app.color.bg_page'))
+                            .borderRadius(14)
+                            .margin({ right: 8 })
+                            .onClick(() => this.onFolderChange('0'))
+
+                          ForEach(this.favFolders, (folder: FavoriteFolderItem) => {
+                            Text(folder.name)
+                              .fontSize(13)
+                              .fontColor(this.favCurrentFolderId === folder.FID ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+                              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                              .backgroundColor(this.favCurrentFolderId === folder.FID ? $r('app.color.brand') : $r('app.color.bg_page'))
+                              .borderRadius(14)
+                              .margin({ right: 8 })
+                              .onClick(() => this.onFolderChange(folder.FID))
+                          }, (folder: FavoriteFolderItem) => `${folder.FID}|${this.favCurrentFolderId === folder.FID ? 1 : 0}`)
+                        }
+                        .padding({ left: 16, right: 16, top: 12, bottom: 6 })
+                      }
+                      .width('100%')
+                      .scrollable(ScrollDirection.Horizontal)
+                      .scrollBar(BarState.Off)
+                    }
+
+                    // 收藏工具栏：总数 + 排序切换 + 文件夹管理
+                    Row({ space: 8 }) {
+                      Text(this.favTotal > 0 ? `共 ${this.favTotal} 部` : '我的收藏')
+                        .fontSize(12)
+                        .fontColor($r('app.color.text_tertiary'))
+                        .layoutWeight(1)
+
+                      Row({ space: 4 }) {
+                        Text(this.favOrder === 'mr' ? '按收藏时间' : '按更新时间')
+                          .fontSize(12)
+                          .fontColor($r('app.color.text_secondary'))
+                        SymbolGlyph($r('sys.symbol.chevron_down'))
+                          .fontSize(12)
+                          .fontColor([$r('app.color.text_tertiary')])
+                      }
+                      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                      .backgroundColor($r('app.color.bg_card'))
+                      .borderRadius(12)
+                      .onClick(() => this.onFavOrderToggle())
+
+                      Row({ space: 4 }) {
+                        SymbolGlyph($r('sys.symbol.gearshape'))
+                          .fontSize(12)
+                          .fontColor([$r('app.color.text_secondary')])
+                        Text('文件夹')
+                          .fontSize(12)
+                          .fontColor($r('app.color.text_secondary'))
+                      }
+                      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                      .backgroundColor($r('app.color.bg_card'))
+                      .borderRadius(12)
+                      .onClick(() => this.openFolderManageDialog())
+                    }
+                    .width('100%')
+                    .padding({ left: 16, right: 16, top: 6, bottom: 6 })
+
+                    // 收藏列表
+                    if (this.favAlbums.length === 0 && this.favIsLoading) {
+                      Column() {
+                        LoadingProgress().width(40).height(40).color($r('app.color.brand'))
+                        Text('加载中...').fontSize(14).fontColor($r('app.color.text_tertiary')).margin({ top: 12 })
+                      }
+                      .width('100%')
+                      .height(300)
+                      .justifyContent(FlexAlign.Center)
+                    } else if (this.favAlbums.length === 0 && this.favLoadFailed) {
+                      Column() {
+                        Text('加载失败').fontSize(16).fontColor($r('app.color.text_tertiary'))
+                        Button('重新加载')
+                          .fontSize(14)
+                          .fontColor($r('app.color.text_on_accent'))
+                          .backgroundColor($r('app.color.brand'))
+                          .borderRadius(18)
+                          .padding({ left: 24, right: 24 })
+                          .height(36)
+                          .margin({ top: 16 })
+                          .onClick(() => this.loadFavorites())
+                      }
+                      .width('100%')
+                      .height(200)
+                      .justifyContent(FlexAlign.Center)
+                    } else if (this.favAlbums.length === 0) {
+                      Column() {
+                        Text('暂无收藏').fontSize(16).fontColor($r('app.color.text_tertiary'))
+                      }
+                      .width('100%')
+                      .height(200)
+                      .justifyContent(FlexAlign.Center)
+                    } else {
+                      Grid() {
+                        ForEach(this.favAlbums, (album: AlbumViewModel) => {
+                          GridItem() {
+                            this.FavAlbumCard(album, this.favSelectMode, this.favSelectedIds.has(String(album.id)))
+                          }
+                          .onClick(() => {
+                            if (this.favSelectMode) {
+                              this.toggleFavSelected(album.id);
+                            } else {
+                              this.onAlbumClick(album);
+                            }
+                          })
+                          .gesture(LongPressGesture({ repeat: false, duration: 500 })
+                            .onAction(() => this.enterFavSelectMode(album.id)))
+                        }, (album: AlbumViewModel) =>
+                          `${album.id}|${this.favSelectMode ? 1 : 0}|${this.favSelectedIds.has(String(album.id)) ? 1 : 0}`)
+                      }
+                      .columnsTemplate(this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr')
+                      .columnsGap(10)
+                      .rowsGap(10)
+                      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+                    }
+
+                    // 收藏加载更多（自动加载）
+                    if (this.favIsLoading && this.favAlbums.length > 0) {
+                      Row() {
+                        LoadingProgress().width(20).height(20).color($r('app.color.brand'))
+                        Text('加载中...').fontSize(12).fontColor($r('app.color.text_tertiary')).margin({ left: 6 })
+                      }
+                      .width('100%').justifyContent(FlexAlign.Center)
+                      .padding({ top: 12, bottom: 20 })
+                    }
+                    if (this.favLoadFailed && this.favAlbums.length > 0) {
+                      Row() {
+                        Text('加载失败').fontSize(12).fontColor($r('app.color.text_tertiary'))
+                        Text('重新加载').fontSize(12).fontColor($r('app.color.brand')).margin({ left: 12 })
+                      }
+                      .width('100%').justifyContent(FlexAlign.Center)
+                      .padding({ top: 12, bottom: 20 })
+                      .onClick(() => this.loadFavorites())
+                    }
+                    if (!this.favHasMore && this.favAlbums.length > 0) {
+                      Text('没有更多了').fontSize(12).fontColor($r('app.color.text_disabled'))
+                        .width('100%').textAlign(TextAlign.Center)
+                        .padding({ top: 8, bottom: 20 })
+                    }
+                  }
+                  .width('100%')
+                  .padding({ bottom: this.bottomSafeHeight + 100 })
+                }
+              }
+              .width('100%')
+              // 撑满 TabContent（Stack）高度；否则收藏只有一两条时列表高度=内容高，会被 Stack 居中
+              .height('100%')
+              .nestedScroll({
+                scrollForward: NestedScrollMode.PARENT_FIRST,
+                scrollBackward: NestedScrollMode.SELF_FIRST
+              })
+              .onReachEnd(() => {
+                if (this.favHasMore && !this.favIsFetching) {
+                  this.favCurrentPage++;
+                  this.loadFavorites();
+                }
+              })
+
+                if (this.favSelectMode) {
+                  this.favGripCapsuleLayer()
+                }
+              }
+              .width('100%')
+              .height('100%')
+              .alignContent(Alignment.Bottom)
+              .onVisibleAreaChange([0.0, 0.1], (isVisible: boolean) => {
+                if (!isVisible) {
+                  this.exitFavSelectMode();
+                }
+              })
+            }
+            .tabBar('收藏')
+
+            // 历史 Tab
+            TabContent() {
+              Stack() {
+                List() {
+                ListItem() {
+                  Column() {
+                    // 历史列表
+                    if (this.watchAlbums.length === 0 && this.watchIsLoading) {
+                      Column() {
+                        LoadingProgress().width(40).height(40).color($r('app.color.brand'))
+                        Text('加载中...').fontSize(14).fontColor($r('app.color.text_tertiary')).margin({ top: 12 })
+                      }
+                      .width('100%')
+                      .height(300)
+                      .justifyContent(FlexAlign.Center)
+                    } else if (this.watchAlbums.length === 0 && this.watchLoadFailed) {
+                      Column() {
+                        Text('加载失败').fontSize(16).fontColor($r('app.color.text_tertiary'))
+                        Button('重新加载')
+                          .fontSize(14)
+                          .fontColor($r('app.color.text_on_accent'))
+                          .backgroundColor($r('app.color.brand'))
+                          .borderRadius(18)
+                          .padding({ left: 24, right: 24 })
+                          .height(36)
+                          .margin({ top: 16 })
+                          .onClick(() => this.loadWatchHistory())
+                      }
+                      .width('100%')
+                      .height(200)
+                      .justifyContent(FlexAlign.Center)
+                    } else if (this.watchAlbums.length === 0) {
+                      Column() {
+                        Text('暂无观看记录').fontSize(16).fontColor($r('app.color.text_tertiary'))
+                      }
+                      .width('100%')
+                      .height(200)
+                      .justifyContent(FlexAlign.Center)
+                    } else {
+                      Grid() {
+                        ForEach(this.watchAlbums, (album: AlbumViewModel) => {
+                          GridItem() {
+                            this.FavAlbumCard(album, this.watchSelectMode, this.watchSelectedIds.has(String(album.id)))
+                          }
+                          .onClick(() => {
+                            // 管理态下整个卡片区域（含复选框）都是选择热区；常态下进详情
+                            if (this.watchSelectMode) {
+                              this.toggleWatchSelected(album.id);
+                            } else {
+                              this.onAlbumClick(album);
+                            }
+                          })
+                          .gesture(LongPressGesture({ repeat: false, duration: 500 })
+                            .onAction(() => this.enterWatchSelectMode(album.id)))
+                        }, (album: AlbumViewModel) =>
+                          // 管理态/选中态编入键值：@Builder 按值传参不随 @State 刷新，
+                          // 靠键值变化触发 GridItem 重建（下载管理页同款解法）
+                          `${album.id}|${this.watchSelectMode ? 1 : 0}|${this.watchSelectedIds.has(String(album.id)) ? 1 : 0}`)
+                      }
+                      .columnsTemplate(this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr')
+                      .columnsGap(10)
+                      .rowsGap(10)
+                      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+                    }
+
+                    // 历史加载更多（自动加载）
+                    if (this.watchIsLoading && this.watchAlbums.length > 0) {
+                      Row() {
+                        LoadingProgress().width(20).height(20).color($r('app.color.brand'))
+                        Text('加载中...').fontSize(12).fontColor($r('app.color.text_tertiary')).margin({ left: 6 })
+                      }
+                      .width('100%').justifyContent(FlexAlign.Center)
+                      .padding({ top: 12, bottom: 20 })
+                    }
+                    if (this.watchLoadFailed && this.watchAlbums.length > 0) {
+                      Row() {
+                        Text('加载失败').fontSize(12).fontColor($r('app.color.text_tertiary'))
+                        Text('重新加载').fontSize(12).fontColor($r('app.color.brand')).margin({ left: 12 })
+                      }
+                      .width('100%').justifyContent(FlexAlign.Center)
+                      .padding({ top: 12, bottom: 20 })
+                      .onClick(() => this.loadWatchHistory())
+                    }
+                    if (!this.watchHasMore && this.watchAlbums.length > 0) {
+                      Text('没有更多了').fontSize(12).fontColor($r('app.color.text_disabled'))
+                        .width('100%').textAlign(TextAlign.Center)
+                        .padding({ top: 8, bottom: 20 })
+                    }
+                  }
+                  .width('100%')
+                  .padding({ bottom: this.bottomSafeHeight + 100 })
+                }
+              }
+              .width('100%')
+              .height('100%')
+              .nestedScroll({
+                scrollForward: NestedScrollMode.PARENT_FIRST,
+                scrollBackward: NestedScrollMode.SELF_FIRST
+              })
+              .onReachEnd(() => {
+                if (this.watchHasMore && !this.watchIsFetching) {
+                  this.loadMoreWatch();
+                }
+              })
+
+                // 管理态胶囊层：条件渲染保证退出管理态时热区一并移除；
+                // 包装层 Transparent 不拦截空白区点击，落到下层列表
+                if (this.watchSelectMode) {
+                  this.watchGripCapsuleLayer()
+                }
+              }
+              .width('100%')
+              .height('100%')
+              .alignContent(Alignment.Bottom)
+              // 个人中心被切走/滚出视口即退出管理态（覆盖外层 HdsTabs 切换场景）
+              .onVisibleAreaChange([0.0, 0.1], (isVisible: boolean) => {
+                if (!isVisible) {
+                  this.exitWatchSelectMode();
+                }
+              })
+            }
+            .tabBar('历史')
+          }
+          .width('100%')
+          .margin({ top: 12 })
+          .onAppear(() => {
+            if (this.isLoggedIn) {
+              // 切回收藏 tab 只做一次静默校验，不清列表，避免整页闪成加载态
+              this.favCurrentPage = 1;
+              this.favHasMore = true;
+              this.favNeedLoad = true;
+              this.loadFavorites();
+            }
+          })
+          .onChange(() => {
+            // 离开历史/收藏 Tab 时退出管理态（胶囊随 TabContent 隐藏收尾）
+            this.exitWatchSelectMode();
+            this.exitFavSelectMode();
+          })
+        } else {
+          // ── 未登录状态 ──
+
+          Row() {
+            SymbolGlyph($r('sys.symbol.person'))
+              .fontSize(48)
+              .fontColor([$r('app.color.text_disabled')])
+
+            Column() {
+              Text('未登录')
+                .fontSize(17)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+              Text('点击登录以同步收藏')
+                .fontSize(13)
+                .fontColor($r('app.color.text_tertiary'))
+                .margin({ top: 2 })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .margin({ left: 14 })
+            .layoutWeight(1)
+
+            SymbolGlyph($r('sys.symbol.chevron_right'))
+              .fontSize(20)
+              .fontColor([$r('app.color.text_disabled')])
+          }
+          .width('100%')
+          .padding({ left: 20, right: 20, top: 24, bottom: 20 })
+          .backgroundColor($r('app.color.bg_card'))
+          .borderRadius(12)
+          .margin({ top: 16 })
+          .onClick(() => this.onLogin())
+
+          // ── 下载管理入口 ──
+          this.DownloadEntryCard()
+
+          // ── 设置入口 ──
+          this.SettingsEntryCard()
+        }
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: this.topSafeHeight + 64 })
+    }
+    .width('100%')
+    .height('100%')
+    // 未登录时内容不足一屏，Scroll 默认会垂直居中，这里显式顶部对齐
+    .align(Alignment.Top)
+    .scrollBar(BarState.Off)
+    .backgroundColor($r('app.color.bg_page'))
+    }
+    .onRefreshing(() => {
+      this.pullRefresh();
+    })
+    .width('100%')
+    .height('100%')
+      }
+      .hideTitleBar(true)
+    }
+    .hideTitleBar(true)
+    .mode(NavigationMode.Stack)
+    .width('100%')
+    .height('100%')
+  }
+
+  /** 下载管理入口卡片：与设置入口同款式，置于设置上方（下载功能无需登录） */
+  @Builder
+  DownloadEntryCard() {
+    Row() {
+      SymbolGlyph($r('sys.symbol.download'))
+        .fontSize(20)
+        .fontColor([$r('app.color.text_secondary')])
+
+      Text('下载管理')
+        .fontSize(15)
+        .fontColor($r('app.color.text_primary'))
+        .margin({ left: 10 })
+        .layoutWeight(1)
+
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(18)
+        .fontColor([$r('app.color.text_disabled')])
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius(12)
+    .margin({ top: 12 })
+    .onClick(() => this.onOpenDownloads())
+  }
+
+  /** 设置入口卡片：黑白模式、清理缓存等设置项已统一迁入设置页 */
+  @Builder
+  SettingsEntryCard() {
+    Row() {
+      SymbolGlyph($r('sys.symbol.gearshape'))
+        .fontSize(20)
+        .fontColor([$r('app.color.text_secondary')])
+
+      Text('设置')
+        .fontSize(15)
+        .fontColor($r('app.color.text_primary'))
+        .margin({ left: 10 })
+        .layoutWeight(1)
+
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(18)
+        .fontColor([$r('app.color.text_disabled')])
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius(12)
+    .margin({ top: 12 })
+    .onClick(() => this.onOpenSettings())
+  }
+
+  /**
+   * 收藏/历史共用卡片。
+   * 历史管理态下 inSelectMode=true：选中时整封面叠半透明黑遮罩 + 居中白勾
+   * （视觉与下载管理页选择态同款），左上角复选框标识管理态与选中状态；
+   * 收藏 Tab 固定传 (false, false)，不进管理态。
+   */
+  @Builder
+  FavAlbumCard(album: AlbumViewModel, inSelectMode: boolean, selected: boolean) {
+    Column() {
+      // 封面容器定尺寸（与封面同比例）：遮罩层的百分比才有确定基准，否则会撑爆 Stack
+      Stack({ alignContent: Alignment.TopStart }) {
+        Image(album.coverUrl)
+          .width('100%')
+          .aspectRatio(0.72)
+          .objectFit(ImageFit.Cover)
+          .borderRadius({ topLeft: 8, topRight: 8 })
+          .backgroundColor($r('app.color.bg_secondary'))
+
+        if (inSelectMode && selected) {
+          // 选中态：整封面遮罩 + 居中白勾（下载管理页同款）
+          Column() {
+            SymbolGlyph($r('sys.symbol.checkmark_circle'))
+              .fontSize(26)
+              .fontColor([$r('app.color.text_on_accent')])
+          }
+          .width('100%')
+          .height('100%')
+          .borderRadius({ topLeft: 8, topRight: 8 })
+          .backgroundColor('#8C000000')
+          .justifyContent(FlexAlign.Center)
+        }
+
+        if (inSelectMode) {
+          Row() {
+            SymbolGlyph($r('sys.symbol.checkmark'))
+              .fontSize(12)
+              .fontColor([$r('app.color.text_on_accent')])
+              .opacity(selected ? 1 : 0)
+          }
+          .width(22)
+          .height(22)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(11)
+          .backgroundColor(selected ? $r('app.color.brand') : '#80000000')
+          .border({ width: 1.5, color: selected ? $r('app.color.brand') : '#E6FFFFFF' })
+          .margin({ left: 6, top: 6 })
+        }
+      }
+      .aspectRatio(0.72)
+      .constraintSize({ maxWidth: this.isTablet ? 200 : 180 })
+
+      Column() {
+        Text(album.name)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .lineHeight(18)
+          .constraintSize({ minHeight: 36 })
+          .align(Alignment.Top)
+
+        Row() {
+          Text(album.author)
+            .fontSize(11)
+            .fontColor($r('app.color.text_tertiary'))
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .margin({ top: 4 })
+      }
+      .width('100%')
+      .padding({ left: 8, right: 8, top: 6, bottom: 8 })
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius(8)
+    .border({ width: 2, color: selected ? $r('app.color.brand') : Color.Transparent })
+    .shadow({
+      radius: 4,
+      color: $r('app.color.scrim'),
+      offsetX: 0,
+      offsetY: 2
+    })
+  }
+}
+
+
+/** NavDestination 路由入口：与 TabContent 共用同一 ProfilePage 组件 */
+@Builder
+export function ProfilePageBuilder() {
+  NavDestination() {
+    ProfilePage()
+  }
+  .hideTitleBar(true)
+}
