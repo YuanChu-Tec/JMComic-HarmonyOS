@@ -38,8 +38,11 @@ export interface FeedSection {
 /** 首页推广分区（多分区，每段带服务器给的标题） */
 export const FEED_HOME_PROMOTE: string = 'home:promote';
 
-/** 首页最新上传（单分区，无标题） */
+/** 首页最新上传（单分区，无标题；旧键，迁移后仅保留兼容） */
 export const FEED_HOME_LATEST: string = 'home:latest';
+
+/** 最新上传分页列表标识，页键为 latest:p0、latest:p1... */
+export const FEED_LATEST: string = 'latest';
 
 /** 列表响应 → 单分区快照（首页最新、分类页、搜索、收藏、追番） */
 export function feedFromList(key: string, list: RespJmAlbumInfo[], total: number): Feed {

@@ -20,7 +20,7 @@ import {
 } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
 import { DataRepository, DataPolicy } from '../repository/DataRepository';
-import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
+import { HomeFeedSnapshot, MoreFeedProvider } from '../repository/HomeFeedProvider';
 import { MoreFeedSnapshot } from '../repository/FeedUtil';
 import {
   CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID
@@ -32,7 +32,7 @@ import {
   CATEGORY_NAME_MAP, ORDER_BY_LATEST, ORDER_MONTH_RANKING,
   ORDER_WEEK_RANKING, ORDER_DAY_RANKING, ORDER_BY_LIKE,
   ORDER_NAME_MAP, PAGE_SIZE_FAVORITE,
-  MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE,
+  SECTION_SOURCE_PROMOTE,
 } from '../common/Constants';
 import { HdsTabs, HdsTabsController, hdsMaterial } from '@kit.UIDesignKit';
 import { CommentItemComponent } from '../components/CommentItem';
@@ -41,7 +41,7 @@ import { AccountManager, ActiveCredentials } from '../services/AccountManager';
 import { ComicLibrary, CleanupRule } from '../services/ComicLibrary';
 import { ComicAlbum, CommentInfo, COMMENT_MODE_ALL, COMMENT_MODE_MANHUA, COMMENT_MODE_CHAT,
   COMMENT_MODE_NAME_MAP } from '../models/ComicAlbum';
-import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
+import { FEED_HOME_PROMOTE } from '../models/AlbumFeed';
 import { AlbumDao } from '../storage/AlbumDao';
 import { CoverInfoView } from '../components/CoverInfoView';
 import { navPush } from '../common/NavHelper';
@@ -62,12 +62,15 @@ interface PromoteSectionVM {
 export struct HomeView {
   @State sections: PromoteSectionVM[] = [];
   @State latestAlbums: JmAlbumInfo[] = [];
+  @State latestLoadingMore: boolean = false;
   @State isLoading: boolean = true;
   @State loadFailed: boolean = false;
   /** 下拉刷新指示器：只表示用户手动拉取中，与首屏 isLoading 分开 */
   @State isRefreshing: boolean = false;
   @State likedIds: Set<number> = new Set<number>();
   @State favoritedIds: Set<number> = new Set<number>();
+  /** Swiper 容器实测宽度，官方算法直接使用它 */
+  @State swiperWidth: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   /** 切回首页时递增：先渲染本地，再联网拉最新 */
   @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
@@ -75,8 +78,13 @@ export struct HomeView {
   private apiService: ApiService = ApiService.getInstance();
   private screenWidth: number =
     display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels;
+  private slidePadding: number = 8;
   /** 本地数据的落库时间，用来判断要不要刷新 */
   private localUpdatedAt: number = 0;
+  /** 最新上传分页游标 */
+  private nextLatestPage: number = 0;
+  private latestHasMore: boolean = true;
+  private latestLoadFailed: boolean = false;
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
 
@@ -92,7 +100,7 @@ export struct HomeView {
       let hasLocal = await this.renderFromStore();
       console.info(`[HomeView] hasLocal=${hasLocal}, updatedAt=${this.localUpdatedAt}, stale=${this.isStale()}`);
       this.isLoading = !hasLocal;
-      if (hasLocal && !this.isStale()) {
+      if (hasLocal && !this.isStale() && this.latestAlbums.length > 0) {
         return;
       }
       await this.refresh();
@@ -116,13 +124,40 @@ export struct HomeView {
 
   /** 从 repository 读并渲染，返回本地是否有可显示内容 */
   private async renderFromStore(): Promise<boolean> {
-    let latest = await this.repo.get<HomeFeedSnapshot>('homeFeed',
-      FEED_HOME_LATEST, DataPolicy.LocalOnly);
+    let latestAt = await this.loadLatestFromStore();
     let promote = await this.repo.get<HomeFeedSnapshot>('homeFeed',
       FEED_HOME_PROMOTE, DataPolicy.LocalOnly);
-    let hasData = this.applySnapshots(latest, promote);
+    let hasData = this.applyPromote(promote, latestAt);
     await this.loadCoverStates();
     return hasData;
+  }
+
+  /** 按页合并最新上传本地数据；返回最新一页的落库时间 */
+  private async loadLatestFromStore(): Promise<number> {
+    let prefix = MoreFeedProvider.latestPrefix();
+    let pages = await AlbumDao.feedPageNumbers(prefix);
+    let albums: JmAlbumInfo[] = [];
+    let seen = new Set<number>();
+    let updatedAt = 0;
+    for (let page of pages) {
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('moreFeed',
+        `${prefix}${page}`, DataPolicy.LocalOnly);
+      if (snapshot === null) {
+        continue;
+      }
+      updatedAt = Math.max(updatedAt, snapshot.updatedAt);
+      for (let album of snapshot.albums) {
+        if (album.id > 0 && !seen.has(album.id)) {
+          seen.add(album.id);
+          albums.push(album);
+        }
+      }
+    }
+    this.latestAlbums = albums;
+    this.nextLatestPage = pages.length > 0 ? pages[pages.length - 1] + 1 : 0;
+    this.latestHasMore = true;
+    this.latestLoadFailed = false;
+    return updatedAt;
   }
 
   /** 从本地专辑库恢复点赞/收藏状态，让首页四角与详情页一致 */
@@ -162,15 +197,8 @@ export struct HomeView {
     this.favoritedIds = favorited;
   }
 
-  /** 快照 → 页面状态；latest 单分区，promote 多分区 */
-  private applySnapshots(
-    latest: HomeFeedSnapshot | null,
-    promote: HomeFeedSnapshot | null
-  ): boolean {
-    let latestAlbums: JmAlbumInfo[] = [];
-    if (latest !== null && latest.sections.length > 0) {
-      latestAlbums = latest.sections[0].albums;
-    }
+  /** promote 快照 → 页面状态；latest 由分页读取单独维护 */
+  private applyPromote(promote: HomeFeedSnapshot | null, latestAt: number): boolean {
     let sections: PromoteSectionVM[] = [];
     if (promote !== null) {
       for (let section of promote.sections) {
@@ -182,22 +210,27 @@ export struct HomeView {
         } as PromoteSectionVM);
       }
     }
-    this.latestAlbums = latestAlbums;
     this.sections = sections;
-    let latestAt = latest !== null ? latest.updatedAt : 0;
     let promoteAt = promote !== null ? promote.updatedAt : 0;
     this.localUpdatedAt = Math.max(latestAt, promoteAt);
-    return latestAlbums.length > 0 || sections.length > 0;
+    return this.latestAlbums.length > 0 || sections.length > 0;
   }
 
   /** 联网刷新：repository 负责下载并落库，这里只读回渲染 */
   private async refresh(): Promise<void> {
     try {
       let results = await Promise.all([
-        this.repo.get<HomeFeedSnapshot>('homeFeed', FEED_HOME_LATEST, DataPolicy.RefreshBlocking),
-        this.repo.get<HomeFeedSnapshot>('homeFeed', FEED_HOME_PROMOTE, DataPolicy.RefreshBlocking)
+        this.repo.get<MoreFeedSnapshot>('moreFeed',
+          MoreFeedProvider.latestPageKey(0), DataPolicy.RefreshBlocking),
+        this.repo.get<HomeFeedSnapshot>('homeFeed',
+          FEED_HOME_PROMOTE, DataPolicy.RefreshBlocking)
       ]);
-      if (!this.applySnapshots(results[0], results[1])) {
+      let latestFirst = results[0];
+      if (latestFirst !== null) {
+        await this.dropLatestPagesAfterFirst();
+      }
+      let latestAt = await this.loadLatestFromStore();
+      if (!this.applyPromote(results[1], latestAt)) {
         this.loadFailed = true;
       }
       await this.loadCoverStates();
@@ -207,6 +240,49 @@ export struct HomeView {
       this.loadFailed = this.latestAlbums.length === 0 && this.sections.length === 0;
     } finally {
       this.isLoading = false;
+    }
+  }
+
+  /** 首页刷新后，旧的最新后续页不再对应当前第一页 */
+  private async dropLatestPagesAfterFirst(): Promise<void> {
+    let prefix = MoreFeedProvider.latestPrefix();
+    let pages = await AlbumDao.feedPageNumbers(prefix);
+    for (let page of pages) {
+      if (page > 0) {
+        await AlbumDao.clearFeedPrefix(`${prefix}${page}`);
+      }
+    }
+    this.repo.clearType('moreFeed');
+  }
+
+  /** 触底加载最新上传下一页 */
+  private async loadMoreLatest(): Promise<void> {
+    if (this.isLoading || this.latestAlbums.length === 0) {
+      return;
+    }
+    if (this.latestLoadingMore || !this.latestHasMore || this.latestLoadFailed) {
+      return;
+    }
+    this.latestLoadingMore = true;
+    let page = this.nextLatestPage;
+    try {
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('moreFeed',
+        MoreFeedProvider.latestPageKey(page), DataPolicy.LoadIfMissing);
+      if (snapshot === null || snapshot.albums.length === 0) {
+        this.latestHasMore = false;
+        return;
+      }
+      let before = this.latestAlbums.length;
+      await this.loadLatestFromStore();
+      if (this.latestAlbums.length <= before) {
+        this.latestHasMore = false;
+      }
+      await this.loadCoverStates();
+    } catch (err) {
+      console.error('[HomeView] latest load more error:', JSON.stringify(err));
+      this.latestLoadFailed = true;
+    } finally {
+      this.latestLoadingMore = false;
     }
   }
 
@@ -228,19 +304,22 @@ export struct HomeView {
     this.isPulling = true;
     try {
       let results = await Promise.all([
-        this.repo.get<HomeFeedSnapshot>('homeFeed', FEED_HOME_LATEST, DataPolicy.RefreshBlocking),
-        this.repo.get<HomeFeedSnapshot>('homeFeed', FEED_HOME_PROMOTE, DataPolicy.RefreshBlocking)
+        this.repo.get<MoreFeedSnapshot>('moreFeed',
+          MoreFeedProvider.latestPageKey(0), DataPolicy.RefreshBlocking),
+        this.repo.get<HomeFeedSnapshot>('homeFeed',
+          FEED_HOME_PROMOTE, DataPolicy.RefreshBlocking)
       ]);
-      let latest = results[0];
+      let latestFirst = results[0];
       let promote = results[1];
-      if (latest === null && promote === null) {
+      if (latestFirst === null && promote === null) {
         this.showToast('刷新失败，已保留本地内容');
         return;
       }
-      // 源列表成员变了，分区「更多」的旧分页不再对应同一份列表
-      await AlbumDao.clearFeedPrefix(MORE_FEED_PREFIX);
-      this.repo.clearType('moreFeed');
-      this.applySnapshots(latest, promote);
+      if (latestFirst !== null) {
+        await this.dropLatestPagesAfterFirst();
+      }
+      let latestAt = await this.loadLatestFromStore();
+      this.applyPromote(promote, latestAt);
       await this.loadCoverStates();
     } catch (err) {
       console.error('[HomeView] pull refresh error:', JSON.stringify(err));
@@ -272,27 +351,44 @@ export struct HomeView {
         .fontColor([$r('app.color.text_tertiary')])
     }
     .alignItems(VerticalAlign.Center)
-    .padding({ left: 8, right: 8, top: 8, bottom: 8 })
     .onClick(() => this.onSectionMore(title, feedKey, sectionKey, source))
   }
 
   private getSlideWidth(): number {
-    // 官方首页容器近似全屏，直接按屏幕宽度三分片
-    return this.screenWidth / 3;
+    // 官方 Swiper 使用容器 clientWidth / slidesPerView
+    let width = this.swiperWidth > 0 ? this.swiperWidth : this.screenWidth;
+    return width / 3;
   }
 
   private getCardWidth(): number {
-    // 官方 img 声明 128x171，但 Tailwind 的 max-width:100% 会把宽度压到 slide 内容区
-    return Math.min(128, this.getTextWidth());
+    // 官方封面声明 128，且 max-width:100% 限制在 slide 内容区
+    return Math.min(128, this.getSlideWidth() - this.slidePadding * 2);
   }
 
   private getCoverHeight(): number {
     return 171;
   }
 
-  private getTextWidth(): number {
-    // 官方 SwiperSlide 使用 p-2：左右各 8vp
-    return this.getSlideWidth() - 16;
+  /** 最新上传三列网格：左右 padding 8 + 两道 8 间距 */
+  private getGridCardWidth(): number {
+    let width = this.swiperWidth > 0 ? this.swiperWidth : this.screenWidth;
+    return Math.max(0, (width - 32) / 3);
+  }
+
+  private buildLatestRows(): JmAlbumInfo[][] {
+    let rows: JmAlbumInfo[][] = [];
+    let row: JmAlbumInfo[] = [];
+    for (let album of this.latestAlbums) {
+      row.push(album);
+      if (row.length === 3) {
+        rows.push(row);
+        row = [];
+      }
+    }
+    if (row.length > 0) {
+      rows.push(row);
+    }
+    return rows;
   }
 
   private getWeeklyUpdateTitle(): string {
@@ -392,15 +488,13 @@ export struct HomeView {
       }
 
       Stack({ alignContent: Alignment.TopEnd }) {
-        if (album.category !== '') {
-          Text(album.category)
-            .fontSize(10)
-            .fontColor($r('app.color.text_on_accent'))
-            .backgroundColor($r('app.color.cover_category_bg'))
-            .borderRadius(2)
-            .padding({ left: 2, right: 2, top: 1, bottom: 1 })
-            .margin({ right: 8, top: 8 })
-        }
+        Text(album.category)
+          .fontSize(10)
+          .fontColor($r('app.color.text_on_accent'))
+          .backgroundColor($r('app.color.cover_category_bg'))
+          .borderRadius(2)
+          .padding({ left: 2, right: 2, top: 1, bottom: 1 })
+          .margin({ right: 8, top: 8 })
       }
       .width('100%')
       .height('100%')
@@ -454,15 +548,16 @@ export struct HomeView {
     Column() {
       Row() {
         Text(title)
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
+          .fontSize(16)
+          .fontWeight(FontWeight.Normal)
+          .lineHeight(24)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
 
         this.SectionMoreEntry(title, feedKey, sectionKey, source)
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 16, bottom: 10 })
+      .padding({ left: 8, right: 8, top: 8, bottom: 8 })
 
       Scroll() {
         Row() {
@@ -482,18 +577,83 @@ export struct HomeView {
               })
             }
             .width(this.getSlideWidth())
-            .padding({ left: 8, right: 8 })
+            .padding(this.slidePadding)
             .alignItems(HorizontalAlign.Start)
           }, (album: JmAlbumInfo) => {
             return `${album.id}`
           })
         }
-        .alignItems(VerticalAlign.Top)
       }
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
       .width('100%')
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        let w = Number(newArea.width);
+        if (w > 0 && Math.abs(w - this.swiperWidth) > 0.5) {
+          this.swiperWidth = w;
+        }
+      })
     }
+    .width('100%')
+    .backgroundColor($r('app.color.bg_card'))
+    .margin({ top: 12 })
+  }
+
+  @Builder
+  LatestGrid() {
+    Column({ space: 8 }) {
+      Text('最新上架')
+        .fontSize(16)
+        .fontWeight(FontWeight.Normal)
+        .lineHeight(24)
+        .fontColor($r('app.color.text_primary'))
+        .width('100%')
+
+      ForEach(this.buildLatestRows(), (row: JmAlbumInfo[], rowIndex: number) => {
+        Row({ space: 8 }) {
+          ForEach(row, (album: JmAlbumInfo) => {
+            Column() {
+              CoverInfoView({
+                src: this.apiService.coverSource(album.id, '_3x4', album.image),
+                imageAlt: `${album.id}`,
+                viewWidth: this.getGridCardWidth(),
+                viewHeight: this.getCoverHeight(),
+                title: album.name,
+                author: this.getAuthorText(album),
+                onCoverClick: () => this.onAlbumClick(album),
+                coverOverlay: () => {
+                  this.HomeCardOverlay(album, false)
+                }
+              })
+            }
+            .width(this.getGridCardWidth())
+            .alignItems(HorizontalAlign.Start)
+          }, (album: JmAlbumInfo) => `${album.id}`)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+      }, (row: JmAlbumInfo[], rowIndex: number) => `${rowIndex}`)
+
+      if (this.latestLoadingMore) {
+        Row() {
+          LoadingProgress()
+            .width(20)
+            .height(20)
+            .color($r('app.color.brand'))
+          Text('加载中...')
+            .fontSize(12)
+            .fontColor($r('app.color.text_tertiary'))
+            .margin({ left: 8 })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 4, bottom: 4 })
+      }
+    }
+    .width('100%')
+    .padding(8)
+    .backgroundColor($r('app.color.bg_card'))
+    .margin({ top: 12 })
   }
 
   @Builder
@@ -554,15 +714,15 @@ export struct HomeView {
 
       Row() {
         Image($r('app.media.week'))
-          .layoutWeight(1)
-          .height(48)
-          .objectFit(ImageFit.Fill)
+          .width('100%')
+          .aspectRatio(728 / 90)
+          .objectFit(ImageFit.Contain)
       }
       .width('100%')
       .margin({ top: 12 })
     }
     .width('100%')
-    .margin({ top: 12, bottom: 12 })
+    .margin({ top: 12 })
   }
 
   build() {
@@ -622,10 +782,9 @@ export struct HomeView {
                 FEED_HOME_PROMOTE, section.key, SECTION_SOURCE_PROMOTE, section.key === '26')
             }, (section: PromoteSectionVM) => section.key)
 
-            // ── 官方 latestList：位于 mainList 之后 ──
+            // ── 官方 latestList：三列网格，位于 mainList 之后 ──
             if (this.latestAlbums.length > 0) {
-              this.HomeAlbumRail('最新', this.latestAlbums,
-                FEED_HOME_LATEST, FEED_HOME_LATEST, SECTION_SOURCE_LATEST, false)
+              this.LatestGrid()
             }
           }
         }
@@ -636,6 +795,9 @@ export struct HomeView {
         .height('100%')
         .scrollBar(BarState.Off)
         .backgroundColor($r('app.color.bg_page'))
+        .onReachEnd(() => {
+          this.loadMoreLatest();
+        })
         }
         .onRefreshing(() => {
           this.pullRefresh();

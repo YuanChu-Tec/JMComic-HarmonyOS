@@ -57,20 +57,19 @@ export struct CoverInfoView {
           }
         })
 
-      if (this.author.length > 0) {
-        Text(this.author)
-          .fontSize(12.8)
-          .fontColor($r('app.color.text_tertiary'))
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .maxLines(1)
-          .lineHeight(19.2)
-          .width('100%')
-          .onClick(() => {
-            if (this.onAuthorClick !== undefined) {
-              this.onAuthorClick();
-            }
-          })
-      }
+      Text(this.author)
+        .fontSize(12.8)
+        .fontColor($r('app.color.text_tertiary'))
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .maxLines(1)
+        .lineHeight(19.2)
+        .height(19.2)
+        .width('100%')
+        .onClick(() => {
+          if (this.onAuthorClick !== undefined) {
+            this.onAuthorClick();
+          }
+        })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
