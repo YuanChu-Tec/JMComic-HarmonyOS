@@ -46,7 +46,6 @@ import { AlbumDao } from '../storage/AlbumDao';
 import { JmAlbumCard } from '../components/JmAlbumCard';
 import { navPush } from '../common/NavHelper';
 import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
-import { ProfilePage } from './ProfilePage';
 
 interface OrderItem {
   key: string;
@@ -58,7 +57,7 @@ interface OrderItem {
 // 分类页
 // ═══════════════════════════════════════════
 @Component
-export struct CategoryPage {
+export struct CategoryView {
   @State albums: AlbumViewModel[] = [];
   // 初值 true：首次安装库为空时，读库这几毫秒也要有加载指示而不是空白
   @State isLoading: boolean = true;
@@ -182,7 +181,7 @@ export struct CategoryPage {
       let snapshot = await this.repo.get<MoreFeedSnapshot>('categoryFeed',
         pageKey, DataPolicy.LoadIfMissing);
       if (snapshot === null) {
-        console.error('[CategoryPage] loadAlbums failed: no data');
+        console.error('[CategoryView] loadAlbums failed: no data');
         this.loadFailed = true;
         return;
       }
@@ -257,7 +256,7 @@ export struct CategoryPage {
       this.hasMore = snapshot.albums.length >= 20;
       await this.renderFromStore();
     } catch (err) {
-      console.error('[CategoryPage] pull refresh error:', JSON.stringify(err));
+      console.error('[CategoryView] pull refresh error:', JSON.stringify(err));
       ErrorCenter.toast('刷新失败，已保留本地内容');
     } finally {
       this.isPulling = false;
@@ -519,12 +518,3 @@ export struct CategoryPage {
   }
 }
 
-
-/** NavDestination 路由入口：与 TabContent 共用同一 CategoryPage 组件 */
-@Builder
-export function CategoryPageBuilder() {
-  NavDestination() {
-    CategoryPage()
-  }
-  .hideTitleBar(true)
-}

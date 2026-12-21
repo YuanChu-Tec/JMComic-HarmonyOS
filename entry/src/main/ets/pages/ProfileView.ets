@@ -52,7 +52,7 @@ import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 // 个人中心（显示登录状态和用户信息 + 收藏漫画流）
 // ═══════════════════════════════════════════
 @Component
-export struct ProfilePage {
+export struct ProfileView {
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   @StorageProp('isLoggedIn') @Watch('onLoginStateChanged') isLoggedIn: boolean = false;
   /** 冷启动静默复验中：期间不发起需要登录的请求，避免拿未验证的会话打空枪 */
@@ -203,12 +203,12 @@ export struct ProfilePage {
       let resp = await this.apiService.getWatchList(1);
       if (resp.code === 200 && resp.data) {
         this.watchTotal = resp.data.list.length;
-        console.info('[ProfilePage] loadWatchCount done, count:', this.watchTotal);
+        console.info('[ProfileView] loadWatchCount done, count:', this.watchTotal);
       } else {
-        console.warn('[ProfilePage] loadWatchCount bad resp:', resp.code);
+        console.warn('[ProfileView] loadWatchCount bad resp:', resp.code);
       }
     } catch (err) {
-      console.warn('[ProfilePage] load watch count error:', JSON.stringify(err));
+      console.warn('[ProfileView] load watch count error:', JSON.stringify(err));
     }
   }
 
@@ -310,7 +310,7 @@ export struct ProfilePage {
       }
     } catch (err) {
       if (seq !== this.favRequestSeq) return;
-      console.error('[ProfilePage] loadFavorites error:', JSON.stringify(err));
+      console.error('[ProfileView] loadFavorites error:', JSON.stringify(err));
       this.favLoadFailed = true;
     } finally {
       if (seq === this.favRequestSeq) {
@@ -485,7 +485,7 @@ export struct ProfilePage {
           failed++;
         }
       } catch (err) {
-        console.warn('[ProfilePage] batch move error:', JSON.stringify(err));
+        console.warn('[ProfileView] batch move error:', JSON.stringify(err));
         failed++;
       }
     }
@@ -532,7 +532,7 @@ export struct ProfilePage {
           await AlbumDao.setFavorite(Number(id), false);
         }
       } catch (err) {
-        console.warn('[ProfilePage] batch remove fav error:', JSON.stringify(err));
+        console.warn('[ProfileView] batch remove fav error:', JSON.stringify(err));
         failed.add(id);
       }
     }
@@ -641,7 +641,7 @@ export struct ProfilePage {
         ErrorCenter.toast('刷新失败，已保留本地内容');
       }
     } catch (err) {
-      console.error('[ProfilePage] pull refresh error:', JSON.stringify(err));
+      console.error('[ProfileView] pull refresh error:', JSON.stringify(err));
       ErrorCenter.toast('刷新失败，已保留本地内容');
     } finally {
       this.isPulling = false;
@@ -687,7 +687,7 @@ export struct ProfilePage {
         this.watchAlbums = [];
       }
     } catch (err) {
-      console.error('[ProfilePage] loadWatchHistory error:', JSON.stringify(err));
+      console.error('[ProfileView] loadWatchHistory error:', JSON.stringify(err));
       this.watchLoadFailed = true;
     } finally {
       this.watchIsFetching = false;
@@ -804,7 +804,7 @@ export struct ProfilePage {
       });
       return result.index === 1;
     } catch (err) {
-      console.warn('[ProfilePage] dialog dismissed:', JSON.stringify(err));
+      console.warn('[ProfileView] dialog dismissed:', JSON.stringify(err));
       return false;
     }
   }
@@ -828,7 +828,7 @@ export struct ProfilePage {
       try {
         await this.apiService.watchListUpdate(id);
       } catch (err) {
-        console.error('[ProfilePage] deleteWatchRecord error:', JSON.stringify(err));
+        console.error('[ProfileView] deleteWatchRecord error:', JSON.stringify(err));
         failed.add(id);
       }
     }
@@ -1459,12 +1459,3 @@ export struct ProfilePage {
   }
 }
 
-
-/** NavDestination 路由入口：与 TabContent 共用同一 ProfilePage 组件 */
-@Builder
-export function ProfilePageBuilder() {
-  NavDestination() {
-    ProfilePage()
-  }
-  .hideTitleBar(true)
-}

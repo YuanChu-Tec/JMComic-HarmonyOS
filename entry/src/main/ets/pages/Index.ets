@@ -46,10 +46,10 @@ import { AlbumDao } from '../storage/AlbumDao';
 import { JmAlbumCard } from '../components/JmAlbumCard';
 import { navPush, setActiveNavPathStack } from '../common/NavHelper';
 import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
-import { ProfilePage } from './ProfilePage';
-import { HomePage } from './HomePage';
-import { CategoryPage } from './CategoryPage';
-import { ForumPage } from './ForumPage';
+import { ProfileView } from './ProfileView';
+import { HomeView } from './HomeView';
+import { CategoryView } from './CategoryView';
+import { ForumView } from './ForumView';
 
 interface OrderItem {
   key: string;
@@ -385,25 +385,25 @@ struct Index {
         HdsTabs({ controller: this.controller, index: this.currentIndex }) {
           // ── 首页 ──
           TabContent() {
-            HomePage()
+            HomeView()
           }
           .tabBar(this.TabBarBuilder($r('sys.symbol.house'), '首页', 0))
 
           // ── 分类 ──
           TabContent() {
-            CategoryPage()
+            CategoryView()
           }
           .tabBar(this.TabBarBuilder($r('sys.symbol.square_grid_2x2'), '分类', 1))
 
           // ── 讨论区 ──
           TabContent() {
-            ForumPage()
+            ForumView()
           }
           .tabBar(this.TabBarBuilder($r('sys.symbol.message'), '讨论区', 2))
 
           // ── 个人中心 ──
           TabContent() {
-            ProfilePage()
+            ProfileView()
           }
           .tabBar(this.TabBarBuilder($r('sys.symbol.person'), '个人中心', 3))
         }

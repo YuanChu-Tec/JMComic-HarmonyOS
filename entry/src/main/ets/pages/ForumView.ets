@@ -46,7 +46,6 @@ import { AlbumDao } from '../storage/AlbumDao';
 import { JmAlbumCard } from '../components/JmAlbumCard';
 import { navPush } from '../common/NavHelper';
 import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
-import { ProfilePage } from './ProfilePage';
 
 interface ForumModeItem {
   key: string;
@@ -58,7 +57,7 @@ interface ForumModeItem {
 // 讨论区
 // ═══════════════════════════════════════════
 @Component
-export struct ForumPage {
+export struct ForumView {
   @State comments: CommentInfo[] = [];
   @State isLoading: boolean = true;
   @State isLoadingMore: boolean = false;
@@ -143,7 +142,7 @@ export struct ForumPage {
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {
-      console.error('[ForumPage] loadComments error:', JSON.stringify(err));
+      console.error('[ForumView] loadComments error:', JSON.stringify(err));
       this.loadFailed = true;
     } finally {
       this.isLoading = false;
@@ -174,7 +173,7 @@ export struct ForumPage {
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {
-      console.error('[ForumPage] loadMoreComments error:', JSON.stringify(err));
+      console.error('[ForumView] loadMoreComments error:', JSON.stringify(err));
       this.loadFailed = true;
     } finally {
       this.isLoadingMore = false;
@@ -216,7 +215,7 @@ export struct ForumPage {
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {
-      console.error('[ForumPage] pull refresh error:', JSON.stringify(err));
+      console.error('[ForumView] pull refresh error:', JSON.stringify(err));
       ErrorCenter.toast('刷新失败，已保留本地内容');
     } finally {
       this.isPulling = false;
@@ -383,7 +382,7 @@ export struct ForumPage {
     }
     try {
       let msg = await this.apiService.forumSend(albumId, text, commentId);
-      console.info('[ForumPage] 回复成功:', msg);
+      console.info('[ForumView] 回复成功:', msg);
       ErrorCenter.toast(msg || '回复成功');
     } catch (err) {
       ErrorCenter.report(err, '回复失败，请重试');
@@ -392,12 +391,3 @@ export struct ForumPage {
 }
 
 
-
-/** NavDestination 路由入口：与 TabContent 共用同一 ForumPage 组件 */
-@Builder
-export function ForumPageBuilder() {
-  NavDestination() {
-    ForumPage()
-  }
-  .hideTitleBar(true)
-}

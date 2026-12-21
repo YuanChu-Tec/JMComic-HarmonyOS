@@ -49,26 +49,6 @@
       "name": "AccountManagePage",
       "pageSourceFile": "src/main/ets/pages/AccountManagePage.ets",
       "buildFunction": "AccountManagePageBuilder"
-    },
-    {
-      "name": "ProfilePage",
-      "pageSourceFile": "src/main/ets/pages/ProfilePage.ets",
-      "buildFunction": "ProfilePageBuilder"
-    },
-    {
-      "name": "HomePage",
-      "pageSourceFile": "src/main/ets/pages/HomePage.ets",
-      "buildFunction": "HomePageBuilder"
-    },
-    {
-      "name": "CategoryPage",
-      "pageSourceFile": "src/main/ets/pages/CategoryPage.ets",
-      "buildFunction": "CategoryPageBuilder"
-    },
-    {
-      "name": "ForumPage",
-      "pageSourceFile": "src/main/ets/pages/ForumPage.ets",
-      "buildFunction": "ForumPageBuilder"
     }
   ]
 }

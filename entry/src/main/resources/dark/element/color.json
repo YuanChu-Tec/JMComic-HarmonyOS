@@ -135,6 +135,46 @@
     {
       "name": "status_downloading_bg",
       "value": "#18314A"
+    },
+    {
+      "name": "banner_orange_500",
+      "value": "#F97316"
+    },
+    {
+      "name": "banner_red_500",
+      "value": "#EF4444"
+    },
+    {
+      "name": "banner_indigo_500",
+      "value": "#6366F1"
+    },
+    {
+      "name": "banner_teal_500",
+      "value": "#14B8A6"
+    },
+    {
+      "name": "banner_orange_600",
+      "value": "#EA580C"
+    },
+    {
+      "name": "banner_blue_500",
+      "value": "#3B82F6"
+    },
+    {
+      "name": "banner_neutral_500",
+      "value": "#737373"
+    },
+    {
+      "name": "cover_action_bg",
+      "value": "#99757575"
+    },
+    {
+      "name": "cover_update_bg",
+      "value": "#DC2626"
+    },
+    {
+      "name": "cover_category_bg",
+      "value": "#FF6F00"
     }
   ]
 }
