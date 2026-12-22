@@ -1,13 +1,12 @@
 import { ApiService } from '../network/ApiService';
-import { parseCommentRaw } from '../models/ComicAlbum';
+import { CommentInfo, parseCommentRaw } from '../models/ComicAlbum';
 import { CommentInfoRaw } from '../models/dto/ApiDto';
-import { CommentInfo } from '../models/ComicAlbum';
 import { CacheManager } from '../services/CacheManager';
 import { CommentItemComponent } from '../components/CommentItem';
 import { navPop } from '../common/NavHelper';
 import { CommentPageParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
-import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { DataPolicy, DataRepository } from '../repository/DataRepository';
 import { CommentPageProvider, CommentPageSnapshot } from '../repository/CommentPageProvider';
 import { ErrorCenter } from '../common/ErrorCenter';
 
@@ -181,7 +180,7 @@ struct AlbumCommentPage {
   async onSendComment(): Promise<void> {
     if (this.isSending || !this.sendText.trim()) return;
     if (!this.apiService.isLoggedIn()) {
-      ErrorCenter.promptLogin('请先登录后再评论');
+      ErrorCenter.promptLogin();
       return;
     }
     this.isSending = true;
@@ -206,7 +205,7 @@ struct AlbumCommentPage {
   async handleSendReply(commentId: string, albumId: string, text: string): Promise<void> {
     if (this.isSending) return;
     if (!this.apiService.isLoggedIn()) {
-      ErrorCenter.promptLogin('请先登录后再回复');
+      ErrorCenter.promptLogin();
       return;
     }
     this.isSending = true;

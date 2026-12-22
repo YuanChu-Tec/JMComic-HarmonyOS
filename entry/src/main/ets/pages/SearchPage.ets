@@ -3,39 +3,29 @@ import { ApiService } from '../network/ApiService';
 import { AlbumViewModel } from '../models/Album';
 import { AlbumDao } from '../storage/AlbumDao';
 import { CacheManager } from '../services/CacheManager';
-import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { DataPolicy, DataRepository } from '../repository/DataRepository';
 import { MoreFeedSnapshot } from '../repository/FeedUtil';
-import { SearchFeedProvider } from '../repository/SearchFeedProvider';
-import { ORDER_NAME_MAP, PAGE_SIZE_SEARCH } from '../common/Constants';
-import { navPush, navPop } from '../common/NavHelper';
+import { PagedFeedKey } from '../repository/PagedFeedProvider';
+import { ORDER_NAME_MAP } from '../common/Constants';
+import { navPop, navPush } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
-import { SmartSideBar, SideBarItemData } from '../components/SmartSideBar';
-import { PageGroup, AlbumGroupView, AlbumRowDataSource } from '../components/AlbumGroupList';
+import { SideBarItemData, SmartSideBar } from '../components/SmartSideBar';
+import { PagedGridList } from '../components/PagedGridList';
+import { CoverContentCardView } from '../components/CoverContentCardView';
 import { ErrorCenter } from '../common/ErrorCenter';
 
-/** 距列表尾部还剩多少组时开始预加载下一页 */
-const PRELOAD_GROUPS: number = 1;
-
 const SEARCH_ORDER_OPTIONS: string[] = ['mr', 'mv', 'tf', 'mp', 'mv_t', 'mv_w', 'mv_m'];
-/** 每页条数可选项 */
-const SEARCH_PAGE_SIZE_OPTIONS: number[] = [20, 40, 60, 80];
-
-/** 一个 UI 页对应的服务端页范围与条索引范围 */
-interface PageRange {
-  startIdx: number;
-  endIdx: number;
-  spStart: number;
-  spEnd: number;
-}
 
 
 
 @Component
 struct SearchPage {
   @State keyword: string = '';
-  /** 按页分组的唯一数据容器：翻页只看当前组，滑动按页号顺序渲染全部组 */
-  @State pageGroups: PageGroup[] = [];
+  /** 当前渲染的连续卡片数组：翻页为当前页，滑动为所有已加载页 */
+  @State albums: AlbumViewModel[] = [];
+  /** 内容版本：页码不变但数据替换时通知 PagedGridList 增量刷新 */
+  @State dataVersion: number = 0;
   @State isLoading: boolean = false;
   @State hasSearched: boolean = false;
   @State currentPage: number = 1;
@@ -46,6 +36,7 @@ struct SearchPage {
   @State historyAnchors: Map<string, number> = new Map<string, number>();
   /** 关键词 → 服务端 total，用于历史项算 N */
   @State historyTotals: Map<string, number> = new Map<string, number>();
+  @State historyPageCounts: Map<string, number> = new Map<string, number>();
   @State historyAreaWidth: number = 0;
   @State historyEditMode: boolean = false;
   @State searchFailed: boolean = false;
@@ -56,7 +47,7 @@ struct SearchPage {
   /** 下拉刷新指示器：只有搜索态下才会亮起 */
   @State isRefreshing: boolean = false;
   /** 翻页模式 false / 滑动模式 true；设置由 CacheManager 统一落库并镜像 */
-  @StorageProp('pref_search_scroll_mode') scrollMode: boolean = false;
+  @StorageProp('pref_list_scroll_mode') @Watch('onScrollModeChanged') scrollMode: boolean = false;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
 
@@ -64,271 +55,33 @@ struct SearchPage {
   private cache: CacheManager | null = null;
   private repo: DataRepository = DataRepository.getInstance();
   private isPulling: boolean = false;
-  private isSearching: boolean = false;
-  /** 用户设置的每页条数，两种模式都生效 */
-  private displayPageSize: number = PAGE_SIZE_SEARCH;
-  private serverPageSize: number = PAGE_SIZE_SEARCH;
+  /** 正在加载 pageN */
+  @State isSearching: boolean = false;
+  /** 向前补页时旧槽位会整体后移，需要重新绑定 */
+  @State shiftOnCountChange: boolean = false;
+  /** 触底加载交给 PagedGridList 防抖，这里只提供触发与加载状态 */
+  @State loadMoreTrigger: number = 0;
+  @State loadMoreLocked: boolean = false;
   /** 滑动模式列表里已加载的最小/最大页码；触顶触底按它们加载 */
   private loadedMinPage: number = 0;
   private loadedMaxPage: number = 0;
   /** 滑动模式触顶/触底加载锁 */
   private isLoadingEdge: boolean = false;
-  /** 上一展示页已经用到的 sp；不在这个集合里的 sp 才下载，避免重复请求 */
-  private shownSps: Set<number> = new Set<number>();
+  @State scrollAtEnd: boolean = false;
+  /** 服务端一页实际返回的条数，仅用于估算总页数，不是用户设置 */
+  private actualPageSize: number = 0;
+  /** pageN → 该页卡片；父组件持有，组件实例不持有列表状态 */
+  private pageAlbums: Map<number, AlbumViewModel[]> = new Map<number, AlbumViewModel[]>();
+  /** 已展示过的 pageN，用于区分首次加载与普通读缓存 */
+  private shownPages: Set<number> = new Set<number>();
   /** 已订阅刷新回调的 feedKey，避免重复订阅 */
   private subscribedKeys: Set<string> = new Set<string>();
 
   private resultScroller: Scroller = new Scroller();
   private pageJumpDialog: CustomDialogController | null = null;
-  private isTablet: boolean = (display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels) >= 600;
-
-  // NavDestination 标准入口：参数与数据加载移入 onReady
-  private async onPageReady(ctx: NavDestinationContext): Promise<void> {
-    this.cache = await CacheManager.getInstance();
-    this.searchHistory = this.cache.getSearchHistory();
-    await this.refreshHistoryPages();
-    this.displayPageSize = this.cache.getSearchPageSize();
-    let params = ctx.pathInfo.param as Record<string, string> | null;
-    if (params && params.keyword) {
-      this.keyword = params.keyword;
-      // 用断点的绝对条索引按当前模式反算上次页，重启后回到上次位置
-      let targetPage = 1;
-      let flash = this.cache.loadSearchAnchor(this.keyword.trim());
-      if (flash >= 0) {
-        targetPage = Math.floor(flash / Math.max(1, this.displayPageSize)) + 1;
-      }
-      this.doSearch(true, targetPage);
-    }
-  }
-
-  private async onPageShown(): Promise<void> {
-    if (!this.cache) {
-      this.cache = await CacheManager.getInstance();
-    }
-    // 重进页面：清掉 sp 范围，进入当前页时必然与 -1 不同，立即刷新列表
-    if (this.hasSearched && this.keyword.trim().length > 0
-      && !/^\d+$/.test(this.keyword.trim()) && !this.isSearching) {
-      this.repo.clearType('searchFeed');
-      this.shownSps.clear();
-      await this.loadPage(this.currentPage);
-    }
-  }
-
-  /** 从缓存里把每个历史关键词的绝对索引与 total 读出来 */
-  private async refreshHistoryPages(): Promise<void> {
-    let anchors = new Map<string, number>();
-    let totals = new Map<string, number>();
-    if (this.cache) {
-      for (let kw of this.searchHistory) {
-        let flash = this.cache.loadSearchAnchor(kw);
-        if (flash >= 0) {
-          anchors.set(kw, flash);
-        }
-        let feed = await AlbumDao.loadFeed(this.searchServerKey(kw, 1));
-        if (feed.total > 0) {
-          totals.set(kw, feed.total);
-        }
-      }
-    }
-    this.historyAnchors = anchors;
-    this.historyTotals = totals;
-  }
-
-  /** 历史项显示：把绝对索引按当前每页条数反算成 n/N */
-  private historyPageText(kw: string): string {
-    let index = this.historyAnchors.get(kw);
-    if (index === undefined) {
-      return '';
-    }
-    let size = Math.max(1, this.displayPageSize);
-    let n = Math.floor(index / size) + 1;
-    let total = this.historyTotals.get(kw) ?? 0;
-    let nPages = total > 0 ? Math.ceil(total / size) : n;
-    return `${n}/${nPages}`;
-  }
-
-  private isFilterActive(): boolean {
-    return this.filterOrder !== 'mr';
-  }
-
-  private filterSummaryText(): string {
-    let orderLabel = ORDER_NAME_MAP[this.filterOrder] ?? '最新';
-    let parts: string[] = [orderLabel];
-    if (this.totalCount > 0) {
-      parts.push(`共 ${this.totalCount} 部`);
-    }
-    return parts.join(' · ');
-  }
-
-  private searchServerKey(kw: string, serverPage: number): string {
-    return SearchFeedProvider.key(kw, this.filterOrder, 'site', '', '', serverPage);
-  }
-
-  /** UI 页 → 服务端页范围 + 条索引范围，所有分页换算的唯一入口 */
-  private pageRange(target: number, size: number): PageRange {
-    let startIdx = (target - 1) * size;
-    let endIdx = target * size;
-    return {
-      startIdx: startIdx,
-      endIdx: endIdx,
-      spStart: Math.floor(startIdx / this.serverPageSize) + 1,
-      spEnd: Math.floor((endIdx - 1) / this.serverPageSize) + 1
-    } as PageRange;
-  }
-
-  /**
-   * 写入某一页：有则替换该组，无则按页号插入。
-   * 翻页 / 触顶 / 触底 / 跳转 / 刷新都是这一个动作，不再区分追加与替换。
-   */
-  private upsertPage(page: number, albums: AlbumViewModel[]): void {
-    let groups = this.pageGroups.slice();
-    let idx = -1;
-    for (let i = 0; i < groups.length; i++) {
-      if (groups[i].page === page) {
-        idx = i;
-        break;
-      }
-    }
-    // 数据源跟随数据：同一页复用已有数据源，只换内容；新页才建新的
-    let source = idx >= 0 ? groups[idx].source : new AlbumRowDataSource();
-    source.setAlbums(albums, this.columnCount());
-    if (idx >= 0) {
-      groups[idx] = { page: page, albums: albums, source: source } as PageGroup;
-    } else {
-      groups.push({ page: page, albums: albums, source: source } as PageGroup);
-      groups.sort((a: PageGroup, b: PageGroup) => a.page - b.page);
-    }
-    this.pageGroups = groups;
-    this.syncLoadedRange();
-  }
-
-  /** 页边界由分组首尾推导，不再手工维护 */
-  private syncLoadedRange(): void {
-    if (this.pageGroups.length === 0) {
-      this.loadedMinPage = 0;
-      this.loadedMaxPage = 0;
-      return;
-    }
-    this.loadedMinPage = this.pageGroups[0].page;
-    this.loadedMaxPage = this.pageGroups[this.pageGroups.length - 1].page;
-  }
-
-  /** 清空所有页组（新搜索 / 换筛选 / 滑动模式跳转重置起点） */
-  private clearPages(): void {
-    this.pageGroups = [];
-    this.loadedMinPage = 0;
-    this.loadedMaxPage = 0;
-  }
-
-  /** 当前要渲染的组：翻页只显示当前页，滑动按页号顺序显示全部 */
-  private visibleGroups(): PageGroup[] {
-    if (this.scrollMode) {
-      return this.pageGroups;
-    }
-    return this.pageGroups.filter((g: PageGroup) => g.page === this.currentPage);
-  }
-
-  /** 每行放几列：手机两列，平板四列 */
-  private columnCount(): number {
-    return this.isTablet ? 4 : 2;
-  }
-
-  /** 卡片宽度：留出列间距与左右内边距 */
-  private cardWidth(): string {
-    return this.isTablet ? '22%' : '47%';
-  }
-
-
-
-  /** 当前展示的卡片总数（用于空态判断） */
-  private visibleCount(): number {
-    let groups = this.visibleGroups();
-    let count = 0;
-    for (let g of groups) {
-      count += g.albums.length;
-    }
-    return count;
-  }
-
-  /** 仓储快照（JmAlbumInfo）→ 搜索页卡片模型，封面 URL 在这一层生成 */
-  private toViewModels(snapshot: MoreFeedSnapshot): AlbumViewModel[] {
-    let albums: AlbumViewModel[] = [];
-    for (let album of snapshot.albums) {
-      albums.push(AlbumViewModel.fromJmAlbumInfo(album,
-        this.apiService.coverSource(album.id, '_3x4', album.image)));
-    }
-    return albums;
-  }
-
-  /** 从某服务端页的 albums 中切出本 UI 页落在这一页的部分 */
-  private sliceServerAlbums(albums: AlbumViewModel[], sp: number, range: PageRange): AlbumViewModel[] {
-    let offset = (sp - 1) * this.serverPageSize;
-    let localStart = Math.max(0, range.startIdx - offset);
-    let localEnd = Math.min(albums.length, range.endIdx - offset);
-    let sliced: AlbumViewModel[] = [];
-    for (let i = localStart; i < localEnd; i++) {
-      sliced.push(albums[i]);
-    }
-    return sliced;
-  }
-
-  /**
-   * 通过 DataRepository 读一个服务端页：调用方只给 key，不问本地有没有、不碰网络。
-   * Refresh 会立即返回本地并后台下载；订阅回调负责把新数据增量同步到 UI。
-   */
-  private async readServerPage(
-    kw: string,
-    serverPage: number,
-    policy: DataPolicy
-  ): Promise<MoreFeedSnapshot | null> {
-    let key = SearchFeedProvider.key(kw, this.filterOrder, 'site', '', '', serverPage);
-    let snapshot = await this.repo.get<MoreFeedSnapshot>('searchFeed', key, policy);
-    if (snapshot !== null) {
-      // 同一个 key 只订阅一次，避免刷新回调被重复触发
-      if (!this.subscribedKeys.has(key)) {
-        this.subscribedKeys.add(key);
-        this.repo.subscribe('searchFeed', key, () => {
-          if (this.hasSearched) {
-            this.reloadFromLocal();
-          }
-        });
-      }
-      if (serverPage === 1 && snapshot.albums.length > 0
-        && snapshot.total > snapshot.albums.length) {
-        this.serverPageSize = snapshot.albums.length;
-      }
-    }
-    return snapshot;
-  }
-
-  /** 后台刷新完成后：只重切当前页那一组，不动其它页 */
-  private reloadFromLocal(): void {
-    let kw = this.keyword.trim();
-    if (kw.length === 0) return;
-    let range = this.pageRange(this.currentPage, Math.max(1, this.displayPageSize));
-    let albums: AlbumViewModel[] = [];
-    let total = 0;
-    for (let sp = range.spStart; sp <= range.spEnd; sp++) {
-      let key = SearchFeedProvider.key(kw, this.filterOrder, 'site', '', '', sp);
-      let snapshot = this.repoCache(key);
-      if (snapshot === null) continue;
-      if (snapshot.total > total) total = snapshot.total;
-      let part = this.sliceServerAlbums(this.toViewModels(snapshot), sp, range);
-      for (let album of part) albums.push(album);
-    }
-    if (albums.length === 0) return;
-    this.upsertPage(this.currentPage, albums);
-    if (total > 0) {
-      this.totalCount = total;
-      this.totalPages = Math.max(1, Math.ceil(total / Math.max(1, this.displayPageSize)));
-    }
-    this.resultLoaded = true;
-  }
-
-  /** 从 repo 的内存缓存取快照（同步，刷新回调里用） */
-  private repoCache(key: string): MoreFeedSnapshot | null {
-    return this.repo.peek<MoreFeedSnapshot>('searchFeed', key);
-  }
+  private screenWidth: number =
+    display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels;
+  private isTablet: boolean = this.screenWidth >= 600;
 
   async doSearch(isNewSearch: boolean = true, targetPage: number = 1): Promise<void> {
     let kw = this.keyword.trim();
@@ -361,10 +114,10 @@ struct SearchPage {
     if (isNewSearch) {
       this.historyEditMode = false;
       this.hasSearched = true;
-      this.serverPageSize = PAGE_SIZE_SEARCH;
+      this.actualPageSize = 0;
       // 新搜索：清掉仓库缓存与已有页组，进入第一页时必下载
-      this.repo.clearType('searchFeed');
-      this.shownSps.clear();
+      this.repo.clearPrefix('pagedFeed', this.searchPrefix());
+      this.shownPages.clear();
       this.clearPages();
       if (this.cache) {
         this.cache.addSearchHistory(kw);
@@ -377,249 +130,97 @@ struct SearchPage {
     await this.loadPage(Math.max(1, targetPage));
   }
 
-  /** 进入某页后的收尾：断点、总数、页数 */
-  private finishEnterPage(
-    kw: string,
-    target: number,
-    size: number,
-    range: PageRange,
-    latestTotal: number
-  ): void {
-    this.resultLoaded = true;
-    // 进入某页就记绝对条索引到历史断点
-    if (this.cache && kw.length > 0 && !/^\d+$/.test(kw)) {
-      let flash = (target - 1) * size;
-      this.cache.saveSearchAnchor(kw, flash);
-      this.historyAnchors = new Map<string, number>(this.historyAnchors.set(kw, flash));
-      if (latestTotal > 0) {
-        this.historyTotals = new Map<string, number>(this.historyTotals.set(kw, latestTotal));
-      }
-    }
-    if (latestTotal > 0) {
-      this.totalCount = latestTotal;
-      // 对外页码一律是 UI 页数：翻页、跳页、断点都用同一语义
-      this.totalPages = Math.max(1, Math.ceil(latestTotal / size));
-    }
-  }
-
-  /**
-   * 进入某一页：通过 DataRepository 读数据，写入按页分组。
-   * 翻页 / 触顶 / 触底 / 跳转 / 刷新都是同一个事件。
-   * @param scrollTop 是否把视口滚到顶部；滑动模式触边加载时必须为 false
-   */
-  private async loadPage(page: number, scrollTop: boolean = true): Promise<void> {
-    let kw = this.keyword.trim();
-    if (kw.length === 0) return;
-    let size = Math.max(1, this.displayPageSize);
-    let limit = this.totalCount > 0
-      ? Math.max(1, Math.ceil(this.totalCount / size)) : page;
-    let target = Math.max(1, Math.min(limit, page));
-    let oldPage = this.currentPage;
-    let samePage = oldPage === target;
-    if (!samePage || this.visibleCount() === 0) {
-      this.resultLoaded = false;
-    }
-    this.isSearching = true;
-    this.isLoading = this.visibleCount() === 0;
-    this.searchFailed = false;
-    // 滚动模式的当前页由 onScrollIndex 依据可见组决定，这里不覆盖
-    if (!this.scrollMode) {
-      this.currentPage = target;
-    }
-
-    let range = this.pageRange(target, size);
-    // 逐个 sp 判断：本次展示已经用到的 sp 走缓存，其余 sp 才下载。
-    // 这样 displayPageSize 不是 80 的约数时，跨页重叠的 sp 不会被重复请求。
-    let tStart = Date.now();
-    let sliced: AlbumViewModel[] = [];
-    let latestTotal = this.totalCount;
-    let nextSps: Set<number> = new Set<number>();
-    let tFetch = 0;
-    for (let sp = range.spStart; sp <= range.spEnd; sp++) {
-      let policy = this.shownSps.has(sp) ? DataPolicy.LoadIfMissing : DataPolicy.Refresh;
-      let t0 = Date.now();
-      let snapshot = await this.readServerPage(kw, sp, policy);
-      tFetch += Date.now() - t0;
-      nextSps.add(sp);
-      if (snapshot === null) continue;
-      if (snapshot.total > latestTotal) latestTotal = snapshot.total;
-      let part = this.sliceServerAlbums(this.toViewModels(snapshot), sp, range);
-      for (let album of part) sliced.push(album);
-    }
-    this.shownSps = nextSps;
-
-    if (sliced.length > 0) {
-      // 唯一写入动作：把这一页放进对应槽位
-      this.upsertPage(target, sliced);
-      this.finishEnterPage(kw, target, size, range, latestTotal);
-    }
-    if (scrollTop && !samePage) {
-      this.resultScroller.scrollTo({ xOffset: 0, yOffset: 0 });
-    }
-    this.isSearching = false;
-    this.isLoading = false;
-    console.info(`[SearchPage] loadPage page=${target}, sp=${range.spStart}..${range.spEnd}, ` +
-      `fetch=${tFetch}ms, total=${Date.now() - tStart}ms, count=${sliced.length}`);
-  }
-
-  /** 补下一页：预加载与触底兜底共用，带并发锁 */
-  private loadNextPage(): void {
-    if (!this.scrollMode || this.isLoadingEdge || this.isSearching) {
-      return;
-    }
-    let next = this.loadedMaxPage + 1;
-    if (next > this.totalPages) {
-      return;
-    }
-    this.isLoadingEdge = true;
-    this.loadPage(next, false)
-      .finally(() => {
-        this.isLoadingEdge = false;
-      });
-  }
-
-  /** 下拉刷新：对当前页强制联网刷新 */
-  private async pullRefresh(): Promise<void> {
-    let kw = this.keyword.trim();
-    if (this.isPulling || !this.hasSearched || kw.length === 0 || /^\d+$/.test(kw)) {
-      this.isRefreshing = false;
-      return;
-    }
-    this.isPulling = true;
-    try {
-      // 下拉刷新：强制重新下载当前页涉及的 sp
-      this.repo.clearType('searchFeed');
-      this.shownSps.clear();
-      await this.loadPage(this.currentPage > 0 ? this.currentPage : 1);
-      if (this.searchFailed) {
-        this.showToast('刷新失败，已保留本地内容');
-      }
-    } finally {
-      this.isPulling = false;
-      this.isRefreshing = false;
-    }
-  }
-
-  private goToPage(page: number): void {
-    let target = Math.max(1, Math.min(this.totalPages, page));
-    if (target === this.currentPage || this.isSearching) return;
-    if (this.scrollMode) {
-      // 滑动模式是连续列表：跳转即重置起点，避免列表出现断层
-      this.clearPages();
-    }
-    this.loadPage(target);
-  }
-
-  private openPageJumpDialog(): void {
-    this.pageJumpDialog = new CustomDialogController({
-      builder: PageJumpDialog({
-        currentPage: this.currentPage,
-        totalPages: this.totalPages,
-        onJump: (page: number) => {
-          this.goToPage(page);
-        }
-      }),
-      autoCancel: true,
-      alignment: DialogAlignment.Center,
-      customStyle: true
-    });
-    this.pageJumpDialog.open();
-  }
-
-  /** 只更新每页条数并落设置，不触发重载 */
-  private setPageSize(size: number): void {
-    let clamped = Math.max(20, Math.min(80, Math.floor(size)));
-    if (clamped === this.displayPageSize) {
-      return;
-    }
-    this.displayPageSize = clamped;
-    if (this.cache) {
-      this.cache.setSearchPageSize(clamped);
-    }
-  }
-
-  private applyFilter(order: string): void {
-    this.showFilterSheet = false;
-    if (this.filterOrder === order) {
-      return;
-    }
-    this.filterOrder = order;
-    this.clearPages();
-    this.doSearch(false, 1);
-  }
-
-  private showToast(message: string): void {
-    ErrorCenter.toast(message);
-  }
-
-  /**
-   * 稳定的卡片点击回调：每次 build 都新建箭头函数会让所有已存在的组入参变化、
-   * 整组重新 build，这里固化成实例字段，保证引用不变。
-   */
-  private handleAlbumClick = (album: AlbumViewModel): void => {
-    this.onAlbumClick(album);
-  };
-
   onAlbumClick(album: AlbumViewModel): void {
-    // 进详情前记下当前绝对条索引；返回搜索历史里按当前每页条数反算 n/N
+    // 进详情前记下当前 pageN，历史项直接显示页号
     let kw = this.keyword.trim();
     if (this.cache && kw.length > 0 && !/^\d+$/.test(kw) && this.currentPage > 0) {
-      let flash = (this.currentPage - 1) * Math.max(1, this.displayPageSize);
-      this.cache.saveSearchAnchor(kw, flash);
-      this.historyAnchors = new Map<string, number>(this.historyAnchors.set(kw, flash));
+      this.cache.saveSearchAnchor(kw, this.currentPage);
+      this.historyAnchors = new Map<string, number>(this.historyAnchors.set(kw, this.currentPage));
     }
     navPush('AlbumDetailPage', { albumId: album.id, albumName: album.name } as AlbumDetailParams);
   }
 
-  onBack(): void {
-    if (this.hasSearched) {
-      this.hasSearched = false;
-      this.clearPages();
-      this.resultLoaded = false;
-      this.currentPage = 1;
-      this.totalCount = 0;
-      this.totalPages = 1;
-      this.filterOrder = 'mr';
-      this.historyEditMode = false;
-    } else {
-      navPop();
+  @Builder
+  SearchResultMeta(album: AlbumViewModel) {
+    Row() {
+      Text(album.author)
+        .fontSize(11)
+        .fontColor($r('app.color.text_tertiary'))
+        .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+      if (album.totalViews !== '0') {
+        Text(`${album.totalViews} 次`)
+          .fontSize(10)
+          .fontColor($r('app.color.text_disabled'))
+      }
     }
+    .width('100%')
+    .margin({ top: 4 })
   }
 
-  onBackPress(): boolean {
-    if (this.hasSearched) {
-      this.onBack();
-      return true;
+  @Builder
+  SearchResultItem(index: number) {
+    CoverContentCardView({
+      src: this.albums[index].coverUrl,
+      viewWidth: '100%',
+      viewHeight: this.searchCoverHeight(),
+      title: this.albums[index].name,
+      description: '',
+      imageAlt: `${this.albums[index].id}`,
+      onCoverClick: () => this.onAlbumClick(this.albums[index]),
+      onTitleClick: () => this.onAlbumClick(this.albums[index]),
+      meta: () => {
+        this.SearchResultMeta(this.albums[index])
+      }
+    })
+      .reuseId('CoverContentCardView')
+  }
+
+  private isFilterActive(): boolean {
+    return this.filterOrder !== 'mr';
+  }
+
+  private filterSummaryText(): string {
+    let orderLabel = ORDER_NAME_MAP[this.filterOrder] ?? '最新';
+    let parts: string[] = [orderLabel];
+    if (this.totalCount > 0) {
+      parts.push(`共 ${this.totalCount} 部`);
     }
-    return false;
+    return parts.join(' · ');
+  }
+
+  @Builder
+  SearchResultFooter() {
+    if (this.isSearching || this.isLoadingEdge) {
+      Row() {
+        LoadingProgress()
+          .width(20)
+          .height(20)
+          .color($r('app.color.brand'))
+        Text('加载中...')
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
+          .margin({ left: 8 })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .padding({ top: 8, bottom: 8 })
+    }
   }
 
   @Builder
   FilterSheetBuilder() {
     SearchFilterSheet({
       initialOrder: this.filterOrder,
-      initialPageSize: this.displayPageSize,
       // @StorageProp 不能直接赋给普通属性，这里从 CacheManager 读同一份真相
-      initialScrollMode: this.cache?.isSearchScrollMode() ?? false,
-      onConfirm: (order: string, pageSize: number, scrollMode: boolean) => {
-        let oldSize = Math.max(1, this.displayPageSize);
-        let sizeChanged = pageSize !== this.displayPageSize;
-        // 当前浏览的绝对位置：改条数后按它反算新页，保证继承当前浏览
-        let flash = (this.currentPage - 1) * oldSize;
-        this.setPageSize(pageSize);
+      initialScrollMode: this.cache?.isListScrollMode() ?? false,
+      onConfirm: (order: string, scrollMode: boolean) => {
         if (this.cache) {
-          this.cache.setSearchScrollMode(scrollMode);
+          this.cache.setListScrollMode(scrollMode);
         }
-        if (order === this.filterOrder) {
-          if (sizeChanged) {
-            // 条数变了：按绝对位置反算新页，重新铺屏
-            let newPage = Math.floor(flash / Math.max(1, pageSize)) + 1;
-            this.clearPages();
-            this.shownSps.clear();
-            this.loadPage(newPage);
-          }
-          // 只切模式不重载：当前页、滚动位置、列表内容都保留
-        } else {
+        if (order !== this.filterOrder) {
           this.applyFilter(order);
         }
         // 无论有没有改动都要关弹窗
@@ -631,11 +232,81 @@ struct SearchPage {
     })
   }
 
+  @Builder
+  SearchTopBar() {
+    Row() {
+      Stack() {
+        SymbolGlyph($r('sys.symbol.chevron_left'))
+          .fontSize(24)
+          .fontColor([$r('app.color.text_primary')])
+      }
+      .width(40)
+      .height(40)
+      .borderRadius(20)
+      .backgroundColor($r('app.color.overlay_bg'))
+      .border(HAIRLINE_BORDER)
+      .onClick(() => this.onBack())
+
+      Search({ value: this.keyword, placeholder: '输入关键词搜索...' })
+        .height(40)
+        .textFont({ size: 15 })
+        .layoutWeight(1)
+        .backgroundColor($r('app.color.bg_page'))
+        .borderRadius(20)
+        .border(HAIRLINE_BORDER)
+        .placeholderColor($r('app.color.text_tertiary'))
+        .fontColor($r('app.color.text_primary'))
+        .onChange((value: string) => {
+          this.keyword = value;
+        })
+        .onSubmit(() => {
+          this.doSearch(true, 1);
+        })
+        .margin({ left: 12, right: 12 })
+
+      if (this.hasSearched) {
+        if (this.isFilterActive()) {
+          Badge({
+            value: '',
+            position: BadgePosition.RightTop,
+            style: { badgeSize: 8, badgeColor: $r('app.color.brand') }
+          }) {
+            this.FilterIconButton()
+          }
+        } else {
+          this.FilterIconButton()
+        }
+      } else {
+        Stack() {
+          SymbolGlyph($r('sys.symbol.magnifyingglass'))
+            .fontSize(20)
+            .fontColor([$r('app.color.text_on_accent')])
+        }
+        .width(40)
+        .height(40)
+        .borderRadius(20)
+        .backgroundColor($r('app.color.brand'))
+        .onClick(() => this.doSearch(true, 1))
+      }
+    }
+    .width('100%')
+    .padding({
+      left: 12,
+      right: 16,
+      top: this.topSafeHeight + 4,
+      bottom: 4
+    })
+    .backgroundColor($r('app.color.header_bg'))
+    .backdropBlur(20)
+  }
+
   build() {
     NavDestination() {
       Stack() {
-        // ── 内容区域（延伸到搜索栏背后） ──
-        Column() {
+        Refresh({ refreshing: $$this.isRefreshing }) {
+          Scroll(this.resultScroller) {
+            Column() {
+              this.SearchTopBar()
           if (this.isLoading && this.visibleCount() === 0) {
             Column() {
               LoadingProgress()
@@ -664,8 +335,8 @@ struct SearchPage {
                 .height(36)
                 .margin({ top: 16 })
                 .onClick(() => {
-                  this.repo.clearType('searchFeed');
-                  this.shownSps.clear();
+                  this.repo.clearPrefix('pagedFeed', this.searchPrefix());
+                  this.shownPages.clear();
                   this.loadPage(this.currentPage);
                 })
             }
@@ -686,273 +357,219 @@ struct SearchPage {
             .height('100%')
             .justifyContent(FlexAlign.Center)
           } else if (!this.hasSearched) {
-            // ── 搜索前界面（对标 PixLume Search.ets） ──
-            Scroll() {
-              Column() {
-                Row() {
-                  Text('+标签 包含 · -标签 排除 · 纯数字直达 ID')
-                    .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
-                    .layoutWeight(1)
+            // ── 搜索前界面：与顶栏同属一个滚动容器 ──
+            Column() {
+              Row() {
+                Text('+标签 包含 · -标签 排除 · 纯数字直达 ID')
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_tertiary'))
+                  .layoutWeight(1)
 
-                  Text('示例【+全彩 +人妻】')
-                    .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                Text('示例【+全彩 +人妻】')
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_tertiary'))
+              }
+              .width('100%')
+              .padding({
+                left: 16,
+                right: 16,
+                top: 10,
+                bottom: 2
+              })
+
+              if (this.searchHistory.length > 0) {
+                Column() {
+                  Row({ space: 10 }) {
+                    Text('搜索历史')
+                      .fontSize(16)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor($r('app.color.text_primary'))
+                    Blank()
+                    if (this.historyEditMode) {
+                      Text('取消')
+                        .fontSize(14)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.text_secondary'))
+                        .padding({
+                          left: 6,
+                          right: 6,
+                          top: 6,
+                          bottom: 6
+                        })
+                        .onClick(() => {
+                          this.historyEditMode = false;
+                        })
+                      SymbolGlyph($r('sys.symbol.trash'))
+                        .fontSize(20)
+                        .fontColor([$r('app.color.text_tertiary')])
+                        .padding(6)
+                        .onClick(() => {
+                          if (this.cache) {
+                            this.cache.clearSearchHistory();
+                            this.searchHistory = [];
+                            this.historyEditMode = false;
+                          }
+                        })
+                    } else {
+                      Text('清空')
+                        .fontSize(13)
+                        .fontColor($r('app.color.text_tertiary'))
+                        .padding({
+                          left: 8,
+                          right: 8,
+                          top: 8,
+                          bottom: 8
+                        })
+                        .onClick(() => {
+                          if (this.cache) {
+                            this.cache.clearSearchHistory();
+                            this.searchHistory = [];
+                          }
+                        })
+                    }
+                  }
+                  .width('100%')
+                  .padding({
+                    left: 16,
+                    right: 16,
+                    top: 14,
+                    bottom: 6
+                  })
+
+                  Flex({ alignItems: ItemAlign.Start, justifyContent: FlexAlign.Start, wrap: FlexWrap.Wrap }) {
+                    ForEach(this.searchHistory, (item: string) => {
+                      SearchHistoryChip({
+                        label: item,
+                        badge: this.historyPageText(item),
+                        editing: this.historyEditMode,
+                        maxWidth: this.historyAreaWidth,
+                        onLongPress: () => {
+                          if (!this.historyEditMode) {
+                            this.historyEditMode = true;
+                          }
+                        },
+                        onTap: () => {
+                          if (this.historyEditMode) {
+                            if (this.cache) {
+                              this.cache.removeSearchHistory(item);
+                              this.searchHistory = this.cache.getSearchHistory();
+                              if (this.searchHistory.length === 0) {
+                                this.historyEditMode = false;
+                              }
+                            }
+                          } else {
+                            this.keyword = item;
+                            this.doSearch(true, 1);
+                          }
+                        }
+                      })
+                    }, (item: string) =>
+                    `${item}|${this.historyEditMode ? 1 : 0}|${this.historyPageText(item)}`)
+                  }
+                  .width('100%')
+                  .padding({ left: 12, right: 12 })
+                  .onAreaChange((_oldArea: Area, newArea: Area) => {
+                    this.historyAreaWidth = Number(newArea.width);
+                  })
                 }
                 .width('100%')
-                .padding({ left: 16, right: 16, top: 10, bottom: 2 })
-
-                if (this.searchHistory.length > 0) {
-                  Column() {
-                    Row({ space: 10 }) {
-                      Text('搜索历史')
-                        .fontSize(16)
-                        .fontWeight(FontWeight.Bold)
-                        .fontColor($r('app.color.text_primary'))
-                      Blank()
-                      if (this.historyEditMode) {
-                        Text('取消')
-                          .fontSize(14)
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor($r('app.color.text_secondary'))
-                          .padding({ left: 6, right: 6, top: 6, bottom: 6 })
-                          .onClick(() => {
-                            this.historyEditMode = false;
-                          })
-                        SymbolGlyph($r('sys.symbol.trash'))
-                          .fontSize(20)
-                          .fontColor([$r('app.color.text_tertiary')])
-                          .padding(6)
-                          .onClick(() => {
-                            if (this.cache) {
-                              this.cache.clearSearchHistory();
-                              this.searchHistory = [];
-                              this.historyEditMode = false;
-                            }
-                          })
-                      } else {
-                        Text('清空')
-                          .fontSize(13)
-                          .fontColor($r('app.color.text_tertiary'))
-                          .padding({ left: 8, right: 8, top: 8, bottom: 8 })
-                          .onClick(() => {
-                            if (this.cache) {
-                              this.cache.clearSearchHistory();
-                              this.searchHistory = [];
-                            }
-                          })
-                      }
-                    }
-                    .width('100%')
-                    .padding({ left: 16, right: 16, top: 14, bottom: 6 })
-
-                    Scroll() {
-                      Flex({ alignItems: ItemAlign.Start, justifyContent: FlexAlign.Start, wrap: FlexWrap.Wrap }) {
-                        ForEach(this.searchHistory, (item: string) => {
-                          SearchHistoryChip({
-                            label: item,
-                            badge: this.historyPageText(item),
-                            editing: this.historyEditMode,
-                            maxWidth: this.historyAreaWidth,
-                            onLongPress: () => {
-                              if (!this.historyEditMode) {
-                                this.historyEditMode = true;
-                              }
-                            },
-                            onTap: () => {
-                              if (this.historyEditMode) {
-                                if (this.cache) {
-                                  this.cache.removeSearchHistory(item);
-                                  this.searchHistory = this.cache.getSearchHistory();
-                                  if (this.searchHistory.length === 0) {
-                                    this.historyEditMode = false;
-                                  }
-                                }
-                              } else {
-                                this.keyword = item;
-                                this.doSearch(true, 1);
-                              }
-                            }
-                          })
-                        }, (item: string) =>
-                          `${item}|${this.historyEditMode ? 1 : 0}|${this.historyPageText(item)}`)
-                      }
-                      // Flex 必须有确定宽度，onAreaChange 才能拿到可用宽度供历史项计算名字上限
-                      .width('100%')
-                      .padding({ left: 12, right: 12 })
-                      .onAreaChange((_oldArea: Area, newArea: Area) => {
-                        this.historyAreaWidth = Number(newArea.width);
-                      })
-                    }
-                    .constraintSize({ maxHeight: 120 })
-                    .scrollBar(BarState.Off)
-                  }
-                  .width('100%')
-                  .alignItems(HorizontalAlign.Start)
-                } else {
-                  Column() {
-                    SymbolGlyph($r('sys.symbol.magnifyingglass'))
-                      .fontSize(48)
-                      .fontColor([$r('app.color.text_disabled')])
-                    Text('输入关键词搜索漫画')
-                      .fontSize(15)
-                      .fontColor($r('app.color.text_disabled'))
-                      .margin({ top: 12 })
-                  }
-                  .width('100%')
-                  .padding({ top: 80 })
-                  .justifyContent(FlexAlign.Center)
+                .alignItems(HorizontalAlign.Start)
+              } else {
+                Column() {
+                  SymbolGlyph($r('sys.symbol.magnifyingglass'))
+                    .fontSize(48)
+                    .fontColor([$r('app.color.text_disabled')])
+                  Text('输入关键词搜索漫画')
+                    .fontSize(15)
+                    .fontColor($r('app.color.text_disabled'))
+                    .margin({ top: 12 })
                 }
+                .width('100%')
+                .padding({ top: 80 })
+                .justifyContent(FlexAlign.Center)
               }
-              .width('100%')
-              .constraintSize({ minHeight: '100%' })
-              .justifyContent(FlexAlign.Start)
-              .padding({ top: this.topSafeHeight + 56, bottom: this.bottomSafeHeight + 16 })
             }
             .width('100%')
-            .height('100%')
-            .scrollBar(BarState.Off)
+            .justifyContent(FlexAlign.Start)
           } else {
-            // ── 搜索结果：翻页全部交给侧栏胶囊 ──
-            Refresh({ refreshing: $$this.isRefreshing }) {
-              // 一页一组（ListItemGroup），组内按行 LazyForEach 懒加载，组头不渲染
-              List({ scroller: this.resultScroller }) {
-                ForEach(this.visibleGroups(), (group: PageGroup) => {
-                  AlbumGroupView({
-                    page: group.page,
-                    source: group.source,
-                    cardWidth: this.cardWidth(),
-                    onAlbumClick: this.handleAlbumClick
-                  })
-                }, (group: PageGroup) =>
-                  // key 带上首条 id：数据换了就重建，避免同页码复用旧组
-                  `${group.page}_${group.albums.length > 0 ? group.albums[0].id : 0}`)
-              }
-              .width('100%')
-              .height('100%')
-              .scrollBar(BarState.Off)
-              .cachedCount(3)
-              // 用内容偏移而不是 padding：滚动时内容能进入顶栏与底部导航条背后
-              .contentStartOffset(this.topSafeHeight + 56)
-              .contentEndOffset(this.bottomSafeHeight + 16)
-              .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-              // ListItemGroup 整体占一个索引：start 为可见组，end 为最后可见组
-              .onScrollIndex((start: number, end: number) => {
-                if (!this.scrollMode) {
-                  return;
-                }
-                let groups = this.visibleGroups();
-                if (start >= 0 && start < groups.length) {
-                  let page = groups[start].page;
-                  if (page !== this.currentPage) {
-                    this.currentPage = page;
-                  }
-                }
-                // 提前预加载：只剩最后几组时补下一页，避免滑到底才加载打断回弹
-                if (end >= groups.length - PRELOAD_GROUPS) {
-                  this.loadNextPage();
-                }
-              })
-              .onReachStart(() => {
-                if (!this.scrollMode) {
-                  return;
-                }
-                // 触顶加载列表最前页的上一页
-                let prev = this.loadedMinPage - 1;
-                if (!this.isLoadingEdge && !this.isSearching && prev >= 1) {
-                  this.isLoadingEdge = true;
-                  this.loadPage(prev, false)
-                    .finally(() => {
-                      this.isLoadingEdge = false;
-                    });
-                }
-              })
-              .onReachEnd(() => {
-                if (!this.scrollMode) {
-                  return;
-                }
-                // 兜底：预加载没跟上时仍能在真正触底后补一页
+            PagedGridList({
+              itemCount: this.albums.length,
+              dataVersion: this.dataVersion,
+              useOwnScroll: false,
+              scrollMode: this.scrollMode,
+              currentPage: this.currentPage,
+              totalPages: this.totalPages,
+              shiftOnCountChange: this.shiftOnCountChange,
+              loadMoreTrigger: this.loadMoreTrigger,
+              loadMoreLocked: this.loadMoreLocked,
+              scrollAtEnd: this.scrollAtEnd,
+              onLoadMore: () => {
                 this.loadNextPage();
-              })
-            }
-            .onRefreshing(() => {
-              // 滑动模式用触顶/触底加载相邻页；下拉刷新会替换列表，与连续列表冲突
-              if (this.scrollMode) {
-                this.isRefreshing = false;
-                return;
+              },
+              onPageChange: (page: number) => {
+                this.goToPage(page);
+              },
+              columnsTemplate: this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr',
+              columnsGap: 10,
+              rowsGap: 10,
+              contentLeft: 12,
+              contentRight: 12,
+              contentTop: 10,
+              contentBottom: 10,
+              itemBuilder: (index: number) => {
+                this.SearchResultItem(index)
+              },
+              footerBuilder: () => {
+                this.SearchResultFooter()
               }
-              this.pullRefresh();
             })
-            .width('100%')
-            .height('100%')
           }
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .height('100%')
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.None)
+          // 顶栏已在内容里；只给底部导航留内容偏移
+          .contentEndOffset(this.bottomSafeHeight + 16)
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .onReachStart(() => {
+            if (!this.scrollMode) {
+              return;
+            }
+            let prev = this.loadedMinPage - 1;
+            if (!this.isLoadingEdge && !this.isSearching && prev >= 1) {
+              this.isLoadingEdge = true;
+              this.shiftOnCountChange = true;
+              this.loadPage(prev, false)
+                .finally(() => {
+                  this.isLoadingEdge = false;
+                  this.shiftOnCountChange = false;
+                });
+            }
+          })
+          .onDidScroll(() => {
+            this.scrollAtEnd = this.resultScroller.isAtEnd();
+          })
+          .onReachEnd(() => {
+            if (!this.scrollMode) {
+              return;
+            }
+            this.scrollAtEnd = true;
+            this.loadMoreTrigger++;
+          })
         }
+        .onRefreshing(() => {
+          // 滑动模式用触顶/触底加载相邻页；下拉刷新会替换列表，与连续列表冲突
+          if (this.scrollMode) {
+            this.isRefreshing = false;
+            return;
+          }
+          this.pullRefresh();
+        })
         .width('100%')
         .height('100%')
-        .backgroundColor($r('app.color.bg_card'))
-
-        // ── 搜索栏（浮层 + 毛玻璃，对标 PixLume 顶栏布局） ──
-        Row() {
-          Stack() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
-              .fontSize(24)
-              .fontColor([$r('app.color.text_primary')])
-          }
-          .width(40)
-          .height(40)
-          .borderRadius(20)
-          .backgroundColor($r('app.color.overlay_bg'))
-          .border(HAIRLINE_BORDER)
-          .onClick(() => this.onBack())
-
-          Search({ value: this.keyword, placeholder: '输入关键词搜索...' })
-            .height(40)
-            .textFont({ size: 15 })
-            .layoutWeight(1)
-            .backgroundColor($r('app.color.bg_page'))
-            .borderRadius(20)
-            .border(HAIRLINE_BORDER)
-            .placeholderColor($r('app.color.text_tertiary'))
-            .fontColor($r('app.color.text_primary'))
-            .onChange((value: string) => {
-              this.keyword = value;
-            })
-            .onSubmit(() => {
-              this.doSearch(true, 1);
-            })
-            .margin({ left: 12, right: 12 })
-
-          if (this.hasSearched) {
-            if (this.isFilterActive()) {
-              Badge({
-                value: '',
-                position: BadgePosition.RightTop,
-                style: { badgeSize: 8, badgeColor: $r('app.color.brand') }
-              }) {
-                this.FilterIconButton()
-              }
-            } else {
-              this.FilterIconButton()
-            }
-          } else {
-            Stack() {
-              SymbolGlyph($r('sys.symbol.magnifyingglass'))
-                .fontSize(20)
-                .fontColor([$r('app.color.text_on_accent')])
-            }
-            .width(40)
-            .height(40)
-            .borderRadius(20)
-            .backgroundColor($r('app.color.brand'))
-            .onClick(() => this.doSearch(true, 1))
-          }
-        }
-        .position({ x: 0, y: 0 })
-        .width('100%')
-        .padding({ left: 12, right: 16, top: this.topSafeHeight + 4, bottom: 4 })
-        .backgroundColor($r('app.color.header_bg'))
-        .backdropBlur(20)
-        .zIndex(10)
 
         // 搜索态常驻侧栏：上一页 / 排序 / 页码 / 下一页，方向跟随智感握姿
         if (this.hasSearched && this.keyword.trim().length > 0
@@ -1016,6 +633,431 @@ struct SearchPage {
     .onBackPressed(() => this.onBackPress())
   }
 
+  // NavDestination 标准入口：参数与数据加载移入 onReady
+  private async onPageReady(ctx: NavDestinationContext): Promise<void> {
+    this.cache = await CacheManager.getInstance();
+    this.searchHistory = this.cache.getSearchHistory();
+    await this.refreshHistoryPages();
+    let params = ctx.pathInfo.param as Record<string, string> | null;
+    if (params && params.keyword) {
+      this.keyword = params.keyword;
+      // 断点直接就是 pageN
+      let targetPage = this.cache.loadSearchAnchor(this.keyword.trim());
+      this.doSearch(true, targetPage > 0 ? targetPage : 1);
+    }
+  }
+
+  private async onPageShown(): Promise<void> {
+    if (!this.cache) {
+      this.cache = await CacheManager.getInstance();
+    }
+    // 重进页面：清掉 sp 范围，进入当前页时必然与 -1 不同，立即刷新列表
+    if (this.hasSearched && this.keyword.trim().length > 0
+      && !/^\d+$/.test(this.keyword.trim()) && !this.isSearching) {
+      this.repo.clearPrefix('pagedFeed', this.searchPrefix());
+      this.shownPages.clear();
+      await this.loadPage(this.currentPage);
+    }
+  }
+
+  /** 从缓存里把每个历史关键词的绝对索引与 total 读出来 */
+  private async refreshHistoryPages(): Promise<void> {
+    let anchors = new Map<string, number>();
+    let totals = new Map<string, number>();
+    let pageCounts = new Map<string, number>();
+    if (this.cache) {
+      for (let kw of this.searchHistory) {
+        let page = this.cache.loadSearchAnchor(kw);
+        if (page > 0) {
+          anchors.set(kw, page);
+        }
+        let feed = await AlbumDao.loadFeed(this.searchServerKey(kw, 1));
+        if (feed.total > 0) {
+          totals.set(kw, feed.total);
+          let firstPageCount = feed.sections.length > 0 ? feed.sections[0].albums.length : 0;
+          if (firstPageCount > 0) {
+            pageCounts.set(kw, Math.ceil(feed.total / firstPageCount));
+          }
+        }
+      }
+    }
+    this.historyAnchors = anchors;
+    this.historyTotals = totals;
+    this.historyPageCounts = pageCounts;
+  }
+
+  /** 历史项显示：pageN / 总页数 */
+  private historyPageText(kw: string): string {
+    let page = this.historyAnchors.get(kw);
+    if (page === undefined || page <= 0) {
+      return '';
+    }
+    let pages = this.historyPageCounts.get(kw) ?? 0;
+    return pages > 0 ? `${page}/${pages}` : `${page}`;
+  }
+
+  /** 仓储快照（JmAlbumInfo）→ 搜索页卡片模型，封面 URL 在这一层生成 */
+  private toViewModels(snapshot: MoreFeedSnapshot): AlbumViewModel[] {
+    let albums: AlbumViewModel[] = [];
+    for (let album of snapshot.albums) {
+      albums.push(AlbumViewModel.fromJmAlbumInfo(album,
+        this.apiService.coverSource(album.id, '_3x4', album.image)));
+    }
+    return albums;
+  }
+
+  private searchServerKey(kw: string, serverPage: number): string {
+    return PagedFeedKey.search(kw, this.filterOrder, 'site', '', '', serverPage);
+  }
+
+  private searchPrefix(): string {
+    return PagedFeedKey.searchPrefix(this.keyword.trim(), this.filterOrder, 'site', '', '');
+  }
+
+  /** 写入某一页：有则替换，无则插入。翻页 / 触顶 / 触底 / 跳转 / 刷新共用此入口。 */
+  private upsertPage(page: number, albums: AlbumViewModel[]): void {
+    this.pageAlbums.set(page, albums);
+    this.syncLoadedRange();
+    this.rebuildVisibleAlbums();
+  }
+
+  /** 页边界由已加载页号推导，不再手工维护 */
+  private syncLoadedRange(): void {
+    if (this.pageAlbums.size === 0) {
+      this.loadedMinPage = 0;
+      this.loadedMaxPage = 0;
+      return;
+    }
+    let pages: number[] = [];
+    for (let page of this.pageAlbums.keys()) {
+      pages.push(page);
+    }
+    pages.sort((a: number, b: number) => a - b);
+    this.loadedMinPage = pages[0];
+    this.loadedMaxPage = pages[pages.length - 1];
+  }
+
+  /** 清空所有页组（新搜索 / 换筛选 / 滑动模式跳转重置起点） */
+  private clearPages(): void {
+    this.pageAlbums.clear();
+    this.albums = [];
+    this.dataVersion++;
+    this.loadedMinPage = 0;
+    this.loadedMaxPage = 0;
+  }
+
+  /** 全局模式切换：官方行为是清空列表并从第一页重来 */
+  private onScrollModeChanged(): void {
+    if (!this.hasSearched) {
+      return;
+    }
+    this.repo.clearPrefix('pagedFeed', this.searchPrefix());
+    this.shownPages.clear();
+    this.clearPages();
+    this.currentPage = 1;
+    this.totalCount = 0;
+    this.totalPages = 1;
+    this.doSearch(false, 1);
+  }
+
+  /** 重建当前渲染数组：翻页只显示当前页，滑动按页号顺序显示所有已加载页 */
+  private rebuildVisibleAlbums(): void {
+    let result: AlbumViewModel[] = [];
+    if (this.scrollMode) {
+      let pages: number[] = [];
+      for (let page of this.pageAlbums.keys()) {
+        pages.push(page);
+      }
+      pages.sort((a: number, b: number) => a - b);
+      for (let page of pages) {
+        let pageAlbums = this.pageAlbums.get(page);
+        if (pageAlbums !== undefined) {
+          for (let album of pageAlbums) {
+            result.push(album);
+          }
+        }
+      }
+    } else {
+      let current = this.pageAlbums.get(this.currentPage);
+      if (current !== undefined) {
+        for (let album of current) {
+          result.push(album);
+        }
+      }
+    }
+    this.albums = result;
+    this.dataVersion++;
+  }
+
+  /** 当前展示的卡片总数（用于空态判断） */
+  private visibleCount(): number {
+    return this.albums.length;
+  }
+
+  /**
+   * 通过 DataRepository 读一个服务端页：调用方只给 key，不问本地有没有、不碰网络。
+   * Refresh 会立即返回本地并后台下载；订阅回调负责把新数据增量同步到 UI。
+   */
+  private async readServerPage(
+    kw: string,
+    serverPage: number,
+    policy: DataPolicy
+  ): Promise<MoreFeedSnapshot | null> {
+    let key = PagedFeedKey.search(kw, this.filterOrder, 'site', '', '', serverPage);
+    let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed', key, policy);
+    if (snapshot !== null) {
+      // 同一个 key 只订阅一次，避免刷新回调被重复触发
+      if (!this.subscribedKeys.has(key)) {
+        this.subscribedKeys.add(key);
+        this.repo.subscribe('pagedFeed', key, () => {
+          if (this.hasSearched) {
+            this.reloadFromLocal();
+          }
+        });
+      }
+      if (serverPage === 1 && snapshot.albums.length > 0
+        && snapshot.total > snapshot.albums.length) {
+        this.actualPageSize = snapshot.albums.length;
+      }
+    }
+    return snapshot;
+  }
+
+  private openPageJumpDialog(): void {
+    this.pageJumpDialog = new CustomDialogController({
+      builder: PageJumpDialog({
+        currentPage: this.currentPage,
+        totalPages: this.totalPages,
+        onJump: (page: number) => {
+          this.goToPage(page);
+        }
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: true
+    });
+    this.pageJumpDialog.open();
+  }
+
+  /** 后台刷新完成后：只替换当前 pageN 那一组，不动其它页 */
+  private reloadFromLocal(): void {
+    let kw = this.keyword.trim();
+    if (kw.length === 0) return;
+    let snapshot = this.repoCache(this.searchServerKey(kw, this.currentPage));
+    if (snapshot === null || snapshot.albums.length === 0) {
+      return;
+    }
+    let albums = this.toViewModels(snapshot);
+    this.upsertPage(this.currentPage, albums);
+    if (snapshot.total > 0) {
+      this.totalCount = snapshot.total;
+      if (this.actualPageSize <= 0) {
+        this.actualPageSize = albums.length;
+      }
+      if (this.actualPageSize > 0) {
+        this.totalPages = Math.max(1, Math.ceil(snapshot.total / this.actualPageSize));
+      }
+    }
+    this.resultLoaded = true;
+  }
+
+  private showToast(message: string): void {
+    ErrorCenter.toast(message);
+  }
+
+  /**
+   * 稳定的卡片点击回调：每次 build 都新建箭头函数会让所有已存在的组入参变化、
+   * 整组重新 build，这里固化成实例字段，保证引用不变。
+   */
+  private handleAlbumClick = (album: AlbumViewModel): void => {
+    this.onAlbumClick(album);
+  };
+
+  /** 从 repo 的内存缓存取快照（同步，刷新回调里用） */
+  private repoCache(key: string): MoreFeedSnapshot | null {
+    return this.repo.peek<MoreFeedSnapshot>('pagedFeed', key);
+  }
+
+  onBack(): void {
+    if (this.hasSearched) {
+      this.hasSearched = false;
+      this.clearPages();
+      this.resultLoaded = false;
+      this.currentPage = 1;
+      this.totalCount = 0;
+      this.totalPages = 1;
+      this.filterOrder = 'mr';
+      this.historyEditMode = false;
+    } else {
+      navPop();
+    }
+  }
+
+  onBackPress(): boolean {
+    if (this.hasSearched) {
+      this.onBack();
+      return true;
+    }
+    return false;
+  }
+
+  /** 进入某页后的收尾：断点、总数、页数 */
+  private finishEnterPage(kw: string, target: number, latestTotal: number): void {
+    this.resultLoaded = true;
+    // 断点直接记录 pageN
+    if (this.cache && kw.length > 0 && !/^\d+$/.test(kw)) {
+      this.cache.saveSearchAnchor(kw, target);
+      this.historyAnchors = new Map<string, number>(this.historyAnchors.set(kw, target));
+      if (latestTotal > 0) {
+        this.historyTotals = new Map<string, number>(this.historyTotals.set(kw, latestTotal));
+      }
+    }
+    if (latestTotal > 0) {
+      this.totalCount = latestTotal;
+      if (this.actualPageSize > 0) {
+        let pages = Math.max(1, Math.ceil(latestTotal / this.actualPageSize));
+        this.totalPages = pages;
+        this.historyPageCounts = new Map<string, number>(this.historyPageCounts.set(kw, pages));
+      } else {
+        this.totalPages = Math.max(this.totalPages, target);
+      }
+    }
+  }
+
+  /**
+   * 进入某一页：通过 DataRepository 读数据，写入按页分组。
+   * 翻页 / 触顶 / 触底 / 跳转 / 刷新都是同一个事件。
+   * @param scrollTop 是否把视口滚到顶部；滑动模式触边加载时必须为 false
+   */
+  private async loadPage(page: number, scrollTop: boolean = true): Promise<void> {
+    let kw = this.keyword.trim();
+    if (kw.length === 0) return;
+    let limit = this.totalCount > 0 ? this.totalPages : Math.max(1, page);
+    let target = Math.max(1, Math.min(limit, page));
+    let oldPage = this.currentPage;
+    let samePage = oldPage === target;
+    if (scrollTop) {
+      this.loadMoreTrigger = 0;
+      this.loadMoreLocked = false;
+      this.scrollAtEnd = false;
+    }
+    if (!samePage || this.visibleCount() === 0) {
+      this.resultLoaded = false;
+    }
+    this.isSearching = true;
+    this.isLoading = this.visibleCount() === 0;
+    this.searchFailed = false;
+    // 统一把当前页推进到本次加载页；滑动模式下它表示最近加载的页
+    this.currentPage = target;
+
+    let tStart = Date.now();
+    let policy = this.shownPages.has(target) ? DataPolicy.LoadIfMissing : DataPolicy.Refresh;
+    let snapshot = await this.readServerPage(kw, target, policy);
+    let albums = snapshot !== null ? this.toViewModels(snapshot) : [];
+    let latestTotal = this.totalCount;
+    if (snapshot !== null && snapshot.total > latestTotal) {
+      latestTotal = snapshot.total;
+    }
+    if (albums.length > 0) {
+      if (target === 1 && this.actualPageSize <= 0) {
+        this.actualPageSize = albums.length;
+      }
+      this.upsertPage(target, albums);
+      this.finishEnterPage(kw, target, latestTotal);
+    }
+    this.shownPages.add(target);
+
+    if (scrollTop && !samePage) {
+      this.resultScroller.scrollTo({ xOffset: 0, yOffset: 0 });
+    }
+    this.isSearching = false;
+    this.isLoading = false;
+    console.info(`[SearchPage] loadPage page=${target}, total=${Date.now() - tStart}ms, ` +
+      `count=${albums.length}`);
+  }
+
+  /** 补下一页：预加载与触底兜底共用，带并发锁 */
+  private loadNextPage(): void {
+    if (!this.scrollMode || this.isLoadingEdge || this.isSearching || this.loadMoreLocked) {
+      return;
+    }
+    let next = this.loadedMaxPage + 1;
+    if (next > this.totalPages) {
+      return;
+    }
+    this.isLoadingEdge = true;
+    this.loadMoreLocked = true;
+    this.loadPage(next, false)
+      .finally(() => {
+        this.isLoadingEdge = false;
+        this.loadMoreLocked = false;
+      });
+  }
+
+  /** 下拉刷新：对当前页强制联网刷新 */
+  private async pullRefresh(): Promise<void> {
+    let kw = this.keyword.trim();
+    if (this.isPulling || !this.hasSearched || kw.length === 0 || /^\d+$/.test(kw)) {
+      this.isRefreshing = false;
+      return;
+    }
+    this.isPulling = true;
+    try {
+      // 下拉刷新：强制重新下载当前 pageN
+      this.repo.clearPrefix('pagedFeed', this.searchPrefix());
+      this.shownPages.clear();
+      await this.loadPage(this.currentPage > 0 ? this.currentPage : 1);
+      if (this.searchFailed) {
+        this.showToast('刷新失败，已保留本地内容');
+      }
+    } finally {
+      this.isPulling = false;
+      this.isRefreshing = false;
+    }
+  }
+
+  private goToPage(page: number): void {
+    let target = Math.max(1, Math.min(this.totalPages, page));
+    console.info(`[SearchPage] goToPage page=${page}, target=${target}, current=${this.currentPage}, ` +
+      `scrollMode=${this.scrollMode}, isSearching=${this.isSearching}`);
+    if (target === this.currentPage || this.isSearching) {
+      return;
+    }
+    if (this.scrollMode) {
+      // 滑动模式是连续列表：跳转即重置起点，避免列表出现断层
+      this.clearPages();
+    }
+    this.loadPage(target);
+  }
+
+  private applyFilter(order: string): void {
+    this.showFilterSheet = false;
+    if (this.filterOrder === order) {
+      return;
+    }
+    this.filterOrder = order;
+    this.actualPageSize = 0;
+    this.totalCount = 0;
+    this.totalPages = 1;
+    this.clearPages();
+    this.doSearch(false, 1);
+  }
+
+  private searchGridColumns(): number {
+    return this.isTablet ? 4 : 2;
+  }
+
+  private searchCardWidth(): number {
+    let columns = this.searchGridColumns();
+    let gap = 10;
+    let padding = 24;
+    return Math.max(0, (this.screenWidth - padding - gap * (columns - 1)) / columns);
+  }
+
+  private searchCoverHeight(): number {
+    return this.searchCardWidth() / 0.72;
+  }
+
   @Builder
   FilterIconButton() {
     Stack() {
@@ -1041,21 +1083,18 @@ struct SearchPage {
 @Component
 struct SearchFilterSheet {
   initialOrder: string = 'mr';
-  initialPageSize: number = 80;
   initialScrollMode: boolean = false;
-  onConfirm: (order: string, pageSize: number, scrollMode: boolean) => void = () => {
+  onConfirm: (order: string, scrollMode: boolean) => void = () => {
   };
   onClose: () => void = () => {
   };
 
   @State draftOrder: string = 'mr';
-  @State draftPageSize: number = 80;
   /** false = 翻页模式，true = 滑动模式 */
   @State draftScrollMode: boolean = false;
 
   aboutToAppear(): void {
     this.draftOrder = this.initialOrder || 'mr';
-    this.draftPageSize = this.initialPageSize;
     this.draftScrollMode = this.initialScrollMode;
   }
 
@@ -1155,26 +1194,6 @@ struct SearchFilterSheet {
           }
           .width('100%')
 
-          // 每页条数对翻页 / 滑动两种模式都生效
-          Column() {
-            Text('每页条数')
-              .fontSize(14)
-              .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 8 })
-            Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(SEARCH_PAGE_SIZE_OPTIONS, (v: number) => {
-                SearchFilterChip({
-                  label: `${v} 部`,
-                  selected: this.draftPageSize === v,
-                  onTap: () => {
-                    this.draftPageSize = v;
-                  }
-                })
-              }, (v: number) => `${v}`)
-            }
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
@@ -1190,7 +1209,6 @@ struct SearchFilterSheet {
           .fontColor($r('app.color.text_primary'))
           .onClick(() => {
             this.draftOrder = 'mr';
-            this.draftPageSize = this.initialPageSize;
             this.draftScrollMode = this.initialScrollMode;
           })
 
@@ -1200,7 +1218,7 @@ struct SearchFilterSheet {
           .fontSize(15)
           .backgroundColor($r('app.color.brand'))
           .fontColor($r('app.color.text_on_accent'))
-          .onClick(() => this.onConfirm(this.draftOrder, this.draftPageSize, this.draftScrollMode))
+          .onClick(() => this.onConfirm(this.draftOrder, this.draftScrollMode))
       }
       .width('100%')
       .margin({ top: 18, bottom: 8 })

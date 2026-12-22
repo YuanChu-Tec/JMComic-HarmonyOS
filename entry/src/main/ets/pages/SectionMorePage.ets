@@ -6,13 +6,14 @@ import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
 import { AlbumDao } from '../storage/AlbumDao';
 import { CacheManager } from '../services/CacheManager';
 import { JmAlbumCard } from '../components/JmAlbumCard';
-import { MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE } from '../common/Constants';
+import { SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE } from '../common/Constants';
+import { PagedFeedKey } from '../repository/PagedFeedProvider';
 import { navPop } from '../common/NavHelper';
 // 参数形状复用中央定义（原本地 interface SectionMorePageParams）
 import { SectionMoreParams } from '../common/RouteParams';
 import { ErrorCenter } from '../common/ErrorCenter';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
-import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { DataPolicy, DataRepository } from '../repository/DataRepository';
 import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
 import { MoreFeedSnapshot } from '../repository/FeedUtil';
 
@@ -53,6 +54,62 @@ struct SectionMorePage {
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
 
+  async loadAlbums(): Promise<void> {
+    // 是否在加载由调用方（loadMore / tryAutoLoad）判断：这里不能再挡，
+    // 否则首屏进网络分支时 isLoading 已是 true，会被自己拦死
+    if (!this.hasMore) return;
+    let page = this.currentPage;
+    let pageKey = `${this.morePrefix}${page}`;
+    // 首屏无内容 → 全屏加载态；翻页已有内容 → 只显示底部加载条
+    this.isLoading = page > 1 || this.albums.length === 0;
+    this.loadFailed = false;
+    try {
+      // repository 内部处理：本地有就用本地，没有才下载并落库
+      let before = this.albums.length;
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed', pageKey, DataPolicy.LoadIfMissing);
+      if (snapshot === null) {
+        this.loadFailed = true;
+        return;
+      }
+      await this.renderFromStore();
+      this.currentPage = page + 1;
+      if (this.albums.length <= before) {
+        // 返回内容与已有数据完全重复（promote 接口不分页，翻页返回同内容），标记结束
+        hilog.info(0, MORE_TAG, 'all duplicated, set hasMore=false');
+        this.hasMore = false;
+      }
+    } catch (err) {
+      console.error('[SectionMorePage] load error:', JSON.stringify(err));
+      this.loadFailed = true;
+    } finally {
+      this.isLoading = false;
+    }
+  }
+
+  /** 首屏：先读库回放，本地缺失或过期才联网拉第 0 页 */
+  private async loadFirst(): Promise<void> {
+    let hasLocal = await this.renderFromStore();
+    if (hasLocal && !this.isStale()) {
+      this.isLoading = false;
+      let pages = await this.loadedPageNumbers();
+      // 首页分区即第 0 页；本地已有的更多页最大页码 +1 才是下一页
+      this.currentPage = pages.length > 0 ? pages[pages.length - 1] + 1 : 1;
+      return;
+    }
+    if (hasLocal) {
+      // 过期：更多页作废，从第 0 页重拉（源列表分区的数据保留在首页 feed 里）；
+      // 不清 albums、不置 isLoading：旧内容留到新数据落库后替换
+      await AlbumDao.clearFeedPrefix(this.morePrefix);
+    }
+    this.currentPage = 0;
+    await this.loadAlbums();
+  }
+
+  /** 本地列表是否过期（间隔与开关都由设置页控制；更多页跟随首页） */
+  private isStale(): boolean {
+    return Date.now() - this.localUpdatedAt > CacheManager.feedTtlMs();
+  }
+
   // NavDestination 标准入口：参数与数据加载移入 onReady（原 router.getParams 时代在 aboutToAppear）
   private onPageReady(ctx: NavDestinationContext): void {
     let params = ctx.pathInfo.param as SectionMoreParams | null;
@@ -81,58 +138,8 @@ struct SectionMorePage {
     if (!this.sectionKey) {
       this.sectionKey = this.feedKey;
     }
-    this.morePrefix = `${MORE_FEED_PREFIX}${this.feedKey}:${this.sectionKey}:p`;
+    this.morePrefix = PagedFeedKey.morePrefix(this.feedKey, this.sectionKey);
     this.loadFirst();
-  }
-
-  /** 首屏：先读库回放，本地缺失或过期才联网拉第 0 页 */
-  private async loadFirst(): Promise<void> {
-    let hasLocal = await this.renderFromStore();
-    if (hasLocal && !this.isStale()) {
-      this.isLoading = false;
-      let pages = await this.loadedPageNumbers();
-      // 首页分区即第 0 页；本地已有的更多页最大页码 +1 才是下一页
-      this.currentPage = pages.length > 0 ? pages[pages.length - 1] + 1 : 1;
-      return;
-    }
-    if (hasLocal) {
-      // 过期：更多页作废，从第 0 页重拉（源列表分区的数据保留在首页 feed 里）；
-      // 不清 albums、不置 isLoading：旧内容留到新数据落库后替换
-      await AlbumDao.clearFeedPrefix(this.morePrefix);
-    }
-    this.currentPage = 0;
-    await this.loadAlbums();
-  }
-
-  /** 本地列表是否过期（间隔与开关都由设置页控制；更多页跟随首页） */
-  private isStale(): boolean {
-    return Date.now() - this.localUpdatedAt > CacheManager.feedTtlMs();
-  }
-
-  /** 从 repository 拼出整个列表：源分区（首屏）+ 已落库的更多页 */
-  private async renderFromStore(): Promise<boolean> {
-    let albums: JmAlbumInfo[] = [];
-    let source = await this.repo.get<HomeFeedSnapshot>('homeFeed', this.feedKey, DataPolicy.LocalOnly);
-    if (source !== null) {
-      this.localUpdatedAt = source.updatedAt;
-      for (let section of source.sections) {
-        if (section.key === this.sectionKey) {
-          albums = albums.concat(section.albums);
-          break;
-        }
-      }
-    }
-    let pages = await this.loadedPageNumbers();
-    for (let page of pages) {
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('moreFeed',
-        `${this.morePrefix}${page}`, DataPolicy.LocalOnly);
-      if (snapshot !== null) {
-        this.localUpdatedAt = Math.max(this.localUpdatedAt, snapshot.updatedAt);
-        albums = albums.concat(snapshot.albums);
-      }
-    }
-    this.albums = this.dedupeAlbums(albums);
-    return this.albums.length > 0;
   }
 
   /** 已落库的更多页页码，升序（用于恢复翻到了第几页） */
@@ -158,36 +165,30 @@ struct SectionMorePage {
     return result;
   }
 
-  async loadAlbums(): Promise<void> {
-    // 是否在加载由调用方（loadMore / tryAutoLoad）判断：这里不能再挡，
-    // 否则首屏进网络分支时 isLoading 已是 true，会被自己拦死
-    if (!this.hasMore) return;
-    let page = this.currentPage;
-    let pageKey = `${this.morePrefix}${page}`;
-    // 首屏无内容 → 全屏加载态；翻页已有内容 → 只显示底部加载条
-    this.isLoading = page > 1 || this.albums.length === 0;
-    this.loadFailed = false;
-    try {
-      // repository 内部处理：本地有就用本地，没有才下载并落库
-      let before = this.albums.length;
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('moreFeed', pageKey, DataPolicy.LoadIfMissing);
-      if (snapshot === null) {
-        this.loadFailed = true;
-        return;
+  /** 从 repository 拼出整个列表：源分区（首屏）+ 已落库的更多页 */
+  private async renderFromStore(): Promise<boolean> {
+    let albums: JmAlbumInfo[] = [];
+    let source = await this.repo.get<HomeFeedSnapshot>('homeFeed', this.feedKey, DataPolicy.LocalOnly);
+    if (source !== null) {
+      this.localUpdatedAt = source.updatedAt;
+      for (let section of source.sections) {
+        if (section.key === this.sectionKey) {
+          albums = albums.concat(section.albums);
+          break;
+        }
       }
-      await this.renderFromStore();
-      this.currentPage = page + 1;
-      if (this.albums.length <= before) {
-        // 返回内容与已有数据完全重复（promote 接口不分页，翻页返回同内容），标记结束
-        hilog.info(0, MORE_TAG, 'all duplicated, set hasMore=false');
-        this.hasMore = false;
-      }
-    } catch (err) {
-      console.error('[SectionMorePage] load error:', JSON.stringify(err));
-      this.loadFailed = true;
-    } finally {
-      this.isLoading = false;
     }
+    let pages = await this.loadedPageNumbers();
+    for (let page of pages) {
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
+        `${this.morePrefix}${page}`, DataPolicy.LocalOnly);
+      if (snapshot !== null) {
+        this.localUpdatedAt = Math.max(this.localUpdatedAt, snapshot.updatedAt);
+        albums = albums.concat(snapshot.albums);
+      }
+    }
+    this.albums = this.dedupeAlbums(albums);
+    return this.albums.length > 0;
   }
 
   loadMore(): void {
@@ -210,8 +211,8 @@ struct SectionMorePage {
     try {
       // 该分区从第 0 页重拉：先清掉更多页的落库与缓存，再强制下载
       await AlbumDao.clearFeedPrefix(this.morePrefix);
-      this.repo.clearType('moreFeed');
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('moreFeed',
+      this.repo.clearPrefix('pagedFeed', this.morePrefix);
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
         `${this.morePrefix}0`, DataPolicy.Refresh);
       if (snapshot === null) {
         ErrorCenter.toast('刷新失败，已保留本地内容');

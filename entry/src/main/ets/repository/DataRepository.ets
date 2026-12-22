@@ -167,6 +167,7 @@ export class DataRepository {
       let stored = await provider.readLocal(key);
       if (stored !== null) {
         this.cache.set(cacheKey, { data: stored, cachedAt: Date.now() } as CacheEntry);
+        this.notify(type, key, stored);
       }
       return stored as T | null;
     }
@@ -193,6 +194,16 @@ export class DataRepository {
   /** 清掉某类型的全部内存缓存 */
   clearType(type: string): void {
     let prefix = `${type}:`;
+    for (let k of Array.from(this.cache.keys())) {
+      if (k.startsWith(prefix)) {
+        this.cache.delete(k);
+      }
+    }
+  }
+
+  /** 清掉某类型下指定 key 前缀的内存缓存 */
+  clearPrefix(type: string, keyPrefix: string): void {
+    let prefix = `${type}:${keyPrefix}`;
     for (let k of Array.from(this.cache.keys())) {
       if (k.startsWith(prefix)) {
         this.cache.delete(k);

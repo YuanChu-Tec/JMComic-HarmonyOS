@@ -1,55 +1,21 @@
-import { display, uiMaterial, curves } from '@kit.ArkUI';
+import { curves, uiMaterial } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
 import { getDialogMaterial } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
-import {
-  FavoriteFolderDialog,
-  FavoriteFolderManageDialog,
-  loadLatestFavoriteFolders,
-  normalizeFavoriteFolders
-} from '../components/FavoriteFolderDialog';
 import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
-import {
-  AlbumViewModel, JmAlbumInfo, albumToJmAlbumInfo, respToJmAlbumInfo
-} from '../models/Album';
-import { parseCommentRaw } from '../models/ComicAlbum';
-import {
-  CommentPageData, CommentInfoRaw, FavoriteFolderItem
-} from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
-import { DataRepository, DataPolicy } from '../repository/DataRepository';
-import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
-import { MoreFeedSnapshot } from '../repository/FeedUtil';
-import {
-  CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID
-} from '../repository/CommentPageProvider';
-import {
-  CATEGORY_ALL, CATEGORY_DOUJIN, CATEGORY_SINGLE, CATEGORY_SHORT,
-  CATEGORY_ANOTHER, CATEGORY_HANMAN, CATEGORY_MEIMAN,
-  CATEGORY_DOUJIN_COSPLAY, CATEGORY_3D, CATEGORY_ENGLISH_SITE,
-  CATEGORY_NAME_MAP, ORDER_BY_LATEST, ORDER_MONTH_RANKING,
-  ORDER_WEEK_RANKING, ORDER_DAY_RANKING, ORDER_BY_LIKE,
-  ORDER_NAME_MAP, PAGE_SIZE_FAVORITE,
-  MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE,
-} from '../common/Constants';
-import { HdsTabs, HdsTabsController, hdsMaterial } from '@kit.UIDesignKit';
-import { CommentItemComponent } from '../components/CommentItem';
+import { hdsMaterial, HdsTabs, HdsTabsController } from '@kit.UIDesignKit';
 import { DeviceUtils } from 'common';
 import { AccountManager, ActiveCredentials } from '../services/AccountManager';
-import { ComicLibrary, CleanupRule } from '../services/ComicLibrary';
-import { ComicAlbum, CommentInfo, COMMENT_MODE_ALL, COMMENT_MODE_MANHUA, COMMENT_MODE_CHAT,
-  COMMENT_MODE_NAME_MAP } from '../models/ComicAlbum';
-import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
-import { AlbumDao } from '../storage/AlbumDao';
-import { JmAlbumCard } from '../components/JmAlbumCard';
+import { CleanupRule, ComicLibrary } from '../services/ComicLibrary';
 import { navPush, setActiveNavPathStack } from '../common/NavHelper';
-import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 import { ProfileView } from './ProfileView';
 import { HomeView } from './HomeView';
 import { CategoryView } from './CategoryView';
 import { ForumView } from './ForumView';
+import { LoadingDialog } from '../components/LoadingDialog';
 
 interface OrderItem {
   key: string;
@@ -76,6 +42,7 @@ const HOLDING_STABLE_MS = 500;
 struct Index {
   @State currentIndex: number = 0;
   @State capsuleAngle: number = 0;
+  @StorageProp('home_latest_page_loading') homeLatestPageLoading: boolean = false;
   private routeDialog: CustomDialogController | null = null;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
@@ -378,7 +345,8 @@ struct Index {
   }
 
   build() {
-    Navigation(this.pathStack) {
+    Stack() {
+      Navigation(this.pathStack) {
       Stack() {
       // ── 全屏 HdsTabs（内容可延伸到顶部栏背后）──
       if (canIUse("SystemCapability.UIDesign.HDSComponent.Core")) {
@@ -450,9 +418,24 @@ struct Index {
       builder: this.SharedTopBar.bind(this),
       height: 40 + this.topSafeHeight
     } as NavigationCustomTitle)
-    .titleMode(NavigationTitleMode.Mini)
-    .hideBackButton(true)
-    .mode(NavigationMode.Stack)
+      .titleMode(NavigationTitleMode.Mini)
+      .hideBackButton(true)
+      .mode(NavigationMode.Stack)
+
+      if (this.homeLatestPageLoading) {
+        Column() {
+          LoadingDialog()
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .hitTestBehavior(HitTestMode.None)
+        .zIndex(40)
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 }
 

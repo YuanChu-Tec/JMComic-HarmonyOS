@@ -17,13 +17,41 @@ export class ErrorCenter {
   private static lastErrorMessage: string = '';
   private static lastErrorAt: number = 0;
   private static lastLoginRedirectAt: number = 0;
-  private static loginDialogVisible: boolean = false;
 
   /**
-   * 把任意错误归一成 AppError。
-   * 文案分类参考 Qt 端 Status/Str 与 Java ResponseException 的判定维度。
+   * 把任意错误归一成 AppError，并按错误码解析官方资源文案。
    */
   static describe(error: Error | AppError | string, fallback: string = '操作失败，请重试'): AppError {
+    return ErrorCenter.localizeAppError(ErrorCenter.describeRaw(error, fallback), fallback);
+  }
+
+  /**
+   * 展示一次性动作错误：记技术日志 + 弹 Toast（相同错误文案会在去重窗口内合并）。
+   */
+  static report(error: Error | AppError | string, fallback: string = '操作失败，请重试',
+    duration: number = 2000): AppError {
+    let appError = ErrorCenter.describe(error, fallback);
+    console.error(`[ErrorCenter] ${appError.code}: ${appError.technicalMessage}`);
+    ErrorCenter.toast(appError.userMessage, duration, true);
+    if (appError.code === 'AUTH_EXPIRED') {
+      ErrorCenter.goLogin();
+    }
+    return appError;
+  }
+
+  /**
+   * 未登录动作：对齐官方，Toast“请先登录”后直接进入登录页。
+   */
+  static promptLogin(): void {
+    let text = ErrorCenter.resourceText($r('app.string.login_please_login'));
+    ErrorCenter.toast(text, 2000, true);
+    ErrorCenter.goLogin();
+  }
+
+  /**
+   * 原始错误归一：只做分类与技术信息整理，不决定最终显示语言。
+   */
+  private static describeRaw(error: Error | AppError | string, fallback: string = '操作失败，请重试'): AppError {
     if (error instanceof AppError) {
       return error;
     }
@@ -86,65 +114,6 @@ export class ErrorCenter {
     return new AppError('UNKNOWN', fallback, raw, false);
   }
 
-  /**
-   * 展示一次性动作错误：记技术日志 + 弹 Toast（相同错误文案会在去重窗口内合并）。
-   */
-  static report(error: Error | AppError | string, fallback: string = '操作失败，请重试',
-    duration: number = 2000): AppError {
-    let appError = ErrorCenter.describe(error, fallback);
-    console.error(`[ErrorCenter] ${appError.code}: ${appError.technicalMessage}`);
-    if (appError.code === 'AUTH_EXPIRED') {
-      // 不直接跳转：先让用户选择“重新登录”或“知道了”
-      ErrorCenter.showLoginDialog('登录状态已失效', appError.userMessage);
-    } else {
-      ErrorCenter.toast(appError.userMessage, duration, true);
-    }
-    return appError;
-  }
-
-  /**
-   * 未登录动作的统一入口：弹“请先登录”确认框，用户点“重新登录”才跳转。
-   */
-  static promptLogin(message: string = '请先登录'): void {
-    ErrorCenter.showLoginDialog('请先登录', message);
-  }
-
-  /** 登录确认弹窗；同一时间只保留一个，已在登录页时不再弹出 */
-  private static async showLoginDialog(title: string, message: string): Promise<void> {
-    if (ErrorCenter.loginDialogVisible) return;
-    let stack = getNavPathStack();
-    if (stack !== null) {
-      let names = stack.getAllPathName();
-      if (names.length > 0 && names[names.length - 1] === 'LoginPage') {
-        return;
-      }
-    }
-    let uiContext = AppStorage.get<UIContext>('globalUIContext') ?? null;
-    if (uiContext === null) {
-      ErrorCenter.toast(message);
-      return;
-    }
-    ErrorCenter.loginDialogVisible = true;
-    try {
-      let result = await uiContext.getPromptAction().showDialog({
-        title: title,
-        message: message,
-        buttons: [
-          { text: '知道了', color: '#999999' },
-          { text: '重新登录', color: '#FF5A5F' }
-        ]
-      });
-      if (result.index === 1) {
-        ErrorCenter.goLogin();
-      }
-    } catch (err) {
-      // 返回键/遮罩关闭弹窗时不再打扰，只保留日志
-      console.warn('[ErrorCenter] 登录提示弹窗取消或失败:', JSON.stringify(err));
-    } finally {
-      ErrorCenter.loginDialogVisible = false;
-    }
-  }
-
   static goLogin(): void {
     let stack = getNavPathStack();
     if (stack === null) return;
@@ -191,6 +160,58 @@ export class ErrorCenter {
       uiContext.getPromptAction().showToast({ message: message, duration: duration });
     } catch (err) {
       console.warn(`[ErrorCenter] Toast 失败: ${JSON.stringify(err)}`);
+    }
+  }
+
+  /** 按错误码映射官方资源文案。 */
+  private static localizeAppError(error: AppError, fallback: string): AppError {
+    let original = error.code === 'SERVER_MESSAGE' ? error.userMessage : '';
+    let message = ErrorCenter.messageForCode(error.code, fallback, original);
+    return new AppError(error.code, message, error.technicalMessage, error.retryable);
+  }
+
+  private static messageForCode(code: string, fallback: string, original: string): string {
+    switch (code) {
+      case 'SERVER_MESSAGE':
+        return original;
+      case 'AUTH_EXPIRED':
+        return ErrorCenter.resourceText($r('app.string.login_please_login')) || fallback;
+      case 'AUTH_INVALID_CREDENTIALS':
+        return ErrorCenter.resourceText($r('app.string.member_progress_err_wrong_password')) || fallback;
+      case 'NOT_FOUND':
+        return ErrorCenter.resourceText($r('app.string.notfound_title')) || fallback;
+      case 'FORBIDDEN':
+      case 'TOO_MANY_REQUESTS':
+      case 'SERVER_BUSY':
+      case 'NETWORK_TIMEOUT':
+      case 'NETWORK_DNS':
+      case 'NETWORK_SSL':
+      case 'NETWORK_CONNECT':
+      case 'NETWORK_ERROR':
+        return ErrorCenter.resourceText($r('app.string.http_error')) || fallback;
+      case 'PERMISSION_DENIED':
+      case 'PARSE_ERROR':
+      case 'DB_CONSTRAINT':
+      case 'UNKNOWN':
+      default:
+        return ErrorCenter.resourceText($r('app.string.member_progress_err_failed')) || fallback;
+    }
+  }
+
+  /** 使用全局 UIContext 读取官方字符串资源。 */
+  private static resourceText(resource: Resource): string {
+    let uiContext = AppStorage.get<UIContext>('globalUIContext') ?? null;
+    if (uiContext === null) {
+      return '';
+    }
+    let context = uiContext.getHostContext();
+    if (context === undefined) {
+      return '';
+    }
+    try {
+      return context.resourceManager.getStringSync(resource.id);
+    } catch (err) {
+      return '';
     }
   }
 

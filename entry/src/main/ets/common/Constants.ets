@@ -90,7 +90,6 @@ export const APP_HEADERS_IMAGE: Record<string, string> = {
 };
 
 // 分页大小
-export const PAGE_SIZE_SEARCH: number = 80;
 export const PAGE_SIZE_FAVORITE: number = 20;
 
 // 请求重试次数

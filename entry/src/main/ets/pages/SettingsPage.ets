@@ -25,8 +25,8 @@ struct SettingsPage {
   /** 用户设置统一由 CacheManager 落 RDB，这里只绑定同名 AppStorage 镜像 */
   @StorageProp('pref_favorite_select_folder') favoriteSelectFolder: boolean = false;
   @StorageProp('pref_auto_favorite_on_download') autoFavoriteOnDownload: boolean = false;
-  /** 搜索结果每页显示作品数（10–80，默认 20） */
-  @StorageProp('pref_search_page_size') searchPageSize: number = CacheManager.DEFAULT_SEARCH_PAGE_SIZE;
+  /** 全局列表浏览模式：false 翻页，true 滑动 */
+  @StorageProp('pref_list_scroll_mode') listScrollMode: boolean = false;
   /** 图片仓库保留策略（0 表示不自动清理） */
   @StorageProp('pref_read_cache_days') readCacheDays: number = 7;
   /** 已导出内容保留：由「导出后立即删除」与「保留天数」两个镜像共同决定 */
@@ -39,14 +39,12 @@ struct SettingsPage {
   /** 统一图片仓库体积（异步计算后回填） */
   @State librarySizeText: string = '计算中…';
 
-  private readonly searchPageSizeOptions: number[] = [20, 40, 60, 80];
   private readonly readCacheOptions: number[] = [0, 3, 7, 30];
   private readonly exportedDeleteNow: number = -1;
   private readonly exportedOptions: number[] = [0, 7, 30, -1];
   private cache: CacheManager | null = null;
   private refreshTargetKind: string = CacheManager.CONTENT_FIELD;
   private refreshDialog: CustomDialogController | null = null;
-  private searchPageSizeDialog: CustomDialogController | null = null;
 
   async aboutToAppear(): Promise<void> {
     this.cache = await CacheManager.getInstance();
@@ -77,270 +75,6 @@ struct SettingsPage {
   private setAutoFavoriteOnDownload(enabled: boolean): void {
     if (this.autoFavoriteOnDownload === enabled) return;
     this.cache?.setAutoFavoriteOnDownloadEnabled(enabled);
-  }
-
-  private searchPageSizeIndex(): number {
-    let idx = this.searchPageSizeOptions.indexOf(this.searchPageSize);
-    return idx >= 0 ? idx : this.searchPageSizeOptions.length;
-  }
-
-  private setSearchPageSize(size: number): void {
-    if (size < CacheManager.MIN_SEARCH_PAGE_SIZE || size > CacheManager.MAX_SEARCH_PAGE_SIZE) {
-      this.getUIContext().getPromptAction().showToast({
-        message: '每页数量需在 10–80 之间',
-        duration: 2000
-      });
-      return;
-    }
-    this.cache?.setSearchPageSize(size);
-    this.getUIContext().getPromptAction().showToast({
-      message: `已设置为每页显示 ${size} 部作品`,
-      duration: 2000
-    });
-  }
-
-  private openSearchPageSizeDialog(): void {
-    this.searchPageSizeDialog = new CustomDialogController({
-      builder: SearchPageSizeDialog({
-        // @StorageProp 不能直接赋给普通属性，改读 CacheManager 的同一份真相
-        currentSize: this.cache?.getSearchPageSize() ?? CacheManager.DEFAULT_SEARCH_PAGE_SIZE,
-        onConfirm: (size: number) => {
-          this.setSearchPageSize(size);
-        }
-      }),
-      autoCancel: true,
-      alignment: DialogAlignment.Center,
-      customStyle: true
-    });
-    this.searchPageSizeDialog.open();
-  }
-
-  // ─── 存储与缓存 ───
-
-  private readCacheIndex(): number {
-    let idx = this.readCacheOptions.indexOf(this.readCacheDays);
-    return idx >= 0 ? idx : 0;
-  }
-
-  private setReadCacheDays(days: number): void {
-    if (this.readCacheDays === days) return;
-    this.cache?.saveReadCacheDays(days);
-  }
-
-  /** -1 哨兵（导出后立即删除）由布尔开关表达，其余天数取镜像值 */
-  private effectiveExportedDays(): number {
-    return this.autoDeleteAfterExport ? this.exportedDeleteNow : this.exportedDays;
-  }
-
-  private exportedIndex(): number {
-    let idx = this.exportedOptions.indexOf(this.effectiveExportedDays());
-    return idx >= 0 ? idx : 0;
-  }
-
-  private setExportedDays(days: number): void {
-    if (this.effectiveExportedDays() === days) return;
-    let deleteNow = days === this.exportedDeleteNow;
-    this.cache?.setAutoDeleteAfterExport(deleteNow);
-    this.cache?.saveExportedDays(deleteNow ? 0 : days);
-  }
-
-  // ─── 高级 · 内容刷新 ───
-
-  private openRefreshMinutesDialog(kind: string): void {
-    this.refreshTargetKind = kind;
-    this.refreshDialog = new CustomDialogController({
-      builder: RefreshMinutesDialog({
-        onConfirm: (minutes: number) => this.setContentMinutes(this.refreshTargetKind, minutes)
-      }),
-      autoCancel: true,
-      alignment: DialogAlignment.Center,
-      customStyle: true
-    });
-    this.refreshDialog.open();
-  }
-
-  private contentMinutes(kind: string): number {
-    if (kind === CacheManager.CONTENT_FIELD) return this.contentFieldMinutes;
-    if (kind === CacheManager.CONTENT_COVER) return this.contentCoverMinutes;
-    return this.contentImageMinutes;
-  }
-
-  private setContentMinutes(kind: string, minutes: number): void {
-    if (this.contentMinutes(kind) === minutes) return;
-    this.cache?.saveContentRefreshMinutesOf(kind, minutes);
-  }
-
-  private async refreshLibrarySize(): Promise<void> {
-    try {
-      let lib = await ComicLibrary.getInstance();
-      this.librarySizeText = this.formatSize(await lib.totalSize());
-    } catch (e) {
-      console.warn('[SettingsPage] calc library size error:', JSON.stringify(e));
-      this.librarySizeText = '--';
-    }
-  }
-
-  private async onClearLibrary(): Promise<void> {
-    let ok = await this.confirmDialog('清空图片仓库',
-      '将删除全部已缓存/已下载的漫画图片，包括手动下载的内容；下次阅读或下载需重新获取。阅读位置记录不受影响。',
-      '清空');
-    if (!ok) return;
-    try {
-      let lib = await ComicLibrary.getInstance();
-      let result = await lib.clearAll();
-      await this.refreshLibrarySize();
-      await this.refreshCacheSize();
-      this.getUIContext().getPromptAction().showToast({
-        message: `已清空 ${result.removedChapters} 个章节`,
-        duration: 2000
-      });
-    } catch (e) {
-      console.error('[SettingsPage] clear library error:', JSON.stringify(e));
-      ErrorCenter.toast('清空失败');
-    }
-  }
-
-  async onClearCache(): Promise<void> {
-    let ok = await this.confirmDialog('清理缓存',
-      '将清理应用临时文件（含服务器原始图快照、导出压缩临时包），不会删除已解码的漫画图片与下载记录。',
-      '清理');
-    if (!ok) return;
-    try {
-      let context = getContext() as common.UIAbilityContext;
-      let freed = await this.clearDirChildren(context.cacheDir);
-      await AppDatabase.clearAlbumCache();
-      this.getUIContext().getPromptAction().showToast({
-        message: `已清理 ${this.formatSize(freed)}`,
-        duration: 2000
-      });
-      await this.refreshCacheSize();
-    } catch (e) {
-      console.error('[SettingsPage] clear cache error:', JSON.stringify(e));
-      ErrorCenter.toast('清理失败');
-    }
-  }
-
-  private async onClearReadPositions(): Promise<void> {
-    let ok = await this.confirmDialog('清除阅读位置',
-      '将清除所有漫画的上次阅读页码；最后阅读的章节与已读标记保留。下次打开漫画会进入上次那一章，从第 1 页开始。',
-      '清除');
-    if (!ok) return;
-    try {
-      if (!this.cache) {
-        this.cache = await CacheManager.getInstance();
-      }
-      let removed = this.cache.clearAllReadPositions();
-      this.getUIContext().getPromptAction().showToast({
-        message: removed > 0 ? `已清除 ${removed} 本漫画的阅读页码` : '没有阅读页码记录',
-        duration: 2000
-      });
-    } catch (e) {
-      console.error('[SettingsPage] clear read positions error:', JSON.stringify(e));
-      ErrorCenter.toast('清除失败');
-    }
-  }
-
-  private async onClearReadHistory(): Promise<void> {
-    let ok = await this.confirmDialog('清除已读记录',
-      '将清除所有漫画的已读标记、最后阅读章节与阅读位置。章节列表不再显示已读，再打开漫画从第一章第 1 页开始。',
-      '清除');
-    if (!ok) return;
-    try {
-      if (!this.cache) {
-        this.cache = await CacheManager.getInstance();
-      }
-      let removed = this.cache.clearAllReadHistory();
-      this.getUIContext().getPromptAction().showToast({
-        message: removed > 0 ? `已清除 ${removed} 本漫画的已读记录` : '没有已读记录',
-        duration: 2000
-      });
-    } catch (e) {
-      console.error('[SettingsPage] clear read history error:', JSON.stringify(e));
-      ErrorCenter.toast('清除失败');
-    }
-  }
-
-  private async confirmDialog(title: string, message: string, confirmText: string): Promise<boolean> {
-    try {
-      let result = await this.getUIContext().getPromptAction().showDialog({
-        title: title,
-        message: message,
-        buttons: [
-          { text: '取消', color: '#999999' },
-          { text: confirmText, color: '#FF5A5F' }
-        ]
-      });
-      return result.index === 1;
-    } catch (err) {
-      console.warn('[SettingsPage] dialog dismissed:', JSON.stringify(err));
-      return false;
-    }
-  }
-
-  private async calcDirSize(dirPath: string): Promise<number> {
-    let total = 0;
-    if (!fileIo.accessSync(dirPath)) {
-      return 0;
-    }
-    let names = await fileIo.listFile(dirPath);
-    for (let name of names) {
-      let fullPath = `${dirPath}/${name}`;
-      let stat = await fileIo.stat(fullPath);
-      if (stat.isDirectory()) {
-        total += await this.calcDirSize(fullPath);
-      } else {
-        total += stat.size;
-      }
-    }
-    return total;
-  }
-
-  private async clearDirChildren(dirPath: string): Promise<number> {
-    let freed = 0;
-    if (!fileIo.accessSync(dirPath)) {
-      return 0;
-    }
-    let names = await fileIo.listFile(dirPath);
-    for (let name of names) {
-      let fullPath = `${dirPath}/${name}`;
-      let stat = await fileIo.stat(fullPath);
-      if (stat.isDirectory()) {
-        freed += await this.calcDirSize(fullPath);
-        await fileIo.rmdir(fullPath);
-      } else {
-        freed += stat.size;
-        await fileIo.unlink(fullPath);
-      }
-    }
-    return freed;
-  }
-
-  private async refreshCacheSize(): Promise<void> {
-    try {
-      let context = getContext() as common.UIAbilityContext;
-      this.cacheText = this.formatSize(await this.calcDirSize(context.cacheDir));
-    } catch (e) {
-      console.warn('[SettingsPage] calc cache size error:', JSON.stringify(e));
-      this.cacheText = '--';
-    }
-  }
-
-  private formatSize(bytes: number): string {
-    if (bytes < 1024) {
-      return `${bytes} B`;
-    }
-    if (bytes < 1024 * 1024) {
-      return `${(bytes / 1024).toFixed(1)} KB`;
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-    }
-    return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
-  }
-
-  private daysText(days: number): string {
-    if (days === this.exportedDeleteNow) return '立即删除';
-    return days === 0 ? '不自动清理' : `${days} 天`;
   }
 
   build() {
@@ -452,10 +186,10 @@ struct SettingsPage {
 
               Row() {
                 Column() {
-                  Text('搜索每页作品数')
+                  Text('列表浏览模式')
                     .fontSize(15)
                     .fontColor($r('app.color.text_primary'))
-                  Text('支持 10–80 部，默认 20 部')
+                  Text('首页与搜索统一：翻页按页浏览，滑动为连续加载')
                     .fontSize(12)
                     .fontColor($r('app.color.text_tertiary'))
                     .margin({ top: 4 })
@@ -465,24 +199,17 @@ struct SettingsPage {
                 .margin({ right: 12 })
 
                 Select([
-                  { value: '20 部' } as SelectOption,
-                  { value: '40 部' } as SelectOption,
-                  { value: '60 部' } as SelectOption,
-                  { value: '80 部' } as SelectOption,
-                  { value: '自定义…' } as SelectOption
+                  { value: '翻页' } as SelectOption,
+                  { value: '滑动' } as SelectOption
                 ])
-                  .selected(this.searchPageSizeIndex())
-                  .value(`${this.searchPageSize} 部`)
+                  .selected(this.listScrollMode ? 1 : 0)
+                  .value(this.listScrollMode ? '滑动' : '翻页')
                   .font({ size: 13 })
                   .fontColor($r('app.color.text_secondary'))
                   .selectedOptionFontColor($r('app.color.brand'))
                   .optionFontColor($r('app.color.text_primary'))
                   .onSelect((index: number) => {
-                    if (index === this.searchPageSizeOptions.length) {
-                      this.openSearchPageSizeDialog();
-                    } else {
-                      this.setSearchPageSize(this.searchPageSizeOptions[index]);
-                    }
+                    this.setListScrollMode(index === 1);
                   })
               }
               .width('100%')
@@ -746,6 +473,241 @@ struct SettingsPage {
       this.refreshLibrarySize();
     })
   }
+
+  // ─── 存储与缓存 ───
+
+  private readCacheIndex(): number {
+    let idx = this.readCacheOptions.indexOf(this.readCacheDays);
+    return idx >= 0 ? idx : 0;
+  }
+
+  private setReadCacheDays(days: number): void {
+    if (this.readCacheDays === days) return;
+    this.cache?.saveReadCacheDays(days);
+  }
+
+  /** -1 哨兵（导出后立即删除）由布尔开关表达，其余天数取镜像值 */
+  private effectiveExportedDays(): number {
+    return this.autoDeleteAfterExport ? this.exportedDeleteNow : this.exportedDays;
+  }
+
+  private exportedIndex(): number {
+    let idx = this.exportedOptions.indexOf(this.effectiveExportedDays());
+    return idx >= 0 ? idx : 0;
+  }
+
+  private setExportedDays(days: number): void {
+    if (this.effectiveExportedDays() === days) return;
+    let deleteNow = days === this.exportedDeleteNow;
+    this.cache?.setAutoDeleteAfterExport(deleteNow);
+    this.cache?.saveExportedDays(deleteNow ? 0 : days);
+  }
+
+  // ─── 高级 · 内容刷新 ───
+
+  private openRefreshMinutesDialog(kind: string): void {
+    this.refreshTargetKind = kind;
+    this.refreshDialog = new CustomDialogController({
+      builder: RefreshMinutesDialog({
+        onConfirm: (minutes: number) => this.setContentMinutes(this.refreshTargetKind, minutes)
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: true
+    });
+    this.refreshDialog.open();
+  }
+
+  private contentMinutes(kind: string): number {
+    if (kind === CacheManager.CONTENT_FIELD) return this.contentFieldMinutes;
+    if (kind === CacheManager.CONTENT_COVER) return this.contentCoverMinutes;
+    return this.contentImageMinutes;
+  }
+
+  private setContentMinutes(kind: string, minutes: number): void {
+    if (this.contentMinutes(kind) === minutes) return;
+    this.cache?.saveContentRefreshMinutesOf(kind, minutes);
+  }
+
+  private async refreshLibrarySize(): Promise<void> {
+    try {
+      let lib = await ComicLibrary.getInstance();
+      this.librarySizeText = this.formatSize(await lib.totalSize());
+    } catch (e) {
+      console.warn('[SettingsPage] calc library size error:', JSON.stringify(e));
+      this.librarySizeText = '--';
+    }
+  }
+
+  private async onClearLibrary(): Promise<void> {
+    let ok = await this.confirmDialog('清空图片仓库',
+      '将删除全部已缓存/已下载的漫画图片，包括手动下载的内容；下次阅读或下载需重新获取。阅读位置记录不受影响。',
+      '清空');
+    if (!ok) return;
+    try {
+      let lib = await ComicLibrary.getInstance();
+      let result = await lib.clearAll();
+      await this.refreshLibrarySize();
+      await this.refreshCacheSize();
+      this.getUIContext().getPromptAction().showToast({
+        message: `已清空 ${result.removedChapters} 个章节`,
+        duration: 2000
+      });
+    } catch (e) {
+      console.error('[SettingsPage] clear library error:', JSON.stringify(e));
+      ErrorCenter.toast('清空失败');
+    }
+  }
+
+  async onClearCache(): Promise<void> {
+    let ok = await this.confirmDialog('清理缓存',
+      '将清理应用临时文件（含服务器原始图快照、导出压缩临时包），不会删除已解码的漫画图片与下载记录。',
+      '清理');
+    if (!ok) return;
+    try {
+      let context = getContext() as common.UIAbilityContext;
+      let freed = await this.clearDirChildren(context.cacheDir);
+      await AppDatabase.clearAlbumCache();
+      this.getUIContext().getPromptAction().showToast({
+        message: `已清理 ${this.formatSize(freed)}`,
+        duration: 2000
+      });
+      await this.refreshCacheSize();
+    } catch (e) {
+      console.error('[SettingsPage] clear cache error:', JSON.stringify(e));
+      ErrorCenter.toast('清理失败');
+    }
+  }
+
+  private async onClearReadPositions(): Promise<void> {
+    let ok = await this.confirmDialog('清除阅读位置',
+      '将清除所有漫画的上次阅读页码；最后阅读的章节与已读标记保留。下次打开漫画会进入上次那一章，从第 1 页开始。',
+      '清除');
+    if (!ok) return;
+    try {
+      if (!this.cache) {
+        this.cache = await CacheManager.getInstance();
+      }
+      let removed = this.cache.clearAllReadPositions();
+      this.getUIContext().getPromptAction().showToast({
+        message: removed > 0 ? `已清除 ${removed} 本漫画的阅读页码` : '没有阅读页码记录',
+        duration: 2000
+      });
+    } catch (e) {
+      console.error('[SettingsPage] clear read positions error:', JSON.stringify(e));
+      ErrorCenter.toast('清除失败');
+    }
+  }
+
+  private async onClearReadHistory(): Promise<void> {
+    let ok = await this.confirmDialog('清除已读记录',
+      '将清除所有漫画的已读标记、最后阅读章节与阅读位置。章节列表不再显示已读，再打开漫画从第一章第 1 页开始。',
+      '清除');
+    if (!ok) return;
+    try {
+      if (!this.cache) {
+        this.cache = await CacheManager.getInstance();
+      }
+      let removed = this.cache.clearAllReadHistory();
+      this.getUIContext().getPromptAction().showToast({
+        message: removed > 0 ? `已清除 ${removed} 本漫画的已读记录` : '没有已读记录',
+        duration: 2000
+      });
+    } catch (e) {
+      console.error('[SettingsPage] clear read history error:', JSON.stringify(e));
+      ErrorCenter.toast('清除失败');
+    }
+  }
+
+  private async confirmDialog(title: string, message: string, confirmText: string): Promise<boolean> {
+    try {
+      let result = await this.getUIContext().getPromptAction().showDialog({
+        title: title,
+        message: message,
+        buttons: [
+          { text: '取消', color: '#999999' },
+          { text: confirmText, color: '#FF5A5F' }
+        ]
+      });
+      return result.index === 1;
+    } catch (err) {
+      console.warn('[SettingsPage] dialog dismissed:', JSON.stringify(err));
+      return false;
+    }
+  }
+
+  private async calcDirSize(dirPath: string): Promise<number> {
+    let total = 0;
+    if (!fileIo.accessSync(dirPath)) {
+      return 0;
+    }
+    let names = await fileIo.listFile(dirPath);
+    for (let name of names) {
+      let fullPath = `${dirPath}/${name}`;
+      let stat = await fileIo.stat(fullPath);
+      if (stat.isDirectory()) {
+        total += await this.calcDirSize(fullPath);
+      } else {
+        total += stat.size;
+      }
+    }
+    return total;
+  }
+
+  private async clearDirChildren(dirPath: string): Promise<number> {
+    let freed = 0;
+    if (!fileIo.accessSync(dirPath)) {
+      return 0;
+    }
+    let names = await fileIo.listFile(dirPath);
+    for (let name of names) {
+      let fullPath = `${dirPath}/${name}`;
+      let stat = await fileIo.stat(fullPath);
+      if (stat.isDirectory()) {
+        freed += await this.calcDirSize(fullPath);
+        await fileIo.rmdir(fullPath);
+      } else {
+        freed += stat.size;
+        await fileIo.unlink(fullPath);
+      }
+    }
+    return freed;
+  }
+
+  private async refreshCacheSize(): Promise<void> {
+    try {
+      let context = getContext() as common.UIAbilityContext;
+      this.cacheText = this.formatSize(await this.calcDirSize(context.cacheDir));
+    } catch (e) {
+      console.warn('[SettingsPage] calc cache size error:', JSON.stringify(e));
+      this.cacheText = '--';
+    }
+  }
+
+  private formatSize(bytes: number): string {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    if (bytes < 1024 * 1024 * 1024) {
+      return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    }
+    return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  }
+
+  private daysText(days: number): string {
+    if (days === this.exportedDeleteNow) return '立即删除';
+    return days === 0 ? '不自动清理' : `${days} 天`;
+  }
+
+  private setListScrollMode(enabled: boolean): void {
+    if (this.listScrollMode === enabled) {
+      return;
+    }
+    this.cache?.setListScrollMode(enabled);
+  }
 }
 
 /**
@@ -861,98 +823,6 @@ struct RefreshMinutesDialog {
         .margin({ top: 6 })
 
       TextInput({ text: this.input, placeholder: '分钟数，例如 45' })
-        .type(InputType.Number)
-        .fontSize(15)
-        .height(44)
-        .backgroundColor($r('app.color.bg_secondary'))
-        .borderRadius(10)
-        .margin({ top: 14 })
-        .onChange((value: string) => {
-          this.input = value;
-        })
-        .onSubmit(() => this.confirm())
-
-      Row({ space: 10 }) {
-        Button('取消')
-          .layoutWeight(1)
-          .height(40)
-          .fontSize(15)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.bg_secondary'))
-          .onClick(() => this.controller?.close())
-
-        Button('确定')
-          .layoutWeight(1)
-          .height(40)
-          .fontSize(15)
-          .fontColor($r('app.color.text_on_accent'))
-          .backgroundColor($r('app.color.brand'))
-          .onClick(() => this.confirm())
-      }
-      .width('100%')
-      .margin({ top: 16 })
-    }
-    .width('84%')
-    .constraintSize({ maxWidth: 380 })
-    .padding(20)
-    .backgroundColor($r('app.color.bg_card'))
-    .borderRadius(20)
-    .border(HAIRLINE_BORDER)
-    .alignItems(HorizontalAlign.Start)
-  }
-}
-
-/**
- * 自定义搜索每页显示作品数（10–80 部）
- */
-@CustomDialog
-struct SearchPageSizeDialog {
-  controller?: CustomDialogController;
-  currentSize: number = CacheManager.DEFAULT_SEARCH_PAGE_SIZE;
-  onConfirm: (size: number) => void = () => {
-  };
-  @State input: string = '';
-
-  aboutToAppear(): void {
-    this.input = '';
-  }
-
-  private confirm(): void {
-    let trimmed = this.input.trim();
-    if (!/^\d+$/.test(trimmed)) {
-      this.getUIContext().getPromptAction().showToast({
-        message: '请输入 10–80 之间的整数',
-        duration: 2000
-      });
-      return;
-    }
-    let size = parseInt(trimmed, 10);
-    if (size < CacheManager.MIN_SEARCH_PAGE_SIZE || size > CacheManager.MAX_SEARCH_PAGE_SIZE) {
-      this.getUIContext().getPromptAction().showToast({
-        message: '请输入 10–80 之间的整数',
-        duration: 2000
-      });
-      return;
-    }
-    this.controller?.close();
-    this.onConfirm(size);
-  }
-
-  build() {
-    Column() {
-      Text('自定义每页作品数')
-        .fontSize(17)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
-        .width('100%')
-
-      Text(`请输入 10–80 之间的整数，当前为 ${this.currentSize} 部`)
-        .fontSize(12)
-        .fontColor($r('app.color.text_tertiary'))
-        .width('100%')
-        .margin({ top: 6 })
-
-      TextInput({ text: this.input, placeholder: '输入 10–80 之间的整数' })
         .type(InputType.Number)
         .fontSize(15)
         .height(44)

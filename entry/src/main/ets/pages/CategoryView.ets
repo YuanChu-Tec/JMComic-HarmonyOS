@@ -1,4 +1,4 @@
-import { display, uiMaterial, curves } from '@kit.ArkUI';
+import { curves, display, uiMaterial } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
 import { getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
@@ -11,36 +11,51 @@ import {
 } from '../components/FavoriteFolderDialog';
 import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
+import { albumToJmAlbumInfo, AlbumViewModel, JmAlbumInfo, respToJmAlbumInfo } from '../models/Album';
 import {
-  AlbumViewModel, JmAlbumInfo, albumToJmAlbumInfo, respToJmAlbumInfo
-} from '../models/Album';
-import { parseCommentRaw } from '../models/ComicAlbum';
-import {
-  CommentPageData, CommentInfoRaw, FavoriteFolderItem
-} from '../models/dto/ApiDto';
+  ComicAlbum,
+  COMMENT_MODE_ALL,
+  COMMENT_MODE_CHAT,
+  COMMENT_MODE_MANHUA,
+  COMMENT_MODE_NAME_MAP,
+  CommentInfo,
+  parseCommentRaw
+} from '../models/ComicAlbum';
+import { CommentInfoRaw, CommentPageData, FavoriteFolderItem } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
-import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { DataPolicy, DataRepository } from '../repository/DataRepository';
 import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
 import { MoreFeedSnapshot } from '../repository/FeedUtil';
+import { PagedFeedKey } from '../repository/PagedFeedProvider';
+import { CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID } from '../repository/CommentPageProvider';
 import {
-  CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID
-} from '../repository/CommentPageProvider';
-import {
-  CATEGORY_ALL, CATEGORY_DOUJIN, CATEGORY_SINGLE, CATEGORY_SHORT,
-  CATEGORY_ANOTHER, CATEGORY_HANMAN, CATEGORY_MEIMAN,
-  CATEGORY_DOUJIN_COSPLAY, CATEGORY_3D, CATEGORY_ENGLISH_SITE,
-  CATEGORY_NAME_MAP, ORDER_BY_LATEST, ORDER_MONTH_RANKING,
-  ORDER_WEEK_RANKING, ORDER_DAY_RANKING, ORDER_BY_LIKE,
-  ORDER_NAME_MAP, PAGE_SIZE_FAVORITE,
-  MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE,
+  CATEGORY_3D,
+  CATEGORY_ALL,
+  CATEGORY_ANOTHER,
+  CATEGORY_DOUJIN,
+  CATEGORY_DOUJIN_COSPLAY,
+  CATEGORY_ENGLISH_SITE,
+  CATEGORY_HANMAN,
+  CATEGORY_MEIMAN,
+  CATEGORY_NAME_MAP,
+  CATEGORY_SHORT,
+  CATEGORY_SINGLE,
+  MORE_FEED_PREFIX,
+  ORDER_BY_LATEST,
+  ORDER_BY_LIKE,
+  ORDER_DAY_RANKING,
+  ORDER_MONTH_RANKING,
+  ORDER_NAME_MAP,
+  ORDER_WEEK_RANKING,
+  PAGE_SIZE_FAVORITE,
+  SECTION_SOURCE_LATEST,
+  SECTION_SOURCE_PROMOTE,
 } from '../common/Constants';
-import { HdsTabs, HdsTabsController, hdsMaterial } from '@kit.UIDesignKit';
+import { hdsMaterial, HdsTabs, HdsTabsController } from '@kit.UIDesignKit';
 import { CommentItemComponent } from '../components/CommentItem';
 import { DeviceUtils } from 'common';
 import { AccountManager, ActiveCredentials } from '../services/AccountManager';
-import { ComicLibrary, CleanupRule } from '../services/ComicLibrary';
-import { ComicAlbum, CommentInfo, COMMENT_MODE_ALL, COMMENT_MODE_MANHUA, COMMENT_MODE_CHAT,
-  COMMENT_MODE_NAME_MAP } from '../models/ComicAlbum';
+import { CleanupRule, ComicLibrary } from '../services/ComicLibrary';
 import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
 import { AlbumDao } from '../storage/AlbumDao';
 import { JmAlbumCard } from '../components/JmAlbumCard';
@@ -113,8 +128,41 @@ export struct CategoryView {
     await this.loadFirstPage();
   }
 
-  private rebuildPagePrefix(): void {
-    this.pagePrefix = `cat:${this.currentCategory}:${this.currentOrder}:p`;
+  async loadAlbums(): Promise<void> {
+    // 是否在加载由调用方（loadMore / tryAutoLoad）判断：这里不能再挡，
+    // 否则首屏进网络分支时 isLoading 已是 true，会被自己拦死
+    let page = this.currentPage;
+    let pageKey = `${this.pagePrefix}${page}`;
+    // 只有页面上还没有内容（首次启动）才进加载态；换分类 / 排序 / 过期重拉时
+    // 已有内容就静默替换，翻页（page > 1）仍显示底部加载条
+    this.isLoading = page > 1 || this.albums.length === 0;
+    this.loadFailed = false;
+    try {
+      // repository 内部决定读本地还是联网：本地有就直接返回，没有才下载落库
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
+        pageKey, DataPolicy.LoadIfMissing);
+      if (snapshot === null) {
+        console.error('[CategoryView] loadAlbums failed: no data');
+        this.loadFailed = true;
+        return;
+      }
+      if (this.cache) {
+        this.cache.saveLastCategory(this.currentCategory);
+        this.cache.saveLastOrder(this.currentOrder);
+      }
+      await this.renderFromStore();
+      this.hasMore = snapshot.albums.length >= 20;
+      // 第一页确认空（这个分类确实没有内容）→ 清屏显空态，
+      // 否则「本地读不到不清空」会把上一个分类的列表一直留在屏上
+      if (page === 1 && snapshot.albums.length === 0) {
+        this.albums = [];
+      }
+    } catch (err) {
+      console.error('loadAlbums error:', JSON.stringify(err));
+      this.loadFailed = true;
+    } finally {
+      this.isLoading = false;
+    }
   }
 
   /** 首屏：先读库回放，本地缺失或过期才联网 */
@@ -167,41 +215,8 @@ export struct CategoryView {
     return albums.length > 0;
   }
 
-  async loadAlbums(): Promise<void> {
-    // 是否在加载由调用方（loadMore / tryAutoLoad）判断：这里不能再挡，
-    // 否则首屏进网络分支时 isLoading 已是 true，会被自己拦死
-    let page = this.currentPage;
-    let pageKey = `${this.pagePrefix}${page}`;
-    // 只有页面上还没有内容（首次启动）才进加载态；换分类 / 排序 / 过期重拉时
-    // 已有内容就静默替换，翻页（page > 1）仍显示底部加载条
-    this.isLoading = page > 1 || this.albums.length === 0;
-    this.loadFailed = false;
-    try {
-      // repository 内部决定读本地还是联网：本地有就直接返回，没有才下载落库
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('categoryFeed',
-        pageKey, DataPolicy.LoadIfMissing);
-      if (snapshot === null) {
-        console.error('[CategoryView] loadAlbums failed: no data');
-        this.loadFailed = true;
-        return;
-      }
-      if (this.cache) {
-        this.cache.saveLastCategory(this.currentCategory);
-        this.cache.saveLastOrder(this.currentOrder);
-      }
-      await this.renderFromStore();
-      this.hasMore = snapshot.albums.length >= 20;
-      // 第一页确认空（这个分类确实没有内容）→ 清屏显空态，
-      // 否则「本地读不到不清空」会把上一个分类的列表一直留在屏上
-      if (page === 1 && snapshot.albums.length === 0) {
-        this.albums = [];
-      }
-    } catch (err) {
-      console.error('loadAlbums error:', JSON.stringify(err));
-      this.loadFailed = true;
-    } finally {
-      this.isLoading = false;
-    }
+  private rebuildPagePrefix(): void {
+    this.pagePrefix = PagedFeedKey.categoryPrefix(this.currentCategory, this.currentOrder);
   }
 
   async onCategoryChange(category: string): Promise<void> {
@@ -245,8 +260,8 @@ export struct CategoryView {
     try {
       // 旧分页不再对应这份列表，整批作废后只重拉第一页
       await AlbumDao.clearFeedPrefix(this.pagePrefix);
-      this.repo.clearType('categoryFeed');
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('categoryFeed',
+      this.repo.clearPrefix('pagedFeed', this.pagePrefix);
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
         `${this.pagePrefix}1`, DataPolicy.RefreshBlocking);
       if (snapshot === null) {
         ErrorCenter.toast('刷新失败，已保留本地内容');

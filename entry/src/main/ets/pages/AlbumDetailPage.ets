@@ -3,19 +3,30 @@ import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ApiService } from '../network/ApiService';
-import { DownloadService, ChapterDownloadInfo } from '../services/DownloadService';
+import { ChapterDownloadInfo, DownloadService } from '../services/DownloadService';
 import { CacheManager } from '../services/CacheManager';
-import { PhotoViewModel, AlbumViewModel } from '../models/Album';
+import { AlbumViewModel, PhotoViewModel } from '../models/Album';
 import { ComicAlbum, detailFromAlbum } from '../models/ComicAlbum';
 import { AlbumDao } from '../storage/AlbumDao';
-import { JmAlbumDetail, JmPhotoInfo, JmTagInfo, JmRelatedWork,
-  JmAlbumSeries, CategoryBean, FavoriteAlbumItem, FavoriteFolderItem,
+import {
+  CategoryBean,
+  FavoriteAlbumItem,
+  FavoriteFolderItem,
+  JmAlbumDetail,
+  JmAlbumSeries,
+  JmPhotoInfo,
+  JmRelatedWork,
+  JmTagInfo,
 } from '../models/dto/ApiDto';
-import { navPush, navPop } from '../common/NavHelper';
-import { AlbumDetailParams, ImageViewerParams, SearchPageParams, CommentPageParams } from '../common/RouteParams';
+import { navPop, navPush } from '../common/NavHelper';
+import { AlbumDetailParams, CommentPageParams, ImageViewerParams, SearchPageParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
-import { FavoriteFolderDialog, loadLatestFavoriteFolders, normalizeFavoriteFolders } from '../components/FavoriteFolderDialog';
-import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import {
+  FavoriteFolderDialog,
+  loadLatestFavoriteFolders,
+  normalizeFavoriteFolders
+} from '../components/FavoriteFolderDialog';
+import { DataPolicy, DataRepository } from '../repository/DataRepository';
 import { AlbumDetailSnapshot } from '../repository/AlbumDetailProvider';
 import { ErrorCenter } from '../common/ErrorCenter';
 
@@ -264,7 +275,7 @@ struct AlbumDetailPage {
   async onToggleFavorite(): Promise<void> {
     if (this.favLoading) return;
     if (!this.apiService.isLoggedIn()) {
-      ErrorCenter.promptLogin('请先登录后再收藏');
+      ErrorCenter.promptLogin();
       return;
     }
     // 先拿到权威收藏态再决定 toggle 是收藏还是取消，避免旧状态导致反向操作

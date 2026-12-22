@@ -34,10 +34,6 @@ export class CacheManager {
   static readonly IMMEDIATE_REFRESH_MINUTES: number = -1;
   /** 内容项未单独设置时的默认重建间隔（分钟） */
   static readonly DEFAULT_CONTENT_TTL_MINUTES: number = 60;
-  /** 搜索结果每页显示作品数配置：默认 20，允许范围 10–80 */
-  static readonly DEFAULT_SEARCH_PAGE_SIZE: number = 20;
-  static readonly MIN_SEARCH_PAGE_SIZE: number = 10;
-  static readonly MAX_SEARCH_PAGE_SIZE: number = 80;
   /**
    * 刷新内容 3 项的重建间隔：只放设置过的 kind，缺省即默认值。
    * 静态内存副本，供同步的过期判定直接读。
@@ -121,22 +117,16 @@ export class CacheManager {
     AppStorage.setOrCreate(key, mirrorValue);
   }
 
-  /** 启动灌入：只镜像用户设置；业务状态与运行时状态不在这里 */
-  private hydrateAppStorage(): void {
-    AppStorage.setOrCreate('themeMode', this.getThemeMode());
-    AppStorage.setOrCreate('reader_mode', this.getReaderMode());
-    AppStorage.setOrCreate('pref_favorite_select_folder', this.isFavoriteSelectFolderEnabled());
-    AppStorage.setOrCreate('pref_auto_favorite_on_download', this.isAutoFavoriteOnDownloadEnabled());
-    AppStorage.setOrCreate('pref_favorite_order', this.getFavoriteOrder());
-    AppStorage.setOrCreate('pref_search_scroll_mode', this.isSearchScrollMode());
-    AppStorage.setOrCreate('pref_search_page_size', this.getSearchPageSize());
-    AppStorage.setOrCreate('pref_read_cache_days', this.getReadCacheDays());
-    AppStorage.setOrCreate('pref_exported_days', this.getExportedDays());
-    AppStorage.setOrCreate('auto_delete_after_export', this.isAutoDeleteAfterExport());
-    for (let kind of CacheManager.CONTENT_KINDS) {
-      AppStorage.setOrCreate(
-        `${CacheManager.CONTENT_OVERRIDE_PREFIX}${kind}`, this.getContentRefreshMinutesOf(kind));
+  /**
+   * 全局列表浏览模式：false 翻页，true 滑动。
+   * 旧版本只保存在 pref_search_scroll_mode，首次读取时迁移到全局键。
+   */
+  isListScrollMode(): boolean {
+    let raw = this.getString('pref_list_scroll_mode', '');
+    if (raw.length === 0) {
+      raw = this.getString('pref_search_scroll_mode', '0');
     }
+    return raw === '1';
   }
 
   private putObject<T>(key: string, obj: T): void {
@@ -317,30 +307,25 @@ export class CacheManager {
     this.putMirror('pref_favorite_order', v, v);
   }
 
-  /** 搜索结果每页显示作品数（默认 20，范围 10–80） */
-  getSearchPageSize(): number {
-    let v = this.settings.getNumber('pref_search_page_size', CacheManager.DEFAULT_SEARCH_PAGE_SIZE);
-    if (v < CacheManager.MIN_SEARCH_PAGE_SIZE || v > CacheManager.MAX_SEARCH_PAGE_SIZE) {
-      return CacheManager.DEFAULT_SEARCH_PAGE_SIZE;
+  setListScrollMode(enabled: boolean): void {
+    this.putMirror('pref_list_scroll_mode', enabled ? '1' : '0', enabled);
+  }
+
+  /** 启动灌入：只镜像用户设置；业务状态与运行时状态不在这里 */
+  private hydrateAppStorage(): void {
+    AppStorage.setOrCreate('themeMode', this.getThemeMode());
+    AppStorage.setOrCreate('reader_mode', this.getReaderMode());
+    AppStorage.setOrCreate('pref_favorite_select_folder', this.isFavoriteSelectFolderEnabled());
+    AppStorage.setOrCreate('pref_auto_favorite_on_download', this.isAutoFavoriteOnDownloadEnabled());
+    AppStorage.setOrCreate('pref_favorite_order', this.getFavoriteOrder());
+    AppStorage.setOrCreate('pref_list_scroll_mode', this.isListScrollMode());
+    AppStorage.setOrCreate('pref_read_cache_days', this.getReadCacheDays());
+    AppStorage.setOrCreate('pref_exported_days', this.getExportedDays());
+    AppStorage.setOrCreate('auto_delete_after_export', this.isAutoDeleteAfterExport());
+    for (let kind of CacheManager.CONTENT_KINDS) {
+      AppStorage.setOrCreate(
+        `${CacheManager.CONTENT_OVERRIDE_PREFIX}${kind}`, this.getContentRefreshMinutesOf(kind));
     }
-    return Math.floor(v);
-  }
-
-  setSearchPageSize(size: number): void {
-    let clamped = Math.max(
-      CacheManager.MIN_SEARCH_PAGE_SIZE,
-      Math.min(CacheManager.MAX_SEARCH_PAGE_SIZE, Math.floor(size))
-    );
-    this.putMirror('pref_search_page_size', `${clamped}`, clamped);
-  }
-
-  /** 搜索结果模式：false 翻页，true 滑动 */
-  isSearchScrollMode(): boolean {
-    return this.getString('pref_search_scroll_mode', '0') === '1';
-  }
-
-  setSearchScrollMode(enabled: boolean): void {
-    this.putMirror('pref_search_scroll_mode', enabled ? '1' : '0', enabled);
   }
 
   // ─── 刷新内容间隔 ───

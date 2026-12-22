@@ -3,14 +3,11 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { ThemeManager } from '../utils/ThemeManager';
-import { UpdateManager, RELEASES_PAGE_URL } from '../services/UpdateManager';
+import { RELEASES_PAGE_URL, UpdateManager } from '../services/UpdateManager';
 import { CacheManager } from '../services/CacheManager';
 import { DataRepository } from '../repository/DataRepository';
-import { SearchFeedProvider } from '../repository/SearchFeedProvider';
-import { HomeFeedProvider, MoreFeedProvider } from '../repository/HomeFeedProvider';
-import {
-  FavoriteFeedProvider, WatchFeedProvider, CategoryFeedProvider
-} from '../repository/UserFeedProvider';
+import { HomeFeedProvider } from '../repository/HomeFeedProvider';
+import { PagedFeedProvider } from '../repository/PagedFeedProvider';
 import { AlbumDetailProvider } from '../repository/AlbumDetailProvider';
 import { CommentPageProvider } from '../repository/CommentPageProvider';
 
@@ -23,12 +20,8 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('abilityContext', this.context);
     // 注册数据提供者：页面统一通过 DataRepository 读数据
     let repo = DataRepository.getInstance();
-    repo.register(new SearchFeedProvider());
     repo.register(new HomeFeedProvider());
-    repo.register(new MoreFeedProvider());
-    repo.register(new FavoriteFeedProvider());
-    repo.register(new WatchFeedProvider());
-    repo.register(new CategoryFeedProvider());
+    repo.register(new PagedFeedProvider());
     repo.register(new AlbumDetailProvider());
     repo.register(new CommentPageProvider());
   }

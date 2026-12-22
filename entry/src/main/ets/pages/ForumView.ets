@@ -1,4 +1,4 @@
-import { display, uiMaterial, curves } from '@kit.ArkUI';
+import { curves, display, uiMaterial } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
 import { getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
@@ -11,36 +11,50 @@ import {
 } from '../components/FavoriteFolderDialog';
 import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
+import { albumToJmAlbumInfo, AlbumViewModel, JmAlbumInfo, respToJmAlbumInfo } from '../models/Album';
 import {
-  AlbumViewModel, JmAlbumInfo, albumToJmAlbumInfo, respToJmAlbumInfo
-} from '../models/Album';
-import { parseCommentRaw } from '../models/ComicAlbum';
-import {
-  CommentPageData, CommentInfoRaw, FavoriteFolderItem
-} from '../models/dto/ApiDto';
+  ComicAlbum,
+  COMMENT_MODE_ALL,
+  COMMENT_MODE_CHAT,
+  COMMENT_MODE_MANHUA,
+  COMMENT_MODE_NAME_MAP,
+  CommentInfo,
+  parseCommentRaw
+} from '../models/ComicAlbum';
+import { CommentInfoRaw, CommentPageData, FavoriteFolderItem } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
-import { DataRepository, DataPolicy } from '../repository/DataRepository';
+import { DataPolicy, DataRepository } from '../repository/DataRepository';
 import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
 import { MoreFeedSnapshot } from '../repository/FeedUtil';
+import { CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID } from '../repository/CommentPageProvider';
 import {
-  CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID
-} from '../repository/CommentPageProvider';
-import {
-  CATEGORY_ALL, CATEGORY_DOUJIN, CATEGORY_SINGLE, CATEGORY_SHORT,
-  CATEGORY_ANOTHER, CATEGORY_HANMAN, CATEGORY_MEIMAN,
-  CATEGORY_DOUJIN_COSPLAY, CATEGORY_3D, CATEGORY_ENGLISH_SITE,
-  CATEGORY_NAME_MAP, ORDER_BY_LATEST, ORDER_MONTH_RANKING,
-  ORDER_WEEK_RANKING, ORDER_DAY_RANKING, ORDER_BY_LIKE,
-  ORDER_NAME_MAP, PAGE_SIZE_FAVORITE,
-  MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE,
+  CATEGORY_3D,
+  CATEGORY_ALL,
+  CATEGORY_ANOTHER,
+  CATEGORY_DOUJIN,
+  CATEGORY_DOUJIN_COSPLAY,
+  CATEGORY_ENGLISH_SITE,
+  CATEGORY_HANMAN,
+  CATEGORY_MEIMAN,
+  CATEGORY_NAME_MAP,
+  CATEGORY_SHORT,
+  CATEGORY_SINGLE,
+  MORE_FEED_PREFIX,
+  ORDER_BY_LATEST,
+  ORDER_BY_LIKE,
+  ORDER_DAY_RANKING,
+  ORDER_MONTH_RANKING,
+  ORDER_NAME_MAP,
+  ORDER_WEEK_RANKING,
+  PAGE_SIZE_FAVORITE,
+  SECTION_SOURCE_LATEST,
+  SECTION_SOURCE_PROMOTE,
 } from '../common/Constants';
-import { HdsTabs, HdsTabsController, hdsMaterial } from '@kit.UIDesignKit';
+import { hdsMaterial, HdsTabs, HdsTabsController } from '@kit.UIDesignKit';
 import { CommentItemComponent } from '../components/CommentItem';
 import { DeviceUtils } from 'common';
 import { AccountManager, ActiveCredentials } from '../services/AccountManager';
-import { ComicLibrary, CleanupRule } from '../services/ComicLibrary';
-import { ComicAlbum, CommentInfo, COMMENT_MODE_ALL, COMMENT_MODE_MANHUA, COMMENT_MODE_CHAT,
-  COMMENT_MODE_NAME_MAP } from '../models/ComicAlbum';
+import { CleanupRule, ComicLibrary } from '../services/ComicLibrary';
 import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
 import { AlbumDao } from '../storage/AlbumDao';
 import { JmAlbumCard } from '../components/JmAlbumCard';
@@ -377,7 +391,7 @@ export struct ForumView {
 
   async handleSendReply(commentId: string, albumId: string, text: string): Promise<void> {
     if (!this.apiService.isLoggedIn()) {
-      ErrorCenter.promptLogin('请先登录后再回复');
+      ErrorCenter.promptLogin();
       return;
     }
     try {

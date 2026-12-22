@@ -1,6 +1,7 @@
 import { CoverImageView } from './CoverImageView';
 
 /** 封面 + 标题/作者：各区域点击自行绑定，封面圆角由本卡片控制 */
+@Reusable
 @Component
 export struct CoverInfoView {
   @Require src: ResourceStr = '';
@@ -18,6 +19,26 @@ export struct CoverInfoView {
   }
 
   @BuilderParam coverOverlay: () => void = this.EmptyOverlay;
+
+  aboutToReuse(params: ESObject): void {
+    this.src = params.src as ResourceStr;
+    this.viewWidth = params.viewWidth as Length;
+    this.viewHeight = params.viewHeight as Length;
+    this.title = params.title as string;
+    this.author = params.author as string;
+    this.imageAlt = params.imageAlt as string;
+    this.onCoverClick = params.onCoverClick as (() => void) | undefined;
+    this.onTitleClick = params.onTitleClick as (() => void) | undefined;
+    this.onAuthorClick = params.onAuthorClick as (() => void) | undefined;
+    this.coverOverlay = params.coverOverlay as () => void;
+  }
+
+  aboutToRecycle(): void {
+    this.onCoverClick = undefined;
+    this.onTitleClick = undefined;
+    this.onAuthorClick = undefined;
+    this.coverOverlay = this.EmptyOverlay;
+  }
 
   build() {
     Column() {
@@ -48,7 +69,7 @@ export struct CoverInfoView {
         .fontColor($r('app.color.text_primary'))
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .maxLines(1)
-        .lineHeight(24)
+        .lineHeight(20)
         .padding({ top: 8, bottom: 8 })
         .width('100%')
         .onClick(() => {

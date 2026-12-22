@@ -14,7 +14,3803 @@
     },
     {
       "name": "permission_reason_DETECT_GESTURE",
-      "value": "给悬浮按钮添加适人握持"
+      "value": "用于实现智感握姿功能"
+    },
+    {
+      "name": "common_q_title",
+      "value": "常见问题"
+    },
+    {
+      "name": "common_q_jJar",
+      "value": "J罐"
+    },
+    {
+      "name": "common_q_jCharge",
+      "value": "充能"
+    },
+    {
+      "name": "common_q_jJarFAQ1",
+      "value": "什么是J罐?"
+    },
+    {
+      "name": "common_q_jChargeFAQ1",
+      "value": "什么是充能?"
+    },
+    {
+      "name": "common_q_jJarContent",
+      "value": "J罐是一种禁漫天堂专属的能源道具，只要将J罐充能至满后使用就能长时间隐蔽站内所有广告。"
+    },
+    {
+      "name": "common_q_earnJJar1",
+      "value": "如何赚取J罐"
+    },
+    {
+      "name": "common_q_chargeFAQ1",
+      "value": "如何赚取充能?"
+    },
+    {
+      "name": "common_q_earnJJarContent1",
+      "value": "1.观看漫画10分钟"
+    },
+    {
+      "name": "common_q_earnJJarContent2",
+      "value": "2.10000 J币换1充能(无限制)"
+    },
+    {
+      "name": "common_q_earnJJarContent3",
+      "value": "3.邀请码(邀请1人 / +3充能)"
+    },
+    {
+      "name": "common_q_notExpiredFAQ1",
+      "value": "未到期再兑换是否累加?"
+    },
+    {
+      "name": "common_q_notExpiredContent",
+      "value": "未到期的能量都可以进行累加，但一旦到期变作废，请注意使用期限。"
+    },
+    {
+      "name": "common_q_appWebFAQ1",
+      "value": "APP和网页是否需要分开兑换?"
+    },
+    {
+      "name": "common_q_appWebContent",
+      "value": "APP和网页可以合并使用哦"
+    },
+    {
+      "name": "common_q_exchangeTitle",
+      "value": "兑换说明＆规则"
+    },
+    {
+      "name": "common_q_noAds30Days",
+      "value": "全站无广告"
+    },
+    {
+      "name": "common_q_desc30Days",
+      "value": "1J罐/30天"
+    },
+    {
+      "name": "common_q_noAds1Day",
+      "value": "全站无广告"
+    },
+    {
+      "name": "common_q_desc1Day",
+      "value": "3充能/1天"
+    },
+    {
+      "name": "common_q_noAdsContent1",
+      "value": "全站无广告"
+    },
+    {
+      "name": "common_q_noAdsContent2",
+      "value": "每月兑换数量有限，当月兑换完毕后每月1号重置数量。兑换后享有无广告服务。"
+    },
+    {
+      "name": "common_q_noAdsExample",
+      "value": "例：03/27 09:44 兑换一天， 就会计算到隔日 03/28 09:44 截止。"
+    },
+    {
+      "name": "common_q_announcementTitle",
+      "value": "公告"
+    },
+    {
+      "name": "common_q_domain",
+      "value": "永久网域"
+    },
+    {
+      "name": "common_q_permanentDomain",
+      "value": "永久网域\n怕走丢的小伙伴收藏起来"
+    },
+    {
+      "name": "common_q_publishPage",
+      "value": "发布页"
+    },
+    {
+      "name": "common_q_chatRule",
+      "value": "聊天规范"
+    },
+    {
+      "name": "common_q_chatRules",
+      "value": "请遵守聊天规范、勿洗版/无意义发言，人身攻击/广告一律永BAN"
+    },
+    {
+      "name": "common_q_communityGuidelines",
+      "value": "请遵守《社群规范》，剧透请开屏蔽，多次违规将永远删除账号。"
+    },
+    {
+      "name": "common_q_communityGuidelines1",
+      "value": "1. 禁止任何政治话题"
+    },
+    {
+      "name": "common_q_communityGuidelines2",
+      "value": "2. 禁止留个人联系方式"
+    },
+    {
+      "name": "common_q_communityGuidelines3",
+      "value": "3. 无意义评论管理员有权扣分/永BAN"
+    },
+    {
+      "name": "common_q_communityGuidelines4",
+      "value": "＊何谓【无意义评论】? 5555，666，每日刷新，文不对题评论"
+    },
+    {
+      "name": "common_q_communityGuidelines5",
+      "value": "4. 评论是自由的，但请互相尊重"
+    },
+    {
+      "name": "common_q_communityGuidelines6",
+      "value": "5. 催更可以但口气请注意(*重要)"
+    },
+    {
+      "name": "common_q_communityGuidelines7",
+      "value": "违反规定者"
+    },
+    {
+      "name": "common_q_communityGuidelines8",
+      "value": "1. 账号等级变成1，收藏不见"
+    },
+    {
+      "name": "common_q_communityGuidelines9",
+      "value": "2. 发广告者账号永封"
+    },
+    {
+      "name": "common_q_monthly",
+      "value": "每月"
+    },
+    {
+      "name": "common_q_finalChapter",
+      "value": "已经最后一话了！"
+    },
+    {
+      "name": "common_q_stayUpdated",
+      "value": "随时追踪最新连载漫画更新,不错过每一集精彩内容"
+    },
+    {
+      "name": "common_q_followSeries",
+      "value": "追踪连载"
+    },
+    {
+      "name": "common_q_dontShow",
+      "value": "3天不要显示"
+    },
+    {
+      "name": "detail_help_title",
+      "value": "收藏最佳姿态？"
+    },
+    {
+      "name": "detail_help_btn_text",
+      "value": "我都学会了！"
+    },
+    {
+      "name": "detail_help_section1",
+      "value": "1.点 [漫画] 点 [收藏] 即可选你要的标签，全都要就点 [收藏全部标签]"
+    },
+    {
+      "name": "detail_help_section2",
+      "value": "2.如何使用标签：点 [个人中心] 点 [收藏标签] 点 [标签] 即可使用"
+    },
+    {
+      "name": "cat_sort_sort_by",
+      "value": "排序"
+    },
+    {
+      "name": "cat_sort_category",
+      "value": "类别"
+    },
+    {
+      "name": "cat_sort_more_categories",
+      "value": "更多分类"
+    },
+    {
+      "name": "cat_sort_manga_ranking",
+      "value": "漫画排行榜"
+    },
+    {
+      "name": "cat_sort_more_cat_0",
+      "value": "更多分类"
+    },
+    {
+      "name": "cat_sort_more_cat_1",
+      "value": "漫画排行榜"
+    },
+    {
+      "name": "cat_sort_latest",
+      "value": "最新"
+    },
+    {
+      "name": "cat_sort_mostHearts",
+      "value": "最多爱心"
+    },
+    {
+      "name": "cat_sort_totalRanking",
+      "value": "总排名"
+    },
+    {
+      "name": "cat_sort_monthlyRanking",
+      "value": "月排名"
+    },
+    {
+      "name": "cat_sort_weeklyRanking",
+      "value": "周排名"
+    },
+    {
+      "name": "cat_sort_dailyRanking",
+      "value": "日排名"
+    },
+    {
+      "name": "cat_sort_mostViews",
+      "value": "最多点击"
+    },
+    {
+      "name": "cat_sort_mostImages",
+      "value": "最多图片"
+    },
+    {
+      "name": "cat_sort_oldest",
+      "value": "最旧的"
+    },
+    {
+      "name": "search_help_searchBestPosture",
+      "value": "搜索的最佳姿态？"
+    },
+    {
+      "name": "search_help_iLearnedIt",
+      "value": "我都学会了！"
+    },
+    {
+      "name": "search_help_includeSearch",
+      "value": "《包含搜索》"
+    },
+    {
+      "name": "search_help_dreamOfBeingHero",
+      "value": "搜索全彩[空格][+]人妻，仅显示全彩且是人妻的本本"
+    },
+    {
+      "name": "search_help_noSkillsStruggle",
+      "value": "搜索全彩[空格][-]人妻，显示全彩并排除人妻的本本"
+    },
+    {
+      "name": "search_help_giveUpAdventurerPath",
+      "value": "搜索全彩[空格]人妻，会显示所有包含全彩及人妻的本本"
+    },
+    {
+      "name": "search_help_example1",
+      "value": "示例:全彩+人妻"
+    },
+    {
+      "name": "search_help_example2",
+      "value": "示例:全彩-人妻"
+    },
+    {
+      "name": "search_help_example3",
+      "value": "示例:全彩 人妻"
+    },
+    {
+      "name": "renderText_pulling",
+      "value": "松开立即刷新"
+    },
+    {
+      "name": "renderText_canRelease",
+      "value": "正在刷新..."
+    },
+    {
+      "name": "renderText_refreshing",
+      "value": "正在刷新数据..."
+    },
+    {
+      "name": "renderText_complete",
+      "value": "数据刷新成功"
+    },
+    {
+      "name": "nav_home",
+      "value": "首页"
+    },
+    {
+      "name": "nav_categories",
+      "value": "分类"
+    },
+    {
+      "name": "nav_game",
+      "value": "游戏"
+    },
+    {
+      "name": "nav_movie",
+      "value": "小电影"
+    },
+    {
+      "name": "nav_forum",
+      "value": "评论区"
+    },
+    {
+      "name": "nav_member",
+      "value": "个人中心"
+    },
+    {
+      "name": "banner_latest",
+      "value": "最新"
+    },
+    {
+      "name": "banner_hot_ranking",
+      "value": "热门榜"
+    },
+    {
+      "name": "banner_hanman",
+      "value": "韩漫"
+    },
+    {
+      "name": "banner_single_book",
+      "value": "单本"
+    },
+    {
+      "name": "banner_games",
+      "value": "小游戏"
+    },
+    {
+      "name": "banner_movies",
+      "value": "小电影"
+    },
+    {
+      "name": "banner_library",
+      "value": "书库"
+    },
+    {
+      "name": "banner_sponsor",
+      "value": "赞助"
+    },
+    {
+      "name": "comic_loading",
+      "value": "加载中..."
+    },
+    {
+      "name": "comic_latest_uploads",
+      "value": "最新上传"
+    },
+    {
+      "name": "comic_see_more",
+      "value": "查看更多"
+    },
+    {
+      "name": "comic_my_favorites",
+      "value": "我的收藏"
+    },
+    {
+      "name": "comic_popular_tags",
+      "value": "热门标签"
+    },
+    {
+      "name": "comic_added_to_favorites_success",
+      "value": "已添加到收藏"
+    },
+    {
+      "name": "comic_pull_to_load",
+      "value": "上拉加载数据"
+    },
+    {
+      "name": "comic_click_to_load",
+      "value": "点击加载更多"
+    },
+    {
+      "name": "comic_load_more",
+      "value": "加载更多"
+    },
+    {
+      "name": "comic_scroll_up_to_see_more",
+      "value": "往上拉看更多哟！"
+    },
+    {
+      "name": "comic_no_more",
+      "value": "没有更多了"
+    },
+    {
+      "name": "comic_jump_to_page",
+      "value": "跳至页数"
+    },
+    {
+      "name": "comic_go",
+      "value": "前往"
+    },
+    {
+      "name": "comic_page_out_of_range",
+      "value": "页码超出范围（最多 {{max}} 页）"
+    },
+    {
+      "name": "comic_end_of_list",
+      "value": "已经到底啦！"
+    },
+    {
+      "name": "comic_must_watch",
+      "value": "每周必看A漫"
+    },
+    {
+      "name": "comic_update_time",
+      "value": "每周五18:00更新"
+    },
+    {
+      "name": "comic_close",
+      "value": "关闭"
+    },
+    {
+      "name": "comic_open",
+      "value": "开启"
+    },
+    {
+      "name": "comic_weekly_update",
+      "value": "每周连载更新"
+    },
+    {
+      "name": "comic_seriesUpdate",
+      "value": "连载更新"
+    },
+    {
+      "name": "comic_notice",
+      "value": "你追踪的漫画有"
+    },
+    {
+      "name": "comic_completed",
+      "value": "已完结"
+    },
+    {
+      "name": "comic_tab_items_0",
+      "value": "全部"
+    },
+    {
+      "name": "comic_tab_items_1",
+      "value": "日漫"
+    },
+    {
+      "name": "comic_tab_items_2",
+      "value": "韩漫"
+    },
+    {
+      "name": "comic_weekDays_0",
+      "value": "周一"
+    },
+    {
+      "name": "comic_weekDays_1",
+      "value": "周二"
+    },
+    {
+      "name": "comic_weekDays_2",
+      "value": "周三"
+    },
+    {
+      "name": "comic_weekDays_3",
+      "value": "周四"
+    },
+    {
+      "name": "comic_weekDays_4",
+      "value": "周五"
+    },
+    {
+      "name": "comic_weekDays_5",
+      "value": "周六"
+    },
+    {
+      "name": "comic_weekDays_6",
+      "value": "周日"
+    },
+    {
+      "name": "detail_start_reading",
+      "value": "开始阅读"
+    },
+    {
+      "name": "detail_continue_reading",
+      "value": "继续阅读"
+    },
+    {
+      "name": "detail_menu_items_0",
+      "value": "漫画介绍"
+    },
+    {
+      "name": "detail_menu_items_1",
+      "value": "目录"
+    },
+    {
+      "name": "detail_menu_items_2",
+      "value": "评论"
+    },
+    {
+      "name": "detail_like",
+      "value": "喜欢"
+    },
+    {
+      "name": "detail_comments",
+      "value": "评论"
+    },
+    {
+      "name": "detail_message",
+      "value": "留言"
+    },
+    {
+      "name": "detail_responds",
+      "value": "发言"
+    },
+    {
+      "name": "detail_chapter",
+      "value": "章节"
+    },
+    {
+      "name": "detail_watch",
+      "value": "观看"
+    },
+    {
+      "name": "detail_favorites",
+      "value": "收藏"
+    },
+    {
+      "name": "detail_download",
+      "value": "下载"
+    },
+    {
+      "name": "detail_notification",
+      "value": "连载通知"
+    },
+    {
+      "name": "detail_watch_anime",
+      "value": "看动画"
+    },
+    {
+      "name": "detail_episode_prefix",
+      "value": "第"
+    },
+    {
+      "name": "detail_episode_suffix",
+      "value": "话"
+    },
+    {
+      "name": "detail_no_more_chapters",
+      "value": "目前没有其他章节哦"
+    },
+    {
+      "name": "detail_select_episode_to_download",
+      "value": "请选择下载话数"
+    },
+    {
+      "name": "detail_exchange",
+      "value": "兑换"
+    },
+    {
+      "name": "detail_exchange_uncensored",
+      "value": "兑换禁漫去码漫画"
+    },
+    {
+      "name": "detail_consider",
+      "value": "考虑一下"
+    },
+    {
+      "name": "detail_forbidden_comics",
+      "value": "禁漫车"
+    },
+    {
+      "name": "detail_page_count",
+      "value": "页数"
+    },
+    {
+      "name": "detail_description",
+      "value": "描述"
+    },
+    {
+      "name": "detail_show_less",
+      "value": "显示较少"
+    },
+    {
+      "name": "detail_show_all",
+      "value": "显示全部"
+    },
+    {
+      "name": "detail_author",
+      "value": "作者"
+    },
+    {
+      "name": "detail_actors",
+      "value": "登场人物"
+    },
+    {
+      "name": "detail_works",
+      "value": "作品"
+    },
+    {
+      "name": "detail_real_link",
+      "value": "正版链接"
+    },
+    {
+      "name": "detail_more_related",
+      "value": "更多相关"
+    },
+    {
+      "name": "detail_download_page",
+      "value": "下载页"
+    },
+    {
+      "name": "detail_favorite_all_tags",
+      "value": "收藏全部标签"
+    },
+    {
+      "name": "detail_captcha_error",
+      "value": "验证码错误"
+    },
+    {
+      "name": "detail_enter_answer",
+      "value": "请输入答案"
+    },
+    {
+      "name": "detail_enter_BN",
+      "value": "请输入书号"
+    },
+    {
+      "name": "detail_add_BN",
+      "value": "新增书号"
+    },
+    {
+      "name": "detail_book_not_found",
+      "value": "查无此书"
+    },
+    {
+      "name": "detail_recommend_book",
+      "value": "我推荐这本书"
+    },
+    {
+      "name": "detail_max_recommend_three_books",
+      "value": "最多推荐三本书！"
+    },
+    {
+      "name": "detail_download_rules_0",
+      "value": "＊下载须知＊"
+    },
+    {
+      "name": "detail_download_rules_1",
+      "value": "1. 请先确认网络环境是否正常"
+    },
+    {
+      "name": "detail_download_rules_2",
+      "value": "2. 下载只有10多kb代表失败"
+    },
+    {
+      "name": "detail_download_rules_3",
+      "value": "3. 建议挂美/港VPN并使用Chrome搭配Wifi下载"
+    },
+    {
+      "name": "detail_download_rules_4",
+      "value": "4. 若为.txt但文件大小正确的话副档名改.zip开启"
+    },
+    {
+      "name": "detail_read_horizontally",
+      "value": "左右阅读"
+    },
+    {
+      "name": "detail_read_vertically",
+      "value": "直向阅读"
+    },
+    {
+      "name": "forum_showAll",
+      "value": "显示全部"
+    },
+    {
+      "name": "forum_mangaComments",
+      "value": "漫画评论"
+    },
+    {
+      "name": "forum_chatHall",
+      "value": "闲聊大厅"
+    },
+    {
+      "name": "forum_start_new_topic",
+      "value": "开启新话题"
+    },
+    {
+      "name": "forum_saySomething",
+      "value": "开启新话题，说点什么吧！"
+    },
+    {
+      "name": "forum_give_response",
+      "value": "给个回应"
+    },
+    {
+      "name": "forum_sponsor_JM",
+      "value": "赞助JM"
+    },
+    {
+      "name": "forum_LV100_click_to_save_forbidden_comics",
+      "value": "LV100点击救禁漫"
+    },
+    {
+      "name": "forum_no_comments_yet",
+      "value": "暂无评论"
+    },
+    {
+      "name": "forum_spoiler_alert",
+      "value": "有剧透"
+    },
+    {
+      "name": "forum_publish",
+      "value": "发表"
+    },
+    {
+      "name": "blogs_tab_items_0",
+      "value": "紳夜食堂"
+    },
+    {
+      "name": "blogs_tab_items_1",
+      "value": "游戏文库"
+    },
+    {
+      "name": "blogs_tab_items_2",
+      "value": "西斯话题"
+    },
+    {
+      "name": "blogs_night_bistro",
+      "value": "紳夜食堂"
+    },
+    {
+      "name": "blogs_game_library",
+      "value": "游戏文库"
+    },
+    {
+      "name": "blogs_sis_topic",
+      "value": "西斯话题"
+    },
+    {
+      "name": "blogs_play_directly",
+      "value": "直接游戏"
+    },
+    {
+      "name": "blogs_likes_count",
+      "value": "个喜欢"
+    },
+    {
+      "name": "blogs_liked",
+      "value": "已喜欢"
+    },
+    {
+      "name": "blogs_give_like",
+      "value": "给个喜欢"
+    },
+    {
+      "name": "blogs_comments_count",
+      "value": "个留言"
+    },
+    {
+      "name": "blogs_reply_count",
+      "value": "个回复"
+    },
+    {
+      "name": "blogs_related_articles",
+      "value": "相关文章"
+    },
+    {
+      "name": "blogs_recommended_comics",
+      "value": "文章推荐漫画"
+    },
+    {
+      "name": "search_radio_option_0",
+      "value": "成人A漫"
+    },
+    {
+      "name": "search_radio_option_1",
+      "value": "H动漫"
+    },
+    {
+      "name": "search_radio_option_2",
+      "value": "小电影"
+    },
+    {
+      "name": "search_search_keyword",
+      "value": "搜索关键字"
+    },
+    {
+      "name": "search_best_search_posture",
+      "value": "搜索的最佳姿态？"
+    },
+    {
+      "name": "search_search",
+      "value": "搜索"
+    },
+    {
+      "name": "search_results",
+      "value": "结果"
+    },
+    {
+      "name": "search_no_data_found",
+      "value": "ohoh...目前查无资料哟!"
+    },
+    {
+      "name": "search_popular_adult_topics",
+      "value": "热门成人主题"
+    },
+    {
+      "name": "search_search_history",
+      "value": "搜索记录"
+    },
+    {
+      "name": "search_clear_search_history",
+      "value": "清除搜索记录"
+    },
+    {
+      "name": "search_random_recommendation",
+      "value": "随机推荐"
+    },
+    {
+      "name": "search_year",
+      "value": "年份"
+    },
+    {
+      "name": "search_month",
+      "value": "月份"
+    },
+    {
+      "name": "search_all_years",
+      "value": "全部年份"
+    },
+    {
+      "name": "search_all_months",
+      "value": "全部月份"
+    },
+    {
+      "name": "search_date_filter_notice",
+      "value": "＊仅筛选目前已加载的搜索结果"
+    },
+    {
+      "name": "search_search_type_site",
+      "value": "站内搜索"
+    },
+    {
+      "name": "search_search_type_work",
+      "value": "作品"
+    },
+    {
+      "name": "search_search_type_author",
+      "value": "作者"
+    },
+    {
+      "name": "search_search_type_tag",
+      "value": "标签"
+    },
+    {
+      "name": "search_search_type_character",
+      "value": "登场人物"
+    },
+    {
+      "name": "library_forbidden_comic_library",
+      "value": "禁漫书库"
+    },
+    {
+      "name": "library_update",
+      "value": "更新"
+    },
+    {
+      "name": "library_language",
+      "value": "语系"
+    },
+    {
+      "name": "library_source",
+      "value": "来源"
+    },
+    {
+      "name": "library_support_author",
+      "value": "支持作者"
+    },
+    {
+      "name": "library_related_works",
+      "value": "相关作品"
+    },
+    {
+      "name": "library_swipe_right_for_more",
+      "value": "右滑看更多→"
+    },
+    {
+      "name": "library_collapse",
+      "value": "收合"
+    },
+    {
+      "name": "daily_already_checked_in_today",
+      "value": "今天已经签到过了"
+    },
+    {
+      "name": "daily_consecutive_check_in",
+      "value": "连续签到"
+    },
+    {
+      "name": "daily_check_in_now",
+      "value": "立即签到"
+    },
+    {
+      "name": "daily_full_check_in_reward",
+      "value": "全签奖励"
+    },
+    {
+      "name": "daily_monthly_check_in_bonus",
+      "value": "＊整月签到，可额外获得色图"
+    },
+    {
+      "name": "daily_annual_full_check_in_rewards",
+      "value": "历年全签礼"
+    },
+    {
+      "name": "daily_start_this_month_check_in",
+      "value": "开启本月签到"
+    },
+    {
+      "name": "daily_makeup_check_in_count",
+      "value": "补签到({{used}}/{{limit}})"
+    },
+    {
+      "name": "daily_select_makeup_date",
+      "value": "请选择本月要补签的日期"
+    },
+    {
+      "name": "daily_watch_ad_countdown",
+      "value": "还需观看 {{seconds}} 秒，即可补签本月 1 天"
+    },
+    {
+      "name": "ichiban_title",
+      "value": "所有一番赏"
+    },
+    {
+      "name": "ichiban_jcoin_title",
+      "value": "如何获得JCoin"
+    },
+    {
+      "name": "ichiban_jcoin_unit",
+      "value": "JCoin"
+    },
+    {
+      "name": "ichiban_draw_cta",
+      "value": "抽取一番赏"
+    },
+    {
+      "name": "ichiban_jcoin_ways_0",
+      "value": "每日广告点击"
+    },
+    {
+      "name": "ichiban_jcoin_ways_1",
+      "value": "每日回复评论"
+    },
+    {
+      "name": "ichiban_jcoin_ways_2",
+      "value": "每日发表评论"
+    },
+    {
+      "name": "ichiban_jcoin_ways_3",
+      "value": "每日登入"
+    },
+    {
+      "name": "ichiban_jcoin_ways_4",
+      "value": "参加禁漫不定期活动"
+    },
+    {
+      "name": "ichiban_draw_record",
+      "value": "抽奖记录"
+    },
+    {
+      "name": "ichiban_game_link",
+      "value": "游戏连结"
+    },
+    {
+      "name": "ichiban_period",
+      "value": "活动期间"
+    },
+    {
+      "name": "ichiban_stock",
+      "value": "商品数量"
+    },
+    {
+      "name": "ichiban_intro",
+      "value": "活动介绍"
+    },
+    {
+      "name": "ichiban_expire_tip",
+      "value": "贴心小提醒：取得的奖项将于取得后24小时消失，请尽快服用。"
+    },
+    {
+      "name": "ichiban_more_title",
+      "value": "更多一番赏商品"
+    },
+    {
+      "name": "ichiban_coin_owned",
+      "value": "现有"
+    },
+    {
+      "name": "ichiban_draw_once",
+      "value": "单抽"
+    },
+    {
+      "name": "ichiban_draw_ten",
+      "value": "十连抽"
+    },
+    {
+      "name": "ichiban_not_enough_coin",
+      "value": "金币不足"
+    },
+    {
+      "name": "ichiban_sold_out",
+      "value": "本期已抽完"
+    },
+    {
+      "name": "ichiban_draw_failed",
+      "value": "抽奖失败，请稍后再试"
+    },
+    {
+      "name": "ichiban_result_title",
+      "value": "抽奖结果"
+    },
+    {
+      "name": "ichiban_no_list",
+      "value": "目前没有进行中的一番赏"
+    },
+    {
+      "name": "ichiban_load_more",
+      "value": "加载更多"
+    },
+    {
+      "name": "ichiban_record_title",
+      "value": "一番赏记录"
+    },
+    {
+      "name": "ichiban_record_note",
+      "value": "序号自抽取起 24 小时有效，过期后即从列表消失。"
+    },
+    {
+      "name": "ichiban_record_empty",
+      "value": "尚无可用的一番赏序号"
+    },
+    {
+      "name": "ichiban_all_events",
+      "value": "全部活动"
+    },
+    {
+      "name": "ichiban_event_name",
+      "value": "活动名称"
+    },
+    {
+      "name": "ichiban_draw_type",
+      "value": "抽取方式"
+    },
+    {
+      "name": "ichiban_cost",
+      "value": "花费"
+    },
+    {
+      "name": "ichiban_draw_time",
+      "value": "抽取时间"
+    },
+    {
+      "name": "ichiban_serial",
+      "value": "序号"
+    },
+    {
+      "name": "ichiban_remain_time",
+      "value": "剩余时间"
+    },
+    {
+      "name": "ichiban_type_single",
+      "value": "单抽"
+    },
+    {
+      "name": "ichiban_type_ten",
+      "value": "十连"
+    },
+    {
+      "name": "ichiban_serial_group",
+      "value": "{{count}} 个独立序号"
+    },
+    {
+      "name": "ichiban_copy",
+      "value": "复制"
+    },
+    {
+      "name": "ichiban_copy_success",
+      "value": "复制成功！"
+    },
+    {
+      "name": "ichiban_copy_failed",
+      "value": "复制失败"
+    },
+    {
+      "name": "ichiban_expiring_soon",
+      "value": "即将失效"
+    },
+    {
+      "name": "ichiban_remain_prefix",
+      "value": "剩余"
+    },
+    {
+      "name": "ichiban_copy_hint",
+      "value": "点击可以复制文字"
+    },
+    {
+      "name": "novel_novel",
+      "value": "小说"
+    },
+    {
+      "name": "novel_show",
+      "value": "显示"
+    },
+    {
+      "name": "novel_serialization_status",
+      "value": "连载状态"
+    },
+    {
+      "name": "novel_ongoing",
+      "value": "连载中"
+    },
+    {
+      "name": "novel_chapter_count",
+      "value": "章节数"
+    },
+    {
+      "name": "novel_sort_switch",
+      "value": "排序切换"
+    },
+    {
+      "name": "novel_related_novels",
+      "value": "相关小说"
+    },
+    {
+      "name": "novel_random_browse",
+      "value": "随便看看"
+    },
+    {
+      "name": "novel_view_more",
+      "value": "观看更多"
+    },
+    {
+      "name": "novel_next_chapter",
+      "value": "下一话"
+    },
+    {
+      "name": "novel_more",
+      "value": "更多"
+    },
+    {
+      "name": "novel_is_last_chapter",
+      "value": "已经是最后一篇！"
+    },
+    {
+      "name": "novel_login_prompt",
+      "value": "聊天前请先登录唷"
+    },
+    {
+      "name": "novel_report",
+      "value": "检举"
+    },
+    {
+      "name": "novel_reply",
+      "value": "回复"
+    },
+    {
+      "name": "novel_more_replies",
+      "value": "更多回复"
+    },
+    {
+      "name": "novel_community",
+      "value": "社群"
+    },
+    {
+      "name": "novel_software",
+      "value": "软件"
+    },
+    {
+      "name": "novel_preview_latest_chapter",
+      "value": "抢先观看最新章节"
+    },
+    {
+      "name": "novel_auto_unlock_info",
+      "value": "有最新章节或90天后会自动解锁"
+    },
+    {
+      "name": "novel_free_jcoins",
+      "value": "免费获得"
+    },
+    {
+      "name": "novel_daily_checkin",
+      "value": "每日签到"
+    },
+    {
+      "name": "novel_daily_task",
+      "value": "每日任务"
+    },
+    {
+      "name": "novel_advertisement_prompt",
+      "value": "禁漫娘拜托大哥大姐帮个忙点个广告(未看到表示有开启广告插件)，非常感谢"
+    },
+    {
+      "name": "member_card_JM_person",
+      "value": "普通JM人"
+    },
+    {
+      "name": "member_card_super_JM_person",
+      "value": "超级JM人"
+    },
+    {
+      "name": "member_card_experience",
+      "value": "經驗值"
+    },
+    {
+      "name": "member_card_collected",
+      "value": "可收藏数量"
+    },
+    {
+      "name": "member_card_promote_charging",
+      "value": "兌换充能"
+    },
+    {
+      "name": "member_card_activate_invincibility",
+      "value": "开启无敌"
+    },
+    {
+      "name": "member_card_refresh_cache",
+      "value": "刷新缓存"
+    },
+    {
+      "name": "member_card_charging_and_J_cans",
+      "value": "充能和J罐？"
+    },
+    {
+      "name": "member_card_confirm_redeem",
+      "value": "确认兑换"
+    },
+    {
+      "name": "member_card_redeem_now",
+      "value": "立即兑换"
+    },
+    {
+      "name": "member_card_status",
+      "value": "状态"
+    },
+    {
+      "name": "member_card_ad_free_expires",
+      "value": "无广告到期"
+    },
+    {
+      "name": "member_card_copy",
+      "value": "复制"
+    },
+    {
+      "name": "member_card_invite_code",
+      "value": "邀请码"
+    },
+    {
+      "name": "member_card_invite_link",
+      "value": "邀请链接"
+    },
+    {
+      "name": "member_card_invited_count",
+      "value": "已邀请人数"
+    },
+    {
+      "name": "member_card_reset_count",
+      "value": "重新计算"
+    },
+    {
+      "name": "member_card_invite_rule",
+      "value": "＊每季重计邀请人数,邀请1人+3充能"
+    },
+    {
+      "name": "member_card_tab_items_0",
+      "value": "漫画收藏"
+    },
+    {
+      "name": "member_card_tab_items_1",
+      "value": "小说收藏"
+    },
+    {
+      "name": "member_card_tab_items_2",
+      "value": "标签收藏"
+    },
+    {
+      "name": "member_card_tab_items_3",
+      "value": "信箱"
+    },
+    {
+      "name": "member_card_tab_items_4",
+      "value": "连载追踪"
+    },
+    {
+      "name": "member_card_tab_items_5",
+      "value": "网络测速"
+    },
+    {
+      "name": "member_card_tab_items_6",
+      "value": "标签屏蔽"
+    },
+    {
+      "name": "member_card_tab_items_7",
+      "value": "身份与装扮"
+    },
+    {
+      "name": "member_card_tab_items_8",
+      "value": "签到活动"
+    },
+    {
+      "name": "member_card_tab_items_9",
+      "value": "一番赏记录"
+    },
+    {
+      "name": "member_card_tab_items_10",
+      "value": "订单记录"
+    },
+    {
+      "name": "member_card_tab_items_11",
+      "value": "观看记录"
+    },
+    {
+      "name": "member_card_tab_items_12",
+      "value": "留言记录"
+    },
+    {
+      "name": "member_card_tab_items_13",
+      "value": "个人资料"
+    },
+    {
+      "name": "member_card_tab_items_14",
+      "value": "设置"
+    },
+    {
+      "name": "setting_latest_news",
+      "value": "最新消息"
+    },
+    {
+      "name": "setting_view_articles",
+      "value": "查看进版文章"
+    },
+    {
+      "name": "setting_view_jm_announcement",
+      "value": "查看JM公告"
+    },
+    {
+      "name": "setting_view_url_page",
+      "value": "查看网址发布页"
+    },
+    {
+      "name": "setting_site_link",
+      "value": "友站链接"
+    },
+    {
+      "name": "setting_aphrodisiac",
+      "value": "催情春药"
+    },
+    {
+      "name": "setting_free_video",
+      "value": "免费视频"
+    },
+    {
+      "name": "setting_sugar_heart_break",
+      "value": "糖心破解"
+    },
+    {
+      "name": "setting_dating_friend",
+      "value": "约炮交友"
+    },
+    {
+      "name": "setting_free_porn",
+      "value": "免费黄片"
+    },
+    {
+      "name": "setting_banana_crack",
+      "value": "香蕉破解"
+    },
+    {
+      "name": "setting_free_p_site",
+      "value": "免费P站"
+    },
+    {
+      "name": "setting_cracked_91",
+      "value": "91破解版"
+    },
+    {
+      "name": "setting_no_code_2d",
+      "value": "无码二次元"
+    },
+    {
+      "name": "setting_language",
+      "value": "使用语言"
+    },
+    {
+      "name": "setting_pagination",
+      "value": "分页设置"
+    },
+    {
+      "name": "setting_switch_pagination",
+      "value": "切换分页"
+    },
+    {
+      "name": "setting_pagination_infinite",
+      "value": "上拉加载更多"
+    },
+    {
+      "name": "setting_pagination_click",
+      "value": "点击切换分页"
+    },
+    {
+      "name": "setting_lang",
+      "value": "简体中文"
+    },
+    {
+      "name": "setting_switch_language",
+      "value": "切换语言"
+    },
+    {
+      "name": "setting_traditional_chinese",
+      "value": "繁体中文"
+    },
+    {
+      "name": "setting_simplified_chinese",
+      "value": "简体中文"
+    },
+    {
+      "name": "setting_font_language",
+      "value": "字体语言设置"
+    },
+    {
+      "name": "setting_font_size",
+      "value": "字体大小"
+    },
+    {
+      "name": "setting_font",
+      "value": "字体语系"
+    },
+    {
+      "name": "setting_switch_image_source",
+      "value": "切换图源"
+    },
+    {
+      "name": "setting_night_mode",
+      "value": "夜间模式"
+    },
+    {
+      "name": "setting_donate",
+      "value": "赞助禁漫"
+    },
+    {
+      "name": "setting_watch_ads",
+      "value": "观看广告"
+    },
+    {
+      "name": "setting_contact",
+      "value": "联系禁漫"
+    },
+    {
+      "name": "setting_advertising_inquiries",
+      "value": "广告洽询"
+    },
+    {
+      "name": "achievement_title",
+      "value": "称号"
+    },
+    {
+      "name": "achievement_my_title",
+      "value": "我的称号"
+    },
+    {
+      "name": "achievement_all_titles",
+      "value": "全部称号"
+    },
+    {
+      "name": "achievement_badge",
+      "value": "勋章"
+    },
+    {
+      "name": "achievement_my_badge",
+      "value": "我的勋章"
+    },
+    {
+      "name": "achievement_all_badges",
+      "value": "全部勋章"
+    },
+    {
+      "name": "member_rename",
+      "value": "重新命名"
+    },
+    {
+      "name": "member_delete_folder",
+      "value": "删除文件夹"
+    },
+    {
+      "name": "member_add",
+      "value": "新增"
+    },
+    {
+      "name": "member_modify",
+      "value": "修改"
+    },
+    {
+      "name": "member_delete",
+      "value": "删除"
+    },
+    {
+      "name": "member_move",
+      "value": "移动"
+    },
+    {
+      "name": "member_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "member_confirm",
+      "value": "确认"
+    },
+    {
+      "name": "member_add_folder",
+      "value": "新增文件夹"
+    },
+    {
+      "name": "member_add_to_folder",
+      "value": "加入文件夹"
+    },
+    {
+      "name": "member_rename_folder",
+      "value": "重新命名文件夹"
+    },
+    {
+      "name": "member_select_folder",
+      "value": "选择文件夹"
+    },
+    {
+      "name": "member_Select_favorite_folder",
+      "value": "请选择收藏文件夹"
+    },
+    {
+      "name": "member_enter_folder_name",
+      "value": "请输入文件夹名称"
+    },
+    {
+      "name": "member_delete_favorite",
+      "value": "删除收藏"
+    },
+    {
+      "name": "member_favorite_time",
+      "value": "收藏时间"
+    },
+    {
+      "name": "member_update_time",
+      "value": "更新时间"
+    },
+    {
+      "name": "member_selected",
+      "value": "已选择"
+    },
+    {
+      "name": "member_items",
+      "value": "个"
+    },
+    {
+      "name": "member_tags",
+      "value": "标签"
+    },
+    {
+      "name": "member_finished_0",
+      "value": "取消"
+    },
+    {
+      "name": "member_finished_1",
+      "value": "完成"
+    },
+    {
+      "name": "member_progress_export",
+      "value": "导出观看进度"
+    },
+    {
+      "name": "member_progress_import",
+      "value": "导入观看进度"
+    },
+    {
+      "name": "member_progress_import_title",
+      "value": "导入观看进度"
+    },
+    {
+      "name": "member_progress_import_hint",
+      "value": "将覆盖当前的观看进度，且无法恢复。请输入你的账号密码确认。"
+    },
+    {
+      "name": "member_progress_password_placeholder",
+      "value": "请输入账号密码"
+    },
+    {
+      "name": "member_progress_export_done",
+      "value": "已导出 {{works}} 部作品、{{chapters}} 个章节记录：{{where}}"
+    },
+    {
+      "name": "member_progress_import_done",
+      "value": "已导入 {{works}} 部作品、{{chapters}} 个章节记录"
+    },
+    {
+      "name": "member_progress_nothing_to_export",
+      "value": "目前没有可导出的观看进度"
+    },
+    {
+      "name": "member_progress_err_no_permission",
+      "value": "需要存储权限才能导出文件，请在系统设置允许后重试"
+    },
+    {
+      "name": "member_progress_err_no_account",
+      "value": "找不到已保存的账号数据，请先登出后重新登录一次"
+    },
+    {
+      "name": "member_progress_err_wrong_password",
+      "value": "密码不正确"
+    },
+    {
+      "name": "member_progress_err_decrypt",
+      "value": "解密失败，请确认密码与导出时相同"
+    },
+    {
+      "name": "member_progress_err_format",
+      "value": "文件格式不正确，请选择由本 App 导出的文件"
+    },
+    {
+      "name": "member_progress_err_other_account",
+      "value": "这份文件不属于当前登录的账号"
+    },
+    {
+      "name": "member_progress_err_failed",
+      "value": "操作失败，请稍后再试"
+    },
+    {
+      "name": "member_total_watched",
+      "value": "目前共观看了"
+    },
+    {
+      "name": "member_this_comic",
+      "value": "本漫画"
+    },
+    {
+      "name": "member_unread",
+      "value": "标记未读"
+    },
+    {
+      "name": "member_read",
+      "value": "标记已读"
+    },
+    {
+      "name": "member_collapse",
+      "value": "缩小消息"
+    },
+    {
+      "name": "member_comic_follow",
+      "value": "漫画追踪通知"
+    },
+    {
+      "name": "member_site_notice",
+      "value": "站内通知"
+    },
+    {
+      "name": "member_feedback_history",
+      "value": "回报记录"
+    },
+    {
+      "name": "member_feedback_issues",
+      "value": "在线回报问题"
+    },
+    {
+      "name": "member_track_total",
+      "value": "总数"
+    },
+    {
+      "name": "member_unfollow",
+      "value": "取消关注"
+    },
+    {
+      "name": "member_please_select_comic",
+      "value": "请选择漫画"
+    },
+    {
+      "name": "member_order_record",
+      "value": "订单记录"
+    },
+    {
+      "name": "member_order_record_empty",
+      "value": "暂无订单记录"
+    },
+    {
+      "name": "member_resend_countdown",
+      "value": "刷新({{seconds}}s)"
+    },
+    {
+      "name": "member_tag_block_title",
+      "value": "标签屏蔽"
+    },
+    {
+      "name": "member_tag_block_last_confirm",
+      "value": "上次屏蔽设置时间：{{time}}"
+    },
+    {
+      "name": "member_tag_block_next_confirm",
+      "value": "下次可再次屏蔽标签时间：{{time}}"
+    },
+    {
+      "name": "member_tag_block_confirm_btn",
+      "value": "确认屏蔽"
+    },
+    {
+      "name": "member_tag_block_toggle_label",
+      "value": "屏蔽标签 {{tag}}"
+    },
+    {
+      "name": "member_tag_block_not_yet_editable",
+      "value": "尚未到可再次屏蔽标签的时间：{{time}}"
+    },
+    {
+      "name": "member_tag_block_no_change",
+      "value": "请至少修改一个过滤标签"
+    },
+    {
+      "name": "member_tag_block_success_default",
+      "value": "成功设置"
+    },
+    {
+      "name": "member_tag_block_fail_default",
+      "value": "设置失败，请稍后再试"
+    },
+    {
+      "name": "member_tag_block_level_locked",
+      "value": "等级 8 开放使用"
+    },
+    {
+      "name": "member_speed_test_title",
+      "value": "网络测速"
+    },
+    {
+      "name": "member_speed_test_current_ip",
+      "value": "当前 IP 地址："
+    },
+    {
+      "name": "member_refresh_ip",
+      "value": "刷新"
+    },
+    {
+      "name": "member_speed_test_querying",
+      "value": "查询中..."
+    },
+    {
+      "name": "member_speed_test_current_latency",
+      "value": "上传/下载速率："
+    },
+    {
+      "name": "member_speed_test_testing",
+      "value": "测速中..."
+    },
+    {
+      "name": "member_speed_test_unreachable",
+      "value": "无法连线"
+    },
+    {
+      "name": "member_speed_test_not_tested",
+      "value": "尚未测速"
+    },
+    {
+      "name": "member_speed_test_image_ready_time",
+      "value": "图源顺畅度："
+    },
+    {
+      "name": "member_speed_test_image_load_fail",
+      "value": "无法载入"
+    },
+    {
+      "name": "member_speed_test_current_quality",
+      "value": "当前线路连线品质："
+    },
+    {
+      "name": "member_speed_test_smooth",
+      "value": "顺畅"
+    },
+    {
+      "name": "member_speed_test_normal",
+      "value": "普通"
+    },
+    {
+      "name": "member_speed_test_laggy",
+      "value": "卡顿"
+    },
+    {
+      "name": "member_speed_test_legend_prefix",
+      "value": "依延迟分为"
+    },
+    {
+      "name": "member_speed_test_legend_smooth",
+      "value": "绿（顺畅）"
+    },
+    {
+      "name": "member_speed_test_legend_normal",
+      "value": "橘（普通）"
+    },
+    {
+      "name": "member_speed_test_legend_laggy",
+      "value": "红（卡顿）"
+    },
+    {
+      "name": "member_speed_test_legend_suffix",
+      "value": "三个等级"
+    },
+    {
+      "name": "member_speed_test_limit_reached_btn",
+      "value": "今日测速次数已用完"
+    },
+    {
+      "name": "member_speed_test_please_wait",
+      "value": "请稍候 {{seconds}} 秒"
+    },
+    {
+      "name": "member_speed_test_retest",
+      "value": "重新测试"
+    },
+    {
+      "name": "member_speed_test_start",
+      "value": "开始测速"
+    },
+    {
+      "name": "member_speed_test_limit_reached_hint",
+      "value": "每日最多 {{limit}} 次，请明天再测"
+    },
+    {
+      "name": "member_speed_test_remaining_hint",
+      "value": "今日剩余 {{remaining}} 次（每次间隔需 10 秒以上）"
+    },
+    {
+      "name": "info_account",
+      "value": "账号"
+    },
+    {
+      "name": "info_password",
+      "value": "密码"
+    },
+    {
+      "name": "info_account_info",
+      "value": "账户信息"
+    },
+    {
+      "name": "info_username",
+      "value": "用户名"
+    },
+    {
+      "name": "info_email",
+      "value": "EMAIL"
+    },
+    {
+      "name": "info_nick_name",
+      "value": "昵称"
+    },
+    {
+      "name": "info_password_confirm",
+      "value": "重新输入密码"
+    },
+    {
+      "name": "info_personal_info",
+      "value": "个人信息"
+    },
+    {
+      "name": "info_first_name",
+      "value": "名字"
+    },
+    {
+      "name": "info_last_name",
+      "value": "姓"
+    },
+    {
+      "name": "info_birthday",
+      "value": "生日"
+    },
+    {
+      "name": "info_relationship",
+      "value": "关系"
+    },
+    {
+      "name": "info_single",
+      "value": "单身"
+    },
+    {
+      "name": "info_taken",
+      "value": "非单身"
+    },
+    {
+      "name": "info_open",
+      "value": "开放"
+    },
+    {
+      "name": "info_interest",
+      "value": "兴趣"
+    },
+    {
+      "name": "info_gender",
+      "value": "性別"
+    },
+    {
+      "name": "info_guys",
+      "value": "男"
+    },
+    {
+      "name": "info_girls",
+      "value": "女"
+    },
+    {
+      "name": "info_guys_and_girls",
+      "value": "男+女"
+    },
+    {
+      "name": "info_website",
+      "value": "网站"
+    },
+    {
+      "name": "info_location_info",
+      "value": "位置信息"
+    },
+    {
+      "name": "info_birth_place",
+      "value": "出生地"
+    },
+    {
+      "name": "info_city",
+      "value": "城市"
+    },
+    {
+      "name": "info_country",
+      "value": "国家"
+    },
+    {
+      "name": "info_occupation",
+      "value": "职业"
+    },
+    {
+      "name": "info_company",
+      "value": "公司"
+    },
+    {
+      "name": "info_school",
+      "value": "学校"
+    },
+    {
+      "name": "info_random_info",
+      "value": "随机信息"
+    },
+    {
+      "name": "info_about_me",
+      "value": "关于我"
+    },
+    {
+      "name": "info_info_here",
+      "value": "这里的"
+    },
+    {
+      "name": "info_collections",
+      "value": "收藏性类别"
+    },
+    {
+      "name": "info_ideal_partner",
+      "value": "最喜欢的理想性伴侣"
+    },
+    {
+      "name": "info_erogenic_zone",
+      "value": "我的Erogenic区"
+    },
+    {
+      "name": "info_favorite",
+      "value": "最喜欢"
+    },
+    {
+      "name": "info_hate",
+      "value": "最讨厌"
+    },
+    {
+      "name": "login_login",
+      "value": "登录"
+    },
+    {
+      "name": "login_member_login",
+      "value": "会员登录"
+    },
+    {
+      "name": "login_register",
+      "value": "会员注册"
+    },
+    {
+      "name": "login_login_register",
+      "value": "会员登录／注册"
+    },
+    {
+      "name": "login_confirm_18",
+      "value": "请确认满18岁"
+    },
+    {
+      "name": "login_confirm_agree_terms",
+      "value": "请确认同意条款和隐私政策"
+    },
+    {
+      "name": "login_login_success",
+      "value": "登录成功"
+    },
+    {
+      "name": "login_logout_success",
+      "value": "登出成功"
+    },
+    {
+      "name": "login_please_login",
+      "value": "请先登录"
+    },
+    {
+      "name": "login_forgot_password",
+      "value": "忘记密码？"
+    },
+    {
+      "name": "login_age_confirmation",
+      "value": "我保证我已满18岁"
+    },
+    {
+      "name": "login_terms_and_conditions",
+      "value": "我同意使用条款和隐私政策"
+    },
+    {
+      "name": "login_enter_email_for_registration",
+      "value": "请输入注册时的EMAIL"
+    },
+    {
+      "name": "login_recover_password",
+      "value": "恢复密码"
+    },
+    {
+      "name": "login_back",
+      "value": "返回"
+    },
+    {
+      "name": "login_logout",
+      "value": "会员登出"
+    },
+    {
+      "name": "login_logoutConfirm",
+      "value": "确定要登出账号吗？"
+    },
+    {
+      "name": "login_logoutCancel",
+      "value": "没事"
+    },
+    {
+      "name": "login_verify_email_title",
+      "value": "邮箱验证码验证"
+    },
+    {
+      "name": "login_enter_verification_code",
+      "value": "请输入收到的邮箱验证码"
+    },
+    {
+      "name": "login_verification_code",
+      "value": "验证码"
+    },
+    {
+      "name": "login_verify",
+      "value": "验证"
+    },
+    {
+      "name": "login_have_verification_code",
+      "value": "已收到验证码？点此输入"
+    },
+    {
+      "name": "login_email_code_sent_hint",
+      "value": "验证码已寄至你的邮箱（非点击链接）。请取得后回到本页输入验证码完成验证；若已关闭窗口，请点「已收到验证码？点此输入」。"
+    },
+    {
+      "name": "login_resend_hint",
+      "value": "输入收到的验证码开通账号，若提示逾时请重新发送验证码"
+    },
+    {
+      "name": "login_resend_verification_code",
+      "value": "重新发送验证码"
+    },
+    {
+      "name": "login_resend_no_email_hint",
+      "value": "没收到EMAIL验证码？"
+    },
+    {
+      "name": "login_resend_verification_code_desc",
+      "value": "请输入注册时的账号与密码，以重新发送验证码邮件，记得查看垃圾邮箱"
+    },
+    {
+      "name": "login_send_verification_email",
+      "value": "发送EMAIL"
+    },
+    {
+      "name": "login_resend_countdown",
+      "value": "{{seconds}} 秒后可重新发送"
+    },
+    {
+      "name": "snack_unselected_items",
+      "value": "未选择项目"
+    },
+    {
+      "name": "snack_confirm_delete",
+      "value": "确定要删除吗？"
+    },
+    {
+      "name": "snack_add_to_favorites_success",
+      "value": "收藏成功"
+    },
+    {
+      "name": "snack_rating_success",
+      "value": "评价成功"
+    },
+    {
+      "name": "snack_already_rated",
+      "value": "已经评价！"
+    },
+    {
+      "name": "snack_copy_success",
+      "value": "复制成功！"
+    },
+    {
+      "name": "modal_please_select_network",
+      "value": "请选择网络"
+    },
+    {
+      "name": "modal_network_troubleshooting_hint",
+      "value": "＊如果不能连接或不能截图，请尝试切换线路"
+    },
+    {
+      "name": "modal_loading_network",
+      "value": "线路读取中"
+    },
+    {
+      "name": "modal_smooth",
+      "value": "顺畅"
+    },
+    {
+      "name": "modal_normal",
+      "value": "普通"
+    },
+    {
+      "name": "modal_laggy",
+      "value": "卡顿"
+    },
+    {
+      "name": "modal_testing_line",
+      "value": "测速中"
+    },
+    {
+      "name": "modal_network_0",
+      "value": "网络1"
+    },
+    {
+      "name": "modal_network_1",
+      "value": "网络2"
+    },
+    {
+      "name": "modal_network_2",
+      "value": "网络3"
+    },
+    {
+      "name": "modal_network_3",
+      "value": "网络4"
+    },
+    {
+      "name": "modal_ad_close_hint",
+      "value": "观看后等待3秒，点击右上角 X 关闭广告"
+    },
+    {
+      "name": "modal_age_confirmation",
+      "value": "我保证我已满18岁，确定进入！"
+    },
+    {
+      "name": "modal_enhance_experience",
+      "value": "切换图源，加速你的体验"
+    },
+    {
+      "name": "modal_i_feel_fast_now",
+      "value": "我现在觉得我很快了"
+    },
+    {
+      "name": "modal_image_source",
+      "value": "图源"
+    },
+    {
+      "name": "modal_fast_track",
+      "value": "快速通道"
+    },
+    {
+      "name": "modal_exit_app",
+      "value": "请从 App 或加入主画面后使用本应用"
+    },
+    {
+      "name": "modal_devtools_blocked",
+      "value": "已封锁。请关闭开发者工具后重新载入！"
+    },
+    {
+      "name": "modal_confirm_exit_app",
+      "value": "确定要离开 App 吗？"
+    },
+    {
+      "name": "modal_confirm_close_cos_chat",
+      "value": "确定关闭 cos 私聊吗？"
+    },
+    {
+      "name": "crash_title",
+      "value": "画面加载失败"
+    },
+    {
+      "name": "crash_chunk_hint",
+      "value": "可能是更新后旧文件失效或网络不稳，重新加载即可。"
+    },
+    {
+      "name": "crash_generic_hint",
+      "value": "重新加载通常就能解决，或回首页重新进入。"
+    },
+    {
+      "name": "crash_reload",
+      "value": "重新加载"
+    },
+    {
+      "name": "crash_go_home",
+      "value": "回首页"
+    },
+    {
+      "name": "notfound_title",
+      "value": "找不到这个页面"
+    },
+    {
+      "name": "notfound_hint",
+      "value": "链接可能已经失效，或是网址输入错误。"
+    },
+    {
+      "name": "notfound_go_back",
+      "value": "返回上一页"
+    },
+    {
+      "name": "notfound_go_home",
+      "value": "回首页"
+    },
+    {
+      "name": "http_getError",
+      "value": "Get 发生错误，请联系管理员。\n\n现在时间"
+    },
+    {
+      "name": "http_versionInfo_line1",
+      "value": "＊当前版本为"
+    },
+    {
+      "name": "http_versionInfo_line2",
+      "value": "，最新版本为"
+    },
+    {
+      "name": "http_versionInfo_line3",
+      "value": "若仍有问题请截图发至官方 Discord 群"
+    },
+    {
+      "name": "http_versionInfo_line4",
+      "value": "https://discord.gg/V74p7HM"
+    },
+    {
+      "name": "http_versionInfo_line5",
+      "value": "#网站与app问题回报"
+    },
+    {
+      "name": "http_error",
+      "value": "错误"
+    },
+    {
+      "name": "http_retry",
+      "value": "重试"
+    },
+    {
+      "name": "http_webpage",
+      "value": "网页"
+    },
+    {
+      "name": "movies_category_adult",
+      "value": "成人视频"
+    },
+    {
+      "name": "movies_category_uncensored",
+      "value": "无码破解版"
+    },
+    {
+      "name": "movies_category_hanime",
+      "value": "H动漫"
+    },
+    {
+      "name": "movies_category_cosplay",
+      "value": "COS片"
+    },
+    {
+      "name": "movies_category_outflow",
+      "value": "黑料外流"
+    },
+    {
+      "name": "movies_category_dirt",
+      "value": "独家黑料"
+    },
+    {
+      "name": "movies_category_private_chat",
+      "value": "cos私聊"
+    },
+    {
+      "name": "movies_exclusive",
+      "value": "独家限定"
+    },
+    {
+      "name": "movies_latest_hanime",
+      "value": "最新里番"
+    },
+    {
+      "name": "movies_loading",
+      "value": "加载中..."
+    },
+    {
+      "name": "movies_no_more_content",
+      "value": "没有更多了"
+    },
+    {
+      "name": "movies_watch_full_video",
+      "value": "立即观看高清视频"
+    },
+    {
+      "name": "movies_views",
+      "value": "观看次数"
+    },
+    {
+      "name": "movies_cast",
+      "value": "演员"
+    },
+    {
+      "name": "movies_studio",
+      "value": "厂商"
+    },
+    {
+      "name": "movies_work",
+      "value": "作品"
+    },
+    {
+      "name": "movies_character",
+      "value": "角色"
+    },
+    {
+      "name": "movies_actress",
+      "value": "女优"
+    },
+    {
+      "name": "movies_no_data",
+      "value": "无资料"
+    },
+    {
+      "name": "movies_description",
+      "value": "描述"
+    },
+    {
+      "name": "movies_tag",
+      "value": "标签"
+    },
+    {
+      "name": "movies_series_movies",
+      "value": "系列影片"
+    },
+    {
+      "name": "movies_originalManga",
+      "value": "原作漫画"
+    },
+    {
+      "name": "movies_movies",
+      "value": "部影片"
+    },
+    {
+      "name": "movies_related_movies",
+      "value": "推荐影片"
+    },
+    {
+      "name": "games_search_placeholder",
+      "value": "输入搜索内容..."
+    },
+    {
+      "name": "games_loading",
+      "value": "加载中..."
+    },
+    {
+      "name": "games_no_data_found",
+      "value": "没有相关资料"
+    },
+    {
+      "name": "games_no_more_content",
+      "value": "没有更多了"
+    },
+    {
+      "name": "games_game_rank",
+      "value": "游戏排行"
+    },
+    {
+      "name": "games_all_games",
+      "value": "所有游戏"
+    },
+    {
+      "name": "sponsor_title",
+      "value": "赞助方案计划和比较"
+    },
+    {
+      "name": "sponsor_promo_text_line1",
+      "value": "赞助支持禁漫持续营运"
+    },
+    {
+      "name": "sponsor_promo_text_line2",
+      "value": "同时享受无广告阅读体验"
+    },
+    {
+      "name": "sponsor_promo_cta",
+      "value": "赞助 JM"
+    },
+    {
+      "name": "sponsor_promo_no_sponsor",
+      "value": "不想赞助"
+    },
+    {
+      "name": "sponsor_promo_jcoin_ad_free",
+      "value": "使用JCoin免费兑换去广告"
+    },
+    {
+      "name": "sponsor_promo_order_confirmation",
+      "value": "订单确认中..."
+    },
+    {
+      "name": "sponsor_promo_order_confirmation_failed",
+      "value": "订单确认失败，请至会员中心确认付款结果"
+    },
+    {
+      "name": "sponsor_promo_pay_success",
+      "value": "支付成功"
+    },
+    {
+      "name": "sponsor_promo_pay_cancelled",
+      "value": "已取消支付"
+    },
+    {
+      "name": "sponsor_steps_select_plan",
+      "value": "选择方案"
+    },
+    {
+      "name": "sponsor_steps_payment_method",
+      "value": "付费方式"
+    },
+    {
+      "name": "sponsor_plan_section_heading",
+      "value": "选择方案"
+    },
+    {
+      "name": "sponsor_plan_section_contact_prefix",
+      "value": "有任何问题？"
+    },
+    {
+      "name": "sponsor_plan_section_contact_link",
+      "value": "联络客服"
+    },
+    {
+      "name": "sponsor_plans_monthly_name",
+      "value": "包月方案"
+    },
+    {
+      "name": "sponsor_plans_monthly_badge",
+      "value": "暑假促销 7折"
+    },
+    {
+      "name": "sponsor_plans_monthly_features_0",
+      "value": "去除全站广告 - 1个月"
+    },
+    {
+      "name": "sponsor_plans_monthly_features_1",
+      "value": "不限装置"
+    },
+    {
+      "name": "sponsor_plans_quarterly_name",
+      "value": "包季方案"
+    },
+    {
+      "name": "sponsor_plans_quarterly_ribbon",
+      "value": "最受欢迎"
+    },
+    {
+      "name": "sponsor_plans_quarterly_features_0",
+      "value": "去除全站广告 - 3个月"
+    },
+    {
+      "name": "sponsor_plans_quarterly_features_1",
+      "value": "不限装置"
+    },
+    {
+      "name": "sponsor_plans_half_year_name",
+      "value": "半年方案"
+    },
+    {
+      "name": "sponsor_plans_half_year_features_0",
+      "value": "去除全站广告 - 6个月"
+    },
+    {
+      "name": "sponsor_plans_half_year_features_1",
+      "value": "不限装置"
+    },
+    {
+      "name": "sponsor_plans_yearly_name",
+      "value": "整年方案"
+    },
+    {
+      "name": "sponsor_plans_yearly_features_0",
+      "value": "去除全站广告 - 12个月"
+    },
+    {
+      "name": "sponsor_plans_yearly_features_1",
+      "value": "不限装置"
+    },
+    {
+      "name": "sponsor_plan_common_unit_month",
+      "value": "月"
+    },
+    {
+      "name": "sponsor_plan_common_total_prefix",
+      "value": "总计"
+    },
+    {
+      "name": "sponsor_plan_common_buy_button",
+      "value": "购买"
+    },
+    {
+      "name": "sponsor_plan_common_selected_button",
+      "value": "已选择"
+    },
+    {
+      "name": "sponsor_faq_heading",
+      "value": "FAQ"
+    },
+    {
+      "name": "sponsor_faq_question_prefix",
+      "value": "Q："
+    },
+    {
+      "name": "sponsor_faq_answer_prefix",
+      "value": "A："
+    },
+    {
+      "name": "sponsor_faq_items_payment_methods_question",
+      "value": "可以使用哪些付款方式？"
+    },
+    {
+      "name": "sponsor_faq_items_payment_methods_answer",
+      "value": "请以官方购买页面目前显示的付款方式为准，请勿通过私人账号或非官方链接付款，以保障您的交易安全。\n\n※ 目前所有付款方式皆为一次性购买，不会自动续扣。"
+    },
+    {
+      "name": "sponsor_faq_items_payment_methods_support_info",
+      "value": "付款页截图"
+    },
+    {
+      "name": "sponsor_faq_items_payment_failed_question",
+      "value": "付款未成功怎么办？"
+    },
+    {
+      "name": "sponsor_faq_items_payment_failed_answer",
+      "value": "请先确认网络连接、付款方式及订单是否正常。\n若未扣款，可稍后重新付款；若页面显示异常，请保留画面并联系客服。\n请勿于短时间内重复付款，以免重复扣款。"
+    },
+    {
+      "name": "sponsor_faq_items_payment_failed_support_info",
+      "value": "错误画面、付款时间、付款方式"
+    },
+    {
+      "name": "sponsor_faq_items_effective_time_question",
+      "value": "已扣款但没有成功开通资格怎么办？购买后多久生效？"
+    },
+    {
+      "name": "sponsor_faq_items_effective_time_answer",
+      "value": "付款后通常需 5–15 分钟内生效，超过时间还未开通，请提供【包含付款时间的完整收据截图】，以便协助查询与确认。\n入账后请关闭 App 并重新登入，以刷新会员资格。"
+    },
+    {
+      "name": "sponsor_faq_items_effective_time_support_info",
+      "value": "账号、订单编号、时间、金额、扣款证明"
+    },
+    {
+      "name": "sponsor_faq_items_cross_device_question",
+      "value": "付费资格可以跨装置使用吗？"
+    },
+    {
+      "name": "sponsor_faq_items_cross_device_answer",
+      "value": "会员账号可于不同装置使用，重新安装 App 或更换手机后亦同。\n只要使用购买方案的账号登录，即可继续观看；不同账号无法共用。"
+    },
+    {
+      "name": "sponsor_faq_items_cross_device_support_info",
+      "value": "使用账号、装置与系统"
+    },
+    {
+      "name": "sponsor_faq_items_ads_after_purchase_question",
+      "value": "购买后仍然看到广告怎么办？"
+    },
+    {
+      "name": "sponsor_faq_items_ads_after_purchase_answer",
+      "value": "请先重新登录，并确认使用的是付款账号。\n若仍看到广告，请提供账号、方案、订单信息及广告画面联系客服。"
+    },
+    {
+      "name": "sponsor_faq_items_ads_after_purchase_support_info",
+      "value": "账号、方案、订单、广告截图"
+    },
+    {
+      "name": "sponsor_faq_items_payment_page_error_question",
+      "value": "付款页打不开或一直转圈怎么办？"
+    },
+    {
+      "name": "sponsor_faq_items_payment_page_error_answer",
+      "value": "请先切换网络，重新开启官方付款页，并确认使用的是官方付款链接。\n若仍无法开启，请提供画面并联系客服。"
+    },
+    {
+      "name": "sponsor_faq_items_payment_page_error_support_info",
+      "value": "所在地区、网络、装置、错误截图"
+    },
+    {
+      "name": "sponsor_faq_items_refund_question",
+      "value": "购买后可以取消或退款吗？"
+    },
+    {
+      "name": "sponsor_faq_items_refund_answer",
+      "value": "购买完成后恕无法取消或退款。"
+    },
+    {
+      "name": "sponsor_faq_items_refund_support_info",
+      "value": "账号、订单、付款时间、申请原因"
+    },
+    {
+      "name": "sponsor_faq_back_home",
+      "value": "返回首页"
+    },
+    {
+      "name": "sponsor_payment_heading",
+      "value": "选择付费方式"
+    },
+    {
+      "name": "sponsor_payment_ssl_title",
+      "value": "SSL 安全加密"
+    },
+    {
+      "name": "sponsor_payment_security_points_0",
+      "value": "第三方支付安全保障"
+    },
+    {
+      "name": "sponsor_payment_security_points_1",
+      "value": "账单不会显示成人内容"
+    },
+    {
+      "name": "sponsor_payment_security_points_2",
+      "value": "全程加密传输"
+    },
+    {
+      "name": "sponsor_payment_reminder_title",
+      "value": "JM娘小提醒"
+    },
+    {
+      "name": "sponsor_payment_reminder_text_line1",
+      "value": "支付通道偶尔会有点忙～"
+    },
+    {
+      "name": "sponsor_payment_reminder_text_line2",
+      "value": "如果支付失败，建议稍等3分钟再试，或换个支付方式试试哦！"
+    },
+    {
+      "name": "sponsor_payment_reminder_text_line3",
+      "value": "选择信用卡支付时，需额外支付8%手续费，感谢你的理解与支持，JM娘会继续努力，为你带来更好的阅读体验～"
+    },
+    {
+      "name": "sponsor_payment_credit_card_fee_badge",
+      "value": "需自付8%手续费"
+    },
+    {
+      "name": "sponsor_payment_methods_unionpay",
+      "value": "银联卡"
+    },
+    {
+      "name": "sponsor_payment_methods_alipay4",
+      "value": "支付宝4"
+    },
+    {
+      "name": "sponsor_payment_methods_alipay5",
+      "value": "支付宝5"
+    },
+    {
+      "name": "sponsor_payment_methods_alipay6",
+      "value": "支付宝6"
+    },
+    {
+      "name": "sponsor_payment_methods_alipay7",
+      "value": "支付宝7"
+    },
+    {
+      "name": "sponsor_payment_methods_wechat6",
+      "value": "微信支付6"
+    },
+    {
+      "name": "sponsor_payment_notes_heading",
+      "value": "注意事项"
+    },
+    {
+      "name": "sponsor_payment_notes_items_0",
+      "value": "请依指定金额(包含小数点)打款，避免漏单。"
+    },
+    {
+      "name": "sponsor_payment_notes_items_1",
+      "value": "权益方案依页面说明为准。"
+    },
+    {
+      "name": "sponsor_payment_notes_items_2",
+      "value": "保留活动修改、变更及终止之权利，并于本行网站公告。"
+    },
+    {
+      "name": "sponsor_payment_notes_warning",
+      "value": "订单完成后须等5~10分钟生效，若未生效可联系客服处裡。"
+    },
+    {
+      "name": "sponsor_payment_contact_prefix",
+      "value": "有任何问题？"
+    },
+    {
+      "name": "sponsor_payment_contact_link",
+      "value": "联络客服"
+    },
+    {
+      "name": "sponsor_payment_order_record_link",
+      "value": "查看订单记录"
+    },
+    {
+      "name": "sponsor_order_summary_heading",
+      "value": "订单摘要"
+    },
+    {
+      "name": "sponsor_order_summary_account_info",
+      "value": "账号资讯"
+    },
+    {
+      "name": "sponsor_order_summary_username_label",
+      "value": "用户名"
+    },
+    {
+      "name": "sponsor_order_summary_username_value_guest",
+      "value": "未登录"
+    },
+    {
+      "name": "sponsor_order_summary_email_label",
+      "value": "信箱"
+    },
+    {
+      "name": "sponsor_order_summary_email_value_empty",
+      "value": "-"
+    },
+    {
+      "name": "sponsor_order_summary_discount_label",
+      "value": "节省 {{percent}}%"
+    },
+    {
+      "name": "sponsor_order_summary_original_price_prefix",
+      "value": "原价"
+    },
+    {
+      "name": "sponsor_order_summary_total_label",
+      "value": "总计"
+    },
+    {
+      "name": "sponsor_order_summary_back_button",
+      "value": "返回"
+    },
+    {
+      "name": "sponsor_v3_title_prefix",
+      "value": "赞助支持，让阅读"
+    },
+    {
+      "name": "sponsor_v3_title_emphasis",
+      "value": "更尽兴"
+    },
+    {
+      "name": "sponsor_v3_description",
+      "value": "支持平台持续运营，享受无广告阅读与专属好礼"
+    },
+    {
+      "name": "sponsor_v3_checkout_title",
+      "value": "选择付款方式"
+    },
+    {
+      "name": "sponsor_v3_checkout_description",
+      "value": "选择适合你的方式，完成赞助开通"
+    },
+    {
+      "name": "sponsor_v3_jcoin_link",
+      "value": "不需要赞助也能使用 JCoin 去广告"
+    },
+    {
+      "name": "sponsor_v3_back_to_plans",
+      "value": "返回选择方案"
+    },
+    {
+      "name": "sponsor_v3_step_plan",
+      "value": "选择方案"
+    },
+    {
+      "name": "sponsor_v3_step_payment",
+      "value": "选择付款方式"
+    },
+    {
+      "name": "sponsor_v3_plan_heading",
+      "value": "畅享无广告阅读，选择你的专属方案"
+    },
+    {
+      "name": "sponsor_v3_plan_sub",
+      "value": "点选方案，展开查看完整权益"
+    },
+    {
+      "name": "sponsor_v3_days_badge",
+      "value": "{{n}} 天无广告"
+    },
+    {
+      "name": "sponsor_v3_popular",
+      "value": "热门推荐"
+    },
+    {
+      "name": "sponsor_v3_daily_prefix",
+      "value": "约"
+    },
+    {
+      "name": "sponsor_v3_daily_suffix",
+      "value": "/ 天"
+    },
+    {
+      "name": "sponsor_v3_total",
+      "value": "总计"
+    },
+    {
+      "name": "sponsor_v3_benefit_note",
+      "value": "升级可增加收藏上限\nJCoin 可用于平台内使用"
+    },
+    {
+      "name": "sponsor_v3_pay_this_time",
+      "value": "本次支付"
+    },
+    {
+      "name": "sponsor_v3_buy",
+      "value": "立即开通，畅享无广告"
+    },
+    {
+      "name": "sponsor_v3_pricing_note",
+      "value": "每日价格为方案总额的折算，按方案总额一次支付。"
+    },
+    {
+      "name": "sponsor_v3_faq_heading",
+      "value": "常见问题"
+    },
+    {
+      "name": "sponsor_v3_faq_versions_q",
+      "value": "哪些版本支持去广告？"
+    },
+    {
+      "name": "sponsor_v3_faq_versions_a",
+      "value": "目前支持网页版与 JM3，JM2 暂不支持去广告功能。"
+    },
+    {
+      "name": "sponsor_v3_still_questions",
+      "value": "还有疑问？"
+    },
+    {
+      "name": "sponsor_v3_contact",
+      "value": "联系客服"
+    },
+    {
+      "name": "sponsor_v3_days_reading",
+      "value": "{{n}} 天无广告阅读"
+    },
+    {
+      "name": "sponsor_v3_change_plan",
+      "value": "更换方案"
+    },
+    {
+      "name": "sponsor_v3_secure",
+      "value": "支付信息加密传输"
+    },
+    {
+      "name": "sponsor_v3_methods_heading",
+      "value": "支付方式"
+    },
+    {
+      "name": "sponsor_v3_methods_hint",
+      "value": "点击支付类型，展开可用渠道。"
+    },
+    {
+      "name": "sponsor_v3_group_alipay",
+      "value": "支付宝"
+    },
+    {
+      "name": "sponsor_v3_group_wechat",
+      "value": "微信支付"
+    },
+    {
+      "name": "sponsor_v3_group_card",
+      "value": "信用卡支付"
+    },
+    {
+      "name": "sponsor_v3_group_other",
+      "value": "其他支付"
+    },
+    {
+      "name": "sponsor_v3_channel_count",
+      "value": "{{n}} 个可用渠道"
+    },
+    {
+      "name": "sponsor_v3_channel_desc",
+      "value": "具体说明以支付页面为准"
+    },
+    {
+      "name": "sponsor_v3_card_fee_desc",
+      "value": "需自付 8% 手续费，实际金额以支付页为准"
+    },
+    {
+      "name": "sponsor_v3_unavailable",
+      "value": "当前金额暂无可用支付渠道，请更换方案或联系客服。"
+    },
+    {
+      "name": "sponsor_v3_reminder_text",
+      "value": "如遇付款异常，可返回切换其他渠道。"
+    },
+    {
+      "name": "sponsor_v3_reminder_sub",
+      "value": "建议稍等 3 分钟再试，避免短时间重复付款。"
+    },
+    {
+      "name": "sponsor_v3_amount_due",
+      "value": "应付金额"
+    },
+    {
+      "name": "sponsor_v3_fee_note",
+      "value": "方案金额 {{base}} + 信用卡手续费（8%）{{fee}}，实际金额以支付页面为准。"
+    },
+    {
+      "name": "sponsor_v3_confirm",
+      "value": "确认支付"
+    },
+    {
+      "name": "sponsor_v3_return_note",
+      "value": "付款完成后请返回 App 查看开通状态。"
+    },
+    {
+      "name": "sponsor_v3_notices_title",
+      "value": "付款注意事项"
+    },
+    {
+      "name": "sponsor_v3_notices_0",
+      "value": "请依支付页指定金额（包含小数点）付款，避免漏单。"
+    },
+    {
+      "name": "sponsor_v3_notices_1",
+      "value": "权益方案依页面说明为准。"
+    },
+    {
+      "name": "sponsor_v3_notices_2",
+      "value": "保留活动修改、变更及终止之权利，并于本行网站公告。"
+    },
+    {
+      "name": "sponsor_v3_notices_3",
+      "value": "付款后通常 5–15 分钟内生效，若未生效请联系客服。"
+    },
+    {
+      "name": "sponsor_v3_help",
+      "value": "付款遇到问题？"
+    },
+    {
+      "name": "contact_title",
+      "value": "用户问题反馈"
+    },
+    {
+      "name": "contact_category_label",
+      "value": "问题分类"
+    },
+    {
+      "name": "contact_category_placeholder",
+      "value": "请选择问题主分类"
+    },
+    {
+      "name": "contact_vip_fixed_category",
+      "value": "已赞助，未收到通知成为VIP"
+    },
+    {
+      "name": "contact_vip_report_limit_notice",
+      "value": "一天只能回报一次"
+    },
+    {
+      "name": "contact_sub_category_placeholder",
+      "value": "请选择问题子分类"
+    },
+    {
+      "name": "contact_carrier_label",
+      "value": "使用电信"
+    },
+    {
+      "name": "contact_carrier_placeholder",
+      "value": "请选择使用电信"
+    },
+    {
+      "name": "contact_phone_model_label_1",
+      "value": "手机品牌"
+    },
+    {
+      "name": "contact_phone_model_label_2",
+      "value": "与型号"
+    },
+    {
+      "name": "contact_phone_model_placeholder",
+      "value": "请输入手机品牌与型号"
+    },
+    {
+      "name": "contact_upload_label",
+      "value": "上传图档"
+    },
+    {
+      "name": "contact_upload_button",
+      "value": "点击选择图片"
+    },
+    {
+      "name": "contact_description_label",
+      "value": "问题描述"
+    },
+    {
+      "name": "contact_description_placeholder",
+      "value": "请详细描述发生的问题"
+    },
+    {
+      "name": "contact_captcha_label",
+      "value": "验证码"
+    },
+    {
+      "name": "contact_captcha_refresh",
+      "value": "换一张验证图"
+    },
+    {
+      "name": "contact_captcha_placeholder",
+      "value": "请输入验证码"
+    },
+    {
+      "name": "contact_captcha_loading",
+      "value": "验证码生成中..."
+    },
+    {
+      "name": "contact_submit",
+      "value": "送出"
+    },
+    {
+      "name": "contact_submit_success",
+      "value": "回报成功"
+    },
+    {
+      "name": "contact_submit_success_notice",
+      "value": "您的回报已成功送出，客服人员将尽快为您确认并处理。\n\n处理完成后，我们会再通知您；若有需要进一步提供信息，也会主动与您联系。\n\n感谢您的耐心等候与支持！"
+    },
+    {
+      "name": "contact_submit_fail",
+      "value": "送出失败，请稍后再试"
+    },
+    {
+      "name": "contact_validate_category_required",
+      "value": "请选择问题主分类"
+    },
+    {
+      "name": "contact_validate_sub_category_required",
+      "value": "请选择问题子分类"
+    },
+    {
+      "name": "contact_validate_carrier_required",
+      "value": "请选择使用电信"
+    },
+    {
+      "name": "contact_validate_phone_model_required",
+      "value": "请输入手机品牌与型号"
+    },
+    {
+      "name": "contact_validate_image_required",
+      "value": "请上传图档"
+    },
+    {
+      "name": "contact_validate_image_too_large",
+      "value": "图片尺寸过大，最长边不可超过 4096 像素"
+    },
+    {
+      "name": "contact_validate_description_required",
+      "value": "请输入问题描述"
+    },
+    {
+      "name": "contact_validate_captcha_required",
+      "value": "请输入验证码"
+    },
+    {
+      "name": "contact_validate_captcha_invalid",
+      "value": "验证码错误，请重新输入"
+    },
+    {
+      "name": "contact_detail_title_prefix",
+      "value": "客服工单详情-单号：#"
+    },
+    {
+      "name": "contact_detail_created_at_label",
+      "value": "建立时间"
+    },
+    {
+      "name": "contact_detail_category_default",
+      "value": "网站与 App 使用问题"
+    },
+    {
+      "name": "contact_detail_device_model_label",
+      "value": "手机品牌与型号"
+    },
+    {
+      "name": "contact_detail_content_label",
+      "value": "内容"
+    },
+    {
+      "name": "contact_detail_image_label",
+      "value": "图片"
+    },
+    {
+      "name": "contact_detail_view_image",
+      "value": "查看截图 ↗"
+    },
+    {
+      "name": "contact_detail_no_image",
+      "value": "无图片"
+    },
+    {
+      "name": "contact_detail_status_label",
+      "value": "状态"
+    },
+    {
+      "name": "contact_detail_reply_content_label",
+      "value": "客服回复内容"
+    },
+    {
+      "name": "contact_detail_reply_time_label",
+      "value": "回复时间"
+    },
+    {
+      "name": "contact_detail_close_button",
+      "value": "关闭"
+    },
+    {
+      "name": "contact_detail_view_detail_button",
+      "value": "详情"
+    },
+    {
+      "name": "contact_detail_feedback_id_label",
+      "value": "客服单号"
+    },
+    {
+      "name": "member_v2_title",
+      "value": "个人中心"
+    },
+    {
+      "name": "member_v2_status",
+      "value": "状态"
+    },
+    {
+      "name": "member_v2_lv_line",
+      "value": "Lv.{{level}} · 经验 {{exp}}/{{next}} · {{coin}} JCoin"
+    },
+    {
+      "name": "member_v2_login_hint",
+      "value": "登录后可查看收藏、信箱与赞助权益"
+    },
+    {
+      "name": "member_v2_sponsor_card_title",
+      "value": "我的赞助权益"
+    },
+    {
+      "name": "member_v2_active",
+      "value": "生效中"
+    },
+    {
+      "name": "member_v2_inactive",
+      "value": "未开通"
+    },
+    {
+      "name": "member_v2_ad_free_all",
+      "value": "全站去广告"
+    },
+    {
+      "name": "member_v2_valid_until",
+      "value": "有效至 {{date}}"
+    },
+    {
+      "name": "member_v2_expired_on",
+      "value": "已于 {{date}} 到期"
+    },
+    {
+      "name": "member_v2_not_sponsored_desc",
+      "value": "赞助后阅读漫画与小说不再显示广告"
+    },
+    {
+      "name": "member_v2_manage_rights",
+      "value": "管理我的权益"
+    },
+    {
+      "name": "member_v2_view_plans",
+      "value": "查看方案"
+    },
+    {
+      "name": "member_v2_messages",
+      "value": "站内消息"
+    },
+    {
+      "name": "member_v2_unread_n",
+      "value": "未读 {{n}}"
+    },
+    {
+      "name": "member_v2_no_message",
+      "value": "目前没有新消息"
+    },
+    {
+      "name": "member_v2_go_inbox",
+      "value": "进入信箱查看原通知 →"
+    },
+    {
+      "name": "member_v2_level_charge",
+      "value": "等级与充能"
+    },
+    {
+      "name": "member_v2_detail",
+      "value": "详情"
+    },
+    {
+      "name": "member_v2_exp_unit",
+      "value": "经验"
+    },
+    {
+      "name": "member_v2_coins_capacity",
+      "value": "JCoin {{coin}} · 收藏容量 {{fav}}/{{max}}"
+    },
+    {
+      "name": "member_v2_charge_jar",
+      "value": "充能 {{charge}} · J罐 {{jar}}"
+    },
+    {
+      "name": "member_v2_my_reading",
+      "value": "我的阅读"
+    },
+    {
+      "name": "member_v2_comic_fav",
+      "value": "漫画收藏"
+    },
+    {
+      "name": "member_v2_tracked",
+      "value": "连载追踪"
+    },
+    {
+      "name": "member_v2_history",
+      "value": "观看记录"
+    },
+    {
+      "name": "member_v2_sponsor_page_title",
+      "value": "我的赞助权益"
+    },
+    {
+      "name": "member_v2_rights_desc",
+      "value": "阅读漫画与小说时享受无广告体验"
+    },
+    {
+      "name": "member_v2_rights_rules",
+      "value": "权益详情与使用规则"
+    },
+    {
+      "name": "member_v2_owned",
+      "value": "目前已拥有"
+    },
+    {
+      "name": "member_v2_owned_ad_free",
+      "value": "去广告"
+    },
+    {
+      "name": "member_v2_effective",
+      "value": "已生效"
+    },
+    {
+      "name": "member_v2_not_active",
+      "value": "未开通"
+    },
+    {
+      "name": "member_v2_owned_badges",
+      "value": "徽章"
+    },
+    {
+      "name": "member_v2_badges_n",
+      "value": "已获得 {{n}} 个"
+    },
+    {
+      "name": "member_v2_owned_title",
+      "value": "专属称号"
+    },
+    {
+      "name": "member_v2_continue_sponsor",
+      "value": "继续赞助"
+    },
+    {
+      "name": "member_v2_continue_desc",
+      "value": "查看目前可选期限和权益说明"
+    },
+    {
+      "name": "member_v2_view_plans_rules",
+      "value": "查看方案与续期规则"
+    },
+    {
+      "name": "member_v2_jcoin_ad_free",
+      "value": "使用 JCoin 兑换去广告"
+    },
+    {
+      "name": "member_v2_view_sponsor_plans",
+      "value": "查看赞助方案"
+    },
+    {
+      "name": "member_v2_messages_title",
+      "value": "站内消息"
+    },
+    {
+      "name": "member_v2_message_detail",
+      "value": "消息详情"
+    },
+    {
+      "name": "member_v2_read",
+      "value": "已读"
+    },
+    {
+      "name": "member_v2_unread",
+      "value": "未读"
+    },
+    {
+      "name": "member_v2_view_detail",
+      "value": "查看详情"
+    },
+    {
+      "name": "member_v2_message_missing",
+      "value": "找不到这则消息，请回到信箱重新打开"
+    },
+    {
+      "name": "member_v2_back_inbox",
+      "value": "回到信箱"
+    },
+    {
+      "name": "member_v2_sponsor_ad_title",
+      "value": "赞助去广告"
+    },
+    {
+      "name": "member_v2_sponsor_ad_desc",
+      "value": "实际售价与权益期限\n以商品页面为准"
+    },
+    {
+      "name": "member_v2_view_current_plans",
+      "value": "查看当前方案"
+    },
+    {
+      "name": "member_v2_message_read_note",
+      "value": "消息打开后，未读红点同步清除"
+    },
+    {
+      "name": "member_v2_level_title",
+      "value": "等级与充能"
+    },
+    {
+      "name": "member_v2_level_progress",
+      "value": "等级进度"
+    },
+    {
+      "name": "member_v2_exp_to_next",
+      "value": "距离下一级还需 {{n}} 经验"
+    },
+    {
+      "name": "member_v2_fav_capacity",
+      "value": "可收藏 {{fav}}/{{max}}"
+    },
+    {
+      "name": "member_v2_coin_balance",
+      "value": "站内硬币余额"
+    },
+    {
+      "name": "member_v2_usage",
+      "value": "使用说明"
+    },
+    {
+      "name": "member_v2_charge",
+      "value": "充能"
+    },
+    {
+      "name": "member_v2_jar",
+      "value": "J罐"
+    },
+    {
+      "name": "member_v2_reading_title",
+      "value": "我的阅读"
+    },
+    {
+      "name": "member_v2_reading_heading",
+      "value": "收藏、屏蔽与追踪"
+    },
+    {
+      "name": "member_v2_all_folders",
+      "value": "全部资料夹"
+    },
+    {
+      "name": "member_v2_favorited_n",
+      "value": "已收藏 {{n}} / {{max}}"
+    },
+    {
+      "name": "member_v2_favorited_count",
+      "value": "已收藏 {{n}}"
+    },
+    {
+      "name": "member_v2_batch_manage",
+      "value": "批量管理"
+    },
+    {
+      "name": "member_v2_new_folder",
+      "value": "新建资料夹"
+    },
+    {
+      "name": "member_v2_folders_title",
+      "value": "资料夹管理"
+    },
+    {
+      "name": "member_v2_all_favorites",
+      "value": "全部收藏"
+    },
+    {
+      "name": "member_v2_folder_summary",
+      "value": "漫画 {{comic}} · 标签 {{tag}}"
+    },
+    {
+      "name": "member_v2_delete_folder_note",
+      "value": "删除资料夹前请先确认其中收藏的去向"
+    },
+    {
+      "name": "member_v2_tracked_n",
+      "value": "已追踪 {{n}} / {{max}}"
+    },
+    {
+      "name": "member_v2_tracked_empty",
+      "value": "还没有追踪的连载"
+    },
+    {
+      "name": "member_v2_tracked_empty_desc",
+      "value": "从作品页点“追踪”\n更新就会集中显示在这里"
+    },
+    {
+      "name": "member_v2_discover",
+      "value": "去发现作品"
+    },
+    {
+      "name": "member_v2_manage_tags",
+      "value": "管理标签"
+    },
+    {
+      "name": "member_v2_favorited_tags",
+      "value": "已收藏标签"
+    },
+    {
+      "name": "member_v2_no_tags",
+      "value": "还没有收藏的标签"
+    },
+    {
+      "name": "member_v2_tags_hint",
+      "value": "点标签即可查看相关作品，管理模式下可取消收藏"
+    },
+    {
+      "name": "member_v2_block_title",
+      "value": "屏蔽标签"
+    },
+    {
+      "name": "member_v2_avatar_preview",
+      "value": "我的形象预览"
+    },
+    {
+      "name": "member_v2_titles_badges",
+      "value": "称号与徽章"
+    },
+    {
+      "name": "member_v2_manage_display",
+      "value": "管理展示"
+    },
+    {
+      "name": "member_v2_display_rules",
+      "value": "展示规则"
+    },
+    {
+      "name": "member_v2_rule_badge",
+      "value": "徽章"
+    },
+    {
+      "name": "member_v2_rule_title",
+      "value": "专属称号"
+    },
+    {
+      "name": "member_v2_beside_avatar",
+      "value": "头像旁显示"
+    },
+    {
+      "name": "member_v2_display_sync",
+      "value": "展示内容同步到个人中心"
+    },
+    {
+      "name": "member_v2_save_display",
+      "value": "保存展示设置"
+    },
+    {
+      "name": "member_v2_badge_sort_hint",
+      "value": "拖拉右侧握把或用上下键调整顺序，排在前面的徽章优先展示在头像旁"
+    },
+    {
+      "name": "member_v2_novel_folder_summary",
+      "value": "小说 {{novel}}"
+    },
+    {
+      "name": "member_v2_more",
+      "value": "更多"
+    },
+    {
+      "name": "member_v2_move_to_folder",
+      "value": "移动到资料夹"
+    },
+    {
+      "name": "member_v2_remove_favorite",
+      "value": "取消收藏"
+    },
+    {
+      "name": "member_v2_updated_at",
+      "value": "更新于 {{date}}"
+    },
+    {
+      "name": "member_v2_unfollowed",
+      "value": "已取消追踪"
+    },
+    {
+      "name": "member_v2_track_updated",
+      "value": "追踪状态已更新"
+    },
+    {
+      "name": "member_v2_blocked_tags",
+      "value": "已屏蔽标签"
+    },
+    {
+      "name": "member_v2_unblock",
+      "value": "解除屏蔽"
+    },
+    {
+      "name": "member_v2_no_blocked_tags",
+      "value": "目前没有屏蔽的标签"
+    },
+    {
+      "name": "member_v2_unblock_note",
+      "value": "解除屏蔽不会自动收藏标签"
+    },
+    {
+      "name": "member_v2_blockable_tags",
+      "value": "可屏蔽标签"
+    },
+    {
+      "name": "member_v2_save_block",
+      "value": "保存屏蔽设置"
+    },
+    {
+      "name": "member_v2_empty_comic_fav",
+      "value": "还没有收藏的漫画"
+    },
+    {
+      "name": "member_v2_empty_comic_fav_desc",
+      "value": "在漫画页点“收藏”\n就会集中显示在这里"
+    },
+    {
+      "name": "member_v2_empty_novel_fav",
+      "value": "还没有收藏的小说"
+    },
+    {
+      "name": "member_v2_empty_novel_fav_desc",
+      "value": "在小说页点“收藏”\n就会集中显示在这里"
+    },
+    {
+      "name": "member_v2_empty_tag_fav_desc",
+      "value": "搜索标签时点“收藏”\n就会集中显示在这里"
+    },
+    {
+      "name": "member_v2_empty_history",
+      "value": "还没有观看记录"
+    },
+    {
+      "name": "member_v2_empty_history_desc",
+      "value": "看过的漫画\n会集中显示在这里"
+    },
+    {
+      "name": "member_v2_empty_comments",
+      "value": "还没有留言记录"
+    },
+    {
+      "name": "member_v2_empty_comments_desc",
+      "value": "在漫画或评论区发表的留言\n会集中显示在这里"
+    },
+    {
+      "name": "member_v2_empty_orders_desc",
+      "value": "赞助付款后的订单\n会集中显示在这里"
+    },
+    {
+      "name": "member_v2_empty_messages",
+      "value": "目前没有消息"
+    },
+    {
+      "name": "member_v2_empty_messages_desc",
+      "value": "漫画更新与站内通知\n会集中显示在这里"
+    },
+    {
+      "name": "member_v2_empty_feedback",
+      "value": "还没有回报记录"
+    },
+    {
+      "name": "member_v2_empty_feedback_desc",
+      "value": "线上回报的问题与客服回复\n会集中显示在这里"
+    },
+    {
+      "name": "member_v2_empty_folders",
+      "value": "还没有自建资料夹"
+    },
+    {
+      "name": "member_v2_empty_folders_desc",
+      "value": "点下方“新建资料夹”\n开始整理收藏"
+    },
+    {
+      "name": "member_v2_empty_titles",
+      "value": "还没有称号"
+    },
+    {
+      "name": "member_v2_empty_badges",
+      "value": "还没有徽章"
+    },
+    {
+      "name": "member_v2_empty_achievement_desc",
+      "value": "完成任务即可获得\n切换到“全部”查看取得方式"
+    },
+    {
+      "name": "member_v2_empty_ichiban_desc",
+      "value": "参加一番赏抽奖后取得的序号\n会集中显示在这里"
+    },
+    {
+      "name": "pay_v2_title",
+      "value": "赞助开通"
+    },
+    {
+      "name": "pay_v2_heading",
+      "value": "留在 APP 内完成选择"
+    },
+    {
+      "name": "pay_v2_sub",
+      "value": "选择方案后核对订单，再前往付款"
+    },
+    {
+      "name": "pay_v2_months",
+      "value": "{{n}} 个月"
+    },
+    {
+      "name": "pay_v2_days_ad_free",
+      "value": "{{n}} 天去广告"
+    },
+    {
+      "name": "pay_v2_pay_method",
+      "value": "支付方式"
+    },
+    {
+      "name": "pay_v2_choose_method",
+      "value": "请选择支付方式"
+    },
+    {
+      "name": "pay_v2_method_sheet_title",
+      "value": "选择支付方式"
+    },
+    {
+      "name": "pay_v2_no_method",
+      "value": "目前没有适用此金额的支付方式"
+    },
+    {
+      "name": "pay_v2_selected",
+      "value": "已选 {{name}}"
+    },
+    {
+      "name": "pay_v2_next",
+      "value": "下一步：确认订单"
+    },
+    {
+      "name": "pay_v2_faq",
+      "value": "付款方式 / 常见问题"
+    },
+    {
+      "name": "pay_v2_support_info",
+      "value": "如遇问题请提供："
+    },
+    {
+      "name": "pay_v2_confirm_title",
+      "value": "确认订单"
+    },
+    {
+      "name": "pay_v2_plan_rights",
+      "value": "方案与权益"
+    },
+    {
+      "name": "pay_v2_duration",
+      "value": "赞助时长"
+    },
+    {
+      "name": "pay_v2_base_right",
+      "value": "基础权益"
+    },
+    {
+      "name": "pay_v2_gifts",
+      "value": "订单赠品"
+    },
+    {
+      "name": "pay_v2_current_until",
+      "value": "当前有效至"
+    },
+    {
+      "name": "pay_v2_last_expired",
+      "value": "上次到期"
+    },
+    {
+      "name": "pay_v2_renew_note",
+      "value": "续期规则以实际商品说明为准"
+    },
+    {
+      "name": "pay_v2_amount",
+      "value": "应付金额"
+    },
+    {
+      "name": "pay_v2_check_note",
+      "value": "确认前请核对商品、期限与权益说明"
+    },
+    {
+      "name": "pay_v2_agree",
+      "value": "我已阅读商品与服务说明"
+    },
+    {
+      "name": "pay_v2_agree_required",
+      "value": "请先勾选已阅读商品与服务说明"
+    },
+    {
+      "name": "pay_v2_confirm_pay",
+      "value": "确认并支付"
+    },
+    {
+      "name": "pay_v2_result_title",
+      "value": "开通结果"
+    },
+    {
+      "name": "pay_v2_success",
+      "value": "赞助已开通"
+    },
+    {
+      "name": "pay_v2_success_sub",
+      "value": "账户权益已经更新"
+    },
+    {
+      "name": "pay_v2_current_right",
+      "value": "当前权益"
+    },
+    {
+      "name": "pay_v2_validity",
+      "value": "有效期"
+    },
+    {
+      "name": "pay_v2_validity_fallback",
+      "value": "以账户显示为准"
+    },
+    {
+      "name": "pay_v2_view_rights",
+      "value": "查看我的权益"
+    },
+    {
+      "name": "pay_v2_view_identity",
+      "value": "查看身份与装扮"
     }
   ]
 }

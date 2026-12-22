@@ -1,15 +1,19 @@
 import { image } from '@kit.ImageKit';
 import { ApiService } from '../network/ApiService';
-import { DownloadService, ChapterDownloadInfo } from '../services/DownloadService';
+import { ChapterDownloadInfo, DownloadService } from '../services/DownloadService';
 import { CacheManager } from '../services/CacheManager';
 import { ComicLibrary, LibraryContext } from '../services/ComicLibrary';
 import { ChapterMetaService } from '../repository/ChapterMetaService';
-import { JmImageInfo, FavoriteAlbumItem, FavoriteFolderItem, PictureData } from '../models/dto/ApiDto';
+import { FavoriteAlbumItem, FavoriteFolderItem, JmImageInfo, PictureData } from '../models/dto/ApiDto';
 import { AlbumDao } from '../storage/AlbumDao';
 import { navPop } from '../common/NavHelper';
 import { ImageViewerParams } from '../common/RouteParams';
-import { FavoriteFolderDialog, loadLatestFavoriteFolders, normalizeFavoriteFolders } from '../components/FavoriteFolderDialog';
-import { SmartSideBar, SideBarItemData } from '../components/SmartSideBar';
+import {
+  FavoriteFolderDialog,
+  loadLatestFavoriteFolders,
+  normalizeFavoriteFolders
+} from '../components/FavoriteFolderDialog';
+import { SideBarItemData, SmartSideBar } from '../components/SmartSideBar';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 interface ChapterInfo {
@@ -211,7 +215,7 @@ struct ImageViewerPage {
   private async onToggleFavorite(): Promise<void> {
     if (this.favLoading) return;
     if (!this.apiService.isLoggedIn()) {
-      ErrorCenter.promptLogin('请先登录后再收藏');
+      ErrorCenter.promptLogin();
       return;
     }
     // 与详情页同口径：先确认权威收藏态再决定 toggle 方向

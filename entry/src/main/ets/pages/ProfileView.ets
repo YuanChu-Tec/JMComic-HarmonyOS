@@ -1,7 +1,4 @@
-import { display, uiMaterial, curves } from '@kit.ArkUI';
-import { motion } from '@kit.MultimodalAwarenessKit';
-import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
-import { getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
+import { display } from '@kit.ArkUI';
 import { ErrorCenter } from '../common/ErrorCenter';
 import {
   FavoriteFolderDialog,
@@ -9,43 +6,17 @@ import {
   loadLatestFavoriteFolders,
   normalizeFavoriteFolders
 } from '../components/FavoriteFolderDialog';
-import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
-import {
-  AlbumViewModel, JmAlbumInfo, albumToJmAlbumInfo, respToJmAlbumInfo
-} from '../models/Album';
-import { parseCommentRaw } from '../models/ComicAlbum';
-import {
-  CommentPageData, CommentInfoRaw, FavoriteFolderItem
-} from '../models/dto/ApiDto';
+import { AlbumViewModel } from '../models/Album';
+import { FavoriteFolderItem } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
-import { DataRepository, DataPolicy } from '../repository/DataRepository';
-import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
+import { DataPolicy, DataRepository } from '../repository/DataRepository';
 import { MoreFeedSnapshot } from '../repository/FeedUtil';
-import {
-  CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID
-} from '../repository/CommentPageProvider';
-import {
-  CATEGORY_ALL, CATEGORY_DOUJIN, CATEGORY_SINGLE, CATEGORY_SHORT,
-  CATEGORY_ANOTHER, CATEGORY_HANMAN, CATEGORY_MEIMAN,
-  CATEGORY_DOUJIN_COSPLAY, CATEGORY_3D, CATEGORY_ENGLISH_SITE,
-  CATEGORY_NAME_MAP, ORDER_BY_LATEST, ORDER_MONTH_RANKING,
-  ORDER_WEEK_RANKING, ORDER_DAY_RANKING, ORDER_BY_LIKE,
-  ORDER_NAME_MAP, PAGE_SIZE_FAVORITE,
-  MORE_FEED_PREFIX, SECTION_SOURCE_LATEST, SECTION_SOURCE_PROMOTE,
-} from '../common/Constants';
-import { HdsTabs, HdsTabsController, hdsMaterial } from '@kit.UIDesignKit';
-import { CommentItemComponent } from '../components/CommentItem';
-import { DeviceUtils } from 'common';
-import { AccountManager, ActiveCredentials } from '../services/AccountManager';
-import { ComicLibrary, CleanupRule } from '../services/ComicLibrary';
-import { ComicAlbum, CommentInfo, COMMENT_MODE_ALL, COMMENT_MODE_MANHUA, COMMENT_MODE_CHAT,
-  COMMENT_MODE_NAME_MAP } from '../models/ComicAlbum';
-import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
+import { PagedFeedKey } from '../repository/PagedFeedProvider';
+import { PAGE_SIZE_FAVORITE } from '../common/Constants';
 import { AlbumDao } from '../storage/AlbumDao';
-import { JmAlbumCard } from '../components/JmAlbumCard';
 import { navPush } from '../common/NavHelper';
-import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
+import { AlbumDetailParams } from '../common/RouteParams';
 
 
 // ═══════════════════════════════════════════
@@ -233,37 +204,6 @@ export struct ProfileView {
     navPush('DownloadPage');
   }
 
-  /** 当前收藏夹在库里的分页前缀（按账号 + 文件夹 + 排序隔离） */
-  private favPrefix(): string {
-    return `fav:${this.loadedUsername}:${this.favCurrentFolderId}:${this.favOrder}:p`;
-  }
-
-  /** 从库里读出该收藏夹的全部已落库页并渲染 */
-  private async renderFavoritesFromStore(): Promise<boolean> {
-    let snapshots = await AlbumDao.loadFeedPages(this.favPrefix());
-    let albums: AlbumViewModel[] = [];
-    this.favLocalUpdatedAt = 0;
-    for (let snapshot of snapshots) {
-      this.favLocalUpdatedAt = Math.max(this.favLocalUpdatedAt, snapshot.updatedAt);
-      if (snapshot.sections.length === 0) continue;
-      for (let album of snapshot.sections[0].albums) {
-        albums.push(AlbumViewModel.fromAlbum(album,
-          this.apiService.coverSource(album.id, '_3x4', album.imageName)));
-      }
-    }
-    // 本地这个收藏夹读不到内容时保留屏上列表，旧内容留到新数据落库
-    if (albums.length > 0) {
-      this.favAlbums = albums;
-    }
-    if (this.cache) {
-      let folders = normalizeFavoriteFolders(this.cache.loadFavoriteFolders(this.loadedUsername));
-      if (folders.length > 0) {
-        this.favFolders = folders;
-      }
-    }
-    return albums.length > 0;
-  }
-
   async loadFavorites(force: boolean = false): Promise<void> {
     if (!force && this.favIsFetching) return;
     let seq = ++this.favRequestSeq;
@@ -295,7 +235,7 @@ export struct ProfileView {
         }
       }
       // 2. repository 决定读本地还是联网：本地有就直接返回，没有才下载落库
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('favoriteFeed',
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
         `${prefix}${page}`, DataPolicy.LoadIfMissing);
       if (seq !== this.favRequestSeq) return;
       if (snapshot === null) {
@@ -317,6 +257,80 @@ export struct ProfileView {
         this.favIsFetching = false;
         this.favIsLoading = false;
       }
+    }
+  }
+
+  /** 从库里读出该收藏夹的全部已落库页并渲染 */
+  private async renderFavoritesFromStore(): Promise<boolean> {
+    let snapshots = await AlbumDao.loadFeedPages(this.favPrefix());
+    let albums: AlbumViewModel[] = [];
+    this.favLocalUpdatedAt = 0;
+    for (let snapshot of snapshots) {
+      this.favLocalUpdatedAt = Math.max(this.favLocalUpdatedAt, snapshot.updatedAt);
+      if (snapshot.sections.length === 0) continue;
+      for (let album of snapshot.sections[0].albums) {
+        albums.push(AlbumViewModel.fromAlbum(album,
+          this.apiService.coverSource(album.id, '_3x4', album.imageName)));
+      }
+    }
+    // 本地这个收藏夹读不到内容时保留屏上列表，旧内容留到新数据落库
+    if (albums.length > 0) {
+      this.favAlbums = albums;
+    }
+    if (this.cache) {
+      let folders = normalizeFavoriteFolders(this.cache.loadFavoriteFolders(this.loadedUsername));
+      if (folders.length > 0) {
+        this.favFolders = folders;
+      }
+    }
+    return albums.length > 0;
+  }
+
+  async loadWatchHistory(): Promise<void> {
+    if (this.watchIsFetching) return;
+    this.watchIsFetching = true;
+    this.watchLoadFailed = false;
+    let prefix = this.watchPrefix();
+    let page = this.watchCurrentPage;
+    // 首屏无内容 → 全屏加载态；翻页 → 底部加载条；过期重拉 → 静默替换
+    this.watchIsLoading = this.watchAlbums.length === 0 || page > 1;
+    try {
+      // 1. 本地优先
+      if (page === 1) {
+        let hasLocal = await this.renderWatchFromStore();
+        if (hasLocal && !this.isWatchStale()) {
+          let pages = await AlbumDao.feedPageNumbers(prefix);
+          this.watchCurrentPage = pages.length > 0 ? pages[pages.length - 1] : 1;
+          return;
+        }
+        if (hasLocal) {
+          // 过期：旧分页作废回第一页重拉，不清 watchAlbums，避免整页闪成加载态
+          await AlbumDao.clearFeedPrefix(prefix);
+          this.watchCurrentPage = 1;
+          page = 1;
+        }
+      }
+      // 2. repository 决定读本地还是联网：本地有就直接返回，没有才下载落库
+      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
+        `${prefix}${page}`, DataPolicy.LoadIfMissing);
+      if (snapshot === null) {
+        return;
+      }
+      await this.renderWatchFromStore();
+      // 无新数据时停止加载
+      this.watchHasMore = snapshot.albums.length > 0;
+      // 第一页确认空（没有任何历史）→ 清屏显空态
+      if (page === 1 && snapshot.albums.length === 0) {
+        this.watchAlbums = [];
+      }
+    } catch (err) {
+      console.error('[ProfileView] loadWatchHistory error:', JSON.stringify(err));
+      this.watchLoadFailed = true;
+    } finally {
+      this.watchIsFetching = false;
+      this.watchIsLoading = false;
+      // 本地计算历史总数
+      this.watchTotal = this.watchAlbums.length;
     }
   }
 
@@ -555,9 +569,9 @@ export struct ProfileView {
     }
   }
 
-  /** 观看历史在库里的分页前缀（按账号隔离） */
-  private watchPrefix(): string {
-    return `watch:${this.loadedUsername}:p`;
+  /** 当前收藏夹在库里的分页前缀（按账号 + 文件夹 + 排序隔离） */
+  private favPrefix(): string {
+    return PagedFeedKey.favoritePrefix(this.loadedUsername, this.favCurrentFolderId, this.favOrder);
   }
 
   /** 从库里读出全部已落库的历史页并渲染 */
@@ -598,6 +612,11 @@ export struct ProfileView {
     this.loadWatchHistory();
   }
 
+  /** 观看历史在库里的分页前缀（按账号隔离） */
+  private watchPrefix(): string {
+    return PagedFeedKey.watchPrefix(this.loadedUsername);
+  }
+
   /**
    * 下拉刷新：收藏与历史都从第一页重拉。
    * 未登录时没有可刷新的数据，直接收掉指示器，不发请求。
@@ -615,8 +634,8 @@ export struct ProfileView {
       let favPrefix = this.favPrefix();
       // 旧分页不再对应这份收藏夹，整批作废后只重拉第一页
       await AlbumDao.clearFeedPrefix(favPrefix);
-      this.repo.clearType('favoriteFeed');
-      let favSnap = await this.repo.get<MoreFeedSnapshot>('favoriteFeed',
+      this.repo.clearPrefix('pagedFeed', favPrefix);
+      let favSnap = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
         `${favPrefix}1`, DataPolicy.RefreshBlocking);
       if (favSnap !== null) {
         this.favTotal = favSnap.total;
@@ -628,8 +647,8 @@ export struct ProfileView {
 
       let watchPrefix = this.watchPrefix();
       await AlbumDao.clearFeedPrefix(watchPrefix);
-      this.repo.clearType('watchFeed');
-      let watchSnap = await this.repo.get<MoreFeedSnapshot>('watchFeed',
+      this.repo.clearPrefix('pagedFeed', watchPrefix);
+      let watchSnap = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
         `${watchPrefix}1`, DataPolicy.RefreshBlocking);
       if (watchSnap !== null) {
         this.watchCurrentPage = 1;
@@ -646,54 +665,6 @@ export struct ProfileView {
     } finally {
       this.isPulling = false;
       this.isRefreshing = false;
-    }
-  }
-
-  async loadWatchHistory(): Promise<void> {
-    if (this.watchIsFetching) return;
-    this.watchIsFetching = true;
-    this.watchLoadFailed = false;
-    let prefix = this.watchPrefix();
-    let page = this.watchCurrentPage;
-    // 首屏无内容 → 全屏加载态；翻页 → 底部加载条；过期重拉 → 静默替换
-    this.watchIsLoading = this.watchAlbums.length === 0 || page > 1;
-    try {
-      // 1. 本地优先
-      if (page === 1) {
-        let hasLocal = await this.renderWatchFromStore();
-        if (hasLocal && !this.isWatchStale()) {
-          let pages = await AlbumDao.feedPageNumbers(prefix);
-          this.watchCurrentPage = pages.length > 0 ? pages[pages.length - 1] : 1;
-          return;
-        }
-        if (hasLocal) {
-          // 过期：旧分页作废回第一页重拉，不清 watchAlbums，避免整页闪成加载态
-          await AlbumDao.clearFeedPrefix(prefix);
-          this.watchCurrentPage = 1;
-          page = 1;
-        }
-      }
-      // 2. repository 决定读本地还是联网：本地有就直接返回，没有才下载落库
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('watchFeed',
-        `${prefix}${page}`, DataPolicy.LoadIfMissing);
-      if (snapshot === null) {
-        return;
-      }
-      await this.renderWatchFromStore();
-      // 无新数据时停止加载
-      this.watchHasMore = snapshot.albums.length > 0;
-      // 第一页确认空（没有任何历史）→ 清屏显空态
-      if (page === 1 && snapshot.albums.length === 0) {
-        this.watchAlbums = [];
-      }
-    } catch (err) {
-      console.error('[ProfileView] loadWatchHistory error:', JSON.stringify(err));
-      this.watchLoadFailed = true;
-    } finally {
-      this.watchIsFetching = false;
-      this.watchIsLoading = false;
-      // 本地计算历史总数
-      this.watchTotal = this.watchAlbums.length;
     }
   }
 

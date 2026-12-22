@@ -1,6 +1,7 @@
 import { CoverImageView } from './CoverImageView';
 
 /** 竖版内容卡：封面 + 标题 + 简介 + 自定义信息区；封面圆角由本卡片控制 */
+@Reusable
 @Component
 export struct CoverContentCardView {
   @Require src: ResourceStr = '';
@@ -19,6 +20,28 @@ export struct CoverContentCardView {
 
   @BuilderParam meta: () => void = this.EmptyBuilder;
   @BuilderParam coverOverlay: () => void = this.EmptyBuilder;
+
+  aboutToReuse(params: ESObject): void {
+    this.src = params.src as ResourceStr;
+    this.viewWidth = params.viewWidth as Length;
+    this.viewHeight = params.viewHeight as Length;
+    this.title = params.title as string;
+    this.description = params.description as string;
+    this.imageAlt = params.imageAlt as string;
+    this.onCoverClick = params.onCoverClick as (() => void) | undefined;
+    this.onTitleClick = params.onTitleClick as (() => void) | undefined;
+    this.onDescriptionClick = params.onDescriptionClick as (() => void) | undefined;
+    this.meta = params.meta as () => void;
+    this.coverOverlay = params.coverOverlay as () => void;
+  }
+
+  aboutToRecycle(): void {
+    this.onCoverClick = undefined;
+    this.onTitleClick = undefined;
+    this.onDescriptionClick = undefined;
+    this.meta = this.EmptyBuilder;
+    this.coverOverlay = this.EmptyBuilder;
+  }
 
   build() {
     Column() {
