@@ -1,21 +1,44 @@
-import { display } from '@kit.ArkUI';
+import { display, LengthMetrics } from '@kit.ArkUI';
 import { ApiService } from '../network/ApiService';
-import { AlbumViewModel } from '../models/Album';
-import { AlbumDao } from '../storage/AlbumDao';
+import { AlbumViewModel, respToJmAlbumInfo } from '../models/Album';
+import { RespJmAlbumInfo } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
 import { DataPolicy, DataRepository } from '../repository/DataRepository';
-import { MoreFeedSnapshot } from '../repository/FeedUtil';
-import { PagedFeedKey } from '../repository/PagedFeedProvider';
-import { ORDER_NAME_MAP } from '../common/Constants';
+import { AlbumPage } from '../repository/ResourceProvider';
+import { DataResource } from '../repository/Resource';
 import { navPop, navPush } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
-import { SideBarItemData, SmartSideBar } from '../components/SmartSideBar';
 import { PagedGridList } from '../components/PagedGridList';
 import { CoverContentCardView } from '../components/CoverContentCardView';
+import { CoverInfoView } from '../components/CoverInfoView';
 import { ErrorCenter } from '../common/ErrorCenter';
 
-const SEARCH_ORDER_OPTIONS: string[] = ['mr', 'mv', 'tf', 'mp', 'mv_t', 'mv_w', 'mv_m'];
+const SEARCH_ORDER_OPTIONS: string[] = ['', 'mv', 'mp', 'tf', 'old'];
+const SEARCH_TYPE_OPTIONS: string[] = ['site', 'work', 'author', 'tag', 'character'];
+
+/** 官方 cat_sort.* 资源键：排序项的显示名 */
+function orderLabel(value: string): ResourceStr {
+  if (value === 'mv') {
+    return $r('app.string.cat_sort_mostViews');
+  }
+  if (value === 'mp') {
+    return $r('app.string.cat_sort_mostImages');
+  }
+  if (value === 'tf') {
+    return $r('app.string.cat_sort_mostHearts');
+  }
+  if (value === 'old') {
+    return $r('app.string.cat_sort_oldest');
+  }
+  return $r('app.string.cat_sort_latest');
+}
+
+/** 一次搜索页的结果（列表不落库） */
+interface SearchPageData {
+  albums: AlbumViewModel[];
+  total: number;
+}
 
 
 
@@ -32,18 +55,21 @@ struct SearchPage {
   @State totalCount: number = 0;
   @State totalPages: number = 1;
   @State searchHistory: string[] = [];
-  /** 关键词 → 上次阅读的绝对条索引，仅用于历史项展示 */
-  @State historyAnchors: Map<string, number> = new Map<string, number>();
-  /** 关键词 → 服务端 total，用于历史项算 N */
-  @State historyTotals: Map<string, number> = new Map<string, number>();
-  @State historyPageCounts: Map<string, number> = new Map<string, number>();
-  @State historyAreaWidth: number = 0;
-  @State historyEditMode: boolean = false;
+  /** 官方 hot_tags：热门成人主题，搜索前界面展示 */
+  @State hotTags: string[] = [];
+  /** 官方 random_recommend：搜索记录下方随机推荐 */
+  @State randomRecommends: AlbumViewModel[] = [];
   @State searchFailed: boolean = false;
   /** 本页是否已经拉过结果：避免加载中误判为"未找到" */
   @State resultLoaded: boolean = false;
-  @State filterOrder: string = 'mr';
-  @State showFilterSheet: boolean = false;
+  @State filterOrder: string = '';
+  /** 官方结果头：年份 / 月份筛选，空串表示全部 */
+  @State filterYear: string = '';
+  @State filterMonth: string = '';
+  /** 官方搜索栏内分类：成人A漫 / H动漫 / 小电影 */
+  @State searchCategory: number = 0;
+  /** 官方搜索类型：站内搜索 / 作品 / 作者 / 标签 / 登场人物 */
+  @State searchType: string = 'site';
   /** 下拉刷新指示器：只有搜索态下才会亮起 */
   @State isRefreshing: boolean = false;
   /** 翻页模式 false / 滑动模式 true；设置由 CacheManager 统一落库并镜像 */
@@ -74,11 +100,9 @@ struct SearchPage {
   private pageAlbums: Map<number, AlbumViewModel[]> = new Map<number, AlbumViewModel[]>();
   /** 已展示过的 pageN，用于区分首次加载与普通读缓存 */
   private shownPages: Set<number> = new Set<number>();
-  /** 已订阅刷新回调的 feedKey，避免重复订阅 */
-  private subscribedKeys: Set<string> = new Set<string>();
-
   private resultScroller: Scroller = new Scroller();
-  private pageJumpDialog: CustomDialogController | null = null;
+  /** 当前打开的自定义弹窗 id（openCustomDialog 返回），关闭时使用 */
+  private dialogId: number = -1;
   private screenWidth: number =
     display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels;
   private isTablet: boolean = this.screenWidth >= 600;
@@ -86,6 +110,13 @@ struct SearchPage {
   async doSearch(isNewSearch: boolean = true, targetPage: number = 1): Promise<void> {
     let kw = this.keyword.trim();
     if (kw.length === 0) return;
+
+    // 官方分流：只有“成人A漫”走站内搜索；
+    // H动漫(video) / 小电影(movie) 官方跳 /movies?videoType=..&searchQuery=..，不进搜索历史
+    if (this.searchCategory !== 0) {
+      this.showToast('影视模块未接入');
+      return;
+    }
 
     // 纯数字视为 Album ID，直接跳转详情页
     if (/^\d+$/.test(kw)) {
@@ -112,17 +143,14 @@ struct SearchPage {
     }
 
     if (isNewSearch) {
-      this.historyEditMode = false;
       this.hasSearched = true;
       this.actualPageSize = 0;
       // 新搜索：清掉仓库缓存与已有页组，进入第一页时必下载
-      this.repo.clearPrefix('pagedFeed', this.searchPrefix());
       this.shownPages.clear();
       this.clearPages();
       if (this.cache) {
         this.cache.addSearchHistory(kw);
         this.searchHistory = this.cache.getSearchHistory();
-        await this.refreshHistoryPages();
       }
     }
 
@@ -131,11 +159,10 @@ struct SearchPage {
   }
 
   onAlbumClick(album: AlbumViewModel): void {
-    // 进详情前记下当前 pageN，历史项直接显示页号
+    // 进详情前记下断点，重进搜索页可直接回到该页
     let kw = this.keyword.trim();
     if (this.cache && kw.length > 0 && !/^\d+$/.test(kw) && this.currentPage > 0) {
       this.cache.saveSearchAnchor(kw, this.currentPage);
-      this.historyAnchors = new Map<string, number>(this.historyAnchors.set(kw, this.currentPage));
     }
     navPush('AlbumDetailPage', { albumId: album.id, albumName: album.name } as AlbumDetailParams);
   }
@@ -145,7 +172,7 @@ struct SearchPage {
     Row() {
       Text(album.author)
         .fontSize(11)
-        .fontColor($r('app.color.text_tertiary'))
+        .fontColor($r('app.color.lgy'))
         .layoutWeight(1)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -153,7 +180,7 @@ struct SearchPage {
       if (album.totalViews !== '0') {
         Text(`${album.totalViews} 次`)
           .fontSize(10)
-          .fontColor($r('app.color.text_disabled'))
+          .fontColor($r('app.color.fg_disabled'))
       }
     }
     .width('100%')
@@ -178,17 +205,39 @@ struct SearchPage {
       .reuseId('CoverContentCardView')
   }
 
-  private isFilterActive(): boolean {
-    return this.filterOrder !== 'mr';
+  @Builder
+  RandomRecommendCard(album: AlbumViewModel) {
+    CoverInfoView({
+      src: album.coverUrl,
+      viewWidth: '100%',
+      viewHeight: this.searchCoverHeight(),
+      title: album.name,
+      author: album.author,
+      imageAlt: `${album.id}`,
+      onCoverClick: () => this.onAlbumClick(album),
+      onTitleClick: () => this.onAlbumClick(album),
+      onAuthorClick: () => this.onAlbumClick(album)
+    })
+      .reuseId('CoverInfoView')
   }
 
-  private filterSummaryText(): string {
-    let orderLabel = ORDER_NAME_MAP[this.filterOrder] ?? '最新';
-    let parts: string[] = [orderLabel];
-    if (this.totalCount > 0) {
-      parts.push(`共 ${this.totalCount} 部`);
-    }
-    return parts.join(' · ');
+  @Builder
+  HelpDialogContent() {
+    SearchHelpDialog({
+      onClose: () => this.closeDialog()
+    })
+  }
+
+  @Builder
+  SortDialogContent() {
+    SortDialog({
+      initialOrder: this.filterOrder,
+      onPick: (order: string) => {
+        this.closeDialog();
+        this.applyFilter(order);
+      },
+      onClose: () => this.closeDialog()
+    })
   }
 
   @Builder
@@ -198,10 +247,10 @@ struct SearchPage {
         LoadingProgress()
           .width(20)
           .height(20)
-          .color($r('app.color.brand'))
+          .color($r('app.color.og'))
         Text('加载中...')
           .fontSize(12)
-          .fontColor($r('app.color.text_tertiary'))
+          .fontColor($r('app.color.lgy'))
           .margin({ left: 8 })
       }
       .width('100%')
@@ -210,84 +259,159 @@ struct SearchPage {
     }
   }
 
+  /** 官方结果头：'关键词' 共 N 结果 + 年份 / 月份下拉 + 排序按钮 */
   @Builder
-  FilterSheetBuilder() {
-    SearchFilterSheet({
-      initialOrder: this.filterOrder,
-      // @StorageProp 不能直接赋给普通属性，这里从 CacheManager 读同一份真相
-      initialScrollMode: this.cache?.isListScrollMode() ?? false,
-      onConfirm: (order: string, scrollMode: boolean) => {
-        if (this.cache) {
-          this.cache.setListScrollMode(scrollMode);
-        }
-        if (order !== this.filterOrder) {
-          this.applyFilter(order);
-        }
-        // 无论有没有改动都要关弹窗
-        this.showFilterSheet = false;
-      },
-      onClose: () => {
-        this.showFilterSheet = false;
+  ResultHeader() {
+    Row({ space: 6 }) {
+      // 官方整句靠左：「搜索 '关键词' 共 N 结果」
+      Text() {
+        Span($r('app.string.search_search'))
+        Span(` '${this.keyword.trim()}' 共 ${this.totalCount >= 10000 ? '10000+' : this.totalCount} `)
+        Span($r('app.string.search_results'))
       }
+      .fontSize(14)
+      .fontColor($r('app.color.fg'))
+      .textAlign(TextAlign.Start)
+      .layoutWeight(1)
+
+      Text(this.filterYear.length > 0
+        ? this.filterYear : $r('app.string.search_all_years'))
+        .fontSize(14)
+        .fontColor($r('app.color.fg'))
+        .height(26)
+        .padding({
+          left: 6,
+          right: 6,
+          top: 0,
+          bottom: 0
+        })
+        .textAlign(TextAlign.Center)
+        .borderRadius(6)
+        .border({ width: 1, color: $r('app.color.og') })
+        .bindMenu(this.yearMenuItems(), {
+          maxHeight: LengthMetrics.vp(320)
+        })
+
+      Text(this.filterMonth.length > 0
+        ? this.filterMonth : $r('app.string.search_all_months'))
+        .fontSize(14)
+        .fontColor($r('app.color.fg'))
+        .height(26)
+        .padding({
+          left: 6,
+          right: 6,
+          top: 0,
+          bottom: 0
+        })
+        .textAlign(TextAlign.Center)
+        .borderRadius(6)
+        .border({ width: 1, color: $r('app.color.og') })
+        .bindMenu(this.monthMenuItems(), {
+          maxHeight: LengthMetrics.vp(320)
+        })
+
+      Text(orderLabel(this.filterOrder))
+        .fontSize(14)
+        .fontColor($r('app.color.fg'))
+        .height(26)
+        .padding({
+          left: 6,
+          right: 6,
+          top: 0,
+          bottom: 0
+        })
+        .borderRadius(6)
+        .border({ width: 1, color: $r('app.color.og') })
+        .textAlign(TextAlign.Center)
+        .onClick(() => {
+          this.openSortDialog();
+        })
+    }
+    .width('100%')
+    .padding({
+      left: 8,
+      right: 8,
+      top: 4,
+      bottom: 4
     })
+    .alignItems(VerticalAlign.Center)
   }
 
   @Builder
   SearchTopBar() {
-    Row() {
-      Stack() {
+    Column() {
+      Row() {
+        // 返回键独立成最左列，输入框与选项整体作为右侧列
         SymbolGlyph($r('sys.symbol.chevron_left'))
           .fontSize(24)
-          .fontColor([$r('app.color.text_primary')])
-      }
-      .width(40)
-      .height(40)
-      .borderRadius(20)
-      .backgroundColor($r('app.color.overlay_bg'))
-      .border(HAIRLINE_BORDER)
-      .onClick(() => this.onBack())
+          .fontColor([$r('app.color.on_og')])
+          .padding(8)
+          .onClick(() => this.onBack())
 
-      Search({ value: this.keyword, placeholder: '输入关键词搜索...' })
-        .height(40)
-        .textFont({ size: 15 })
-        .layoutWeight(1)
-        .backgroundColor($r('app.color.bg_page'))
-        .borderRadius(20)
-        .border(HAIRLINE_BORDER)
-        .placeholderColor($r('app.color.text_tertiary'))
-        .fontColor($r('app.color.text_primary'))
-        .onChange((value: string) => {
-          this.keyword = value;
-        })
-        .onSubmit(() => {
-          this.doSearch(true, 1);
-        })
-        .margin({ left: 12, right: 12 })
-
-      if (this.hasSearched) {
-        if (this.isFilterActive()) {
-          Badge({
-            value: '',
-            position: BadgePosition.RightTop,
-            style: { badgeSize: 8, badgeColor: $r('app.color.brand') }
-          }) {
-            this.FilterIconButton()
+        Column() {
+          Row() {
+            Search({ value: this.keyword, placeholder: $r('app.string.search_search_keyword') })
+              .height(40)
+              .textFont({ size: 15 })
+              .layoutWeight(1)
+              .backgroundColor($r('app.color.white'))
+              .borderRadius(20)
+              .placeholderColor($r('app.color.gray_400'))
+              .fontColor($r('app.color.gy'))
+              .onChange((value: string) => {
+                this.keyword = value;
+              })
+              .onSubmit(() => {
+                this.doSearch(true, 1);
+              })
+              .margin({ right: 12 })
           }
-        } else {
-          this.FilterIconButton()
+          .width('100%')
+          .padding({ left: 4 })
+
+          Row({ space: 4 }) {
+            Image($r('app.media.search_icon_help'))
+              .width(14)
+              .height(14)
+              .fillColor($r('app.color.on_og'))
+
+            Text($r('app.string.search_best_search_posture'))
+              .fontSize(12)
+              .fontColor($r('app.color.on_og'))
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Start)
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 4 })
+          .margin({ top: 8 })
+          .onClick(() => this.openSearchHelp())
+
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start, alignItems: ItemAlign.Center }) {
+            this.SearchOption($r('app.string.search_radio_option_0'), '0', 'search_category',
+              this.searchCategory === 0, () => this.applySearchCategory(0))
+            this.SearchOption($r('app.string.search_radio_option_1'), '1', 'search_category',
+              this.searchCategory === 1, () => this.applySearchCategory(1))
+            this.SearchOption($r('app.string.search_radio_option_2'), '2', 'search_category',
+              this.searchCategory === 2, () => this.applySearchCategory(2))
+          }
+          .width('100%')
+          .margin({ top: 6 })
+
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start, alignItems: ItemAlign.Center }) {
+            ForEach(SEARCH_TYPE_OPTIONS, (value: string) => {
+              this.SearchOption(this.searchTypeLabel(value), value, 'search_type',
+                this.searchType === value, () => this.applySearchType(value))
+            }, (value: string) => value)
+          }
+          .width('100%')
+          .margin({ top: 6 })
         }
-      } else {
-        Stack() {
-          SymbolGlyph($r('sys.symbol.magnifyingglass'))
-            .fontSize(20)
-            .fontColor([$r('app.color.text_on_accent')])
-        }
-        .width(40)
-        .height(40)
-        .borderRadius(20)
-        .backgroundColor($r('app.color.brand'))
-        .onClick(() => this.doSearch(true, 1))
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        .margin({ left: 12 })
       }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
     }
     .width('100%')
     .padding({
@@ -296,7 +420,7 @@ struct SearchPage {
       top: this.topSafeHeight + 4,
       bottom: 4
     })
-    .backgroundColor($r('app.color.header_bg'))
+    .backgroundColor($r('app.color.og'))
     .backdropBlur(20)
   }
 
@@ -307,15 +431,357 @@ struct SearchPage {
           Scroll(this.resultScroller) {
             Column() {
               this.SearchTopBar()
-          if (this.isLoading && this.visibleCount() === 0) {
+              if (this.isLoading && this.visibleCount() === 0) {
+                this.SearchLoadingState()
+              } else if (this.searchFailed && this.hasSearched && this.visibleCount() === 0) {
+                this.SearchFailedState()
+              } else if (this.hasSearched && this.resultLoaded && this.visibleCount() === 0) {
+                this.SearchEmptyState()
+              } else if (!this.hasSearched) {
+                this.SearchHistoryArea()
+              } else {
+                Column() {
+                  this.ResultHeader()
+                  PagedGridList({
+                    itemCount: this.albums.length,
+                    dataVersion: this.dataVersion,
+                    useOwnScroll: false,
+                    scrollMode: this.scrollMode,
+                    currentPage: this.currentPage,
+                    totalPages: this.totalPages,
+                    shiftOnCountChange: this.shiftOnCountChange,
+                    loadMoreTrigger: this.loadMoreTrigger,
+                    loadMoreLocked: this.loadMoreLocked,
+                    scrollAtEnd: this.scrollAtEnd,
+                    onLoadMore: () => {
+                      this.loadNextPage();
+                    },
+                    onPageChange: (page: number) => {
+                      this.goToPage(page);
+                    },
+                    columnsTemplate: this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr 1fr',
+                    columnsGap: 10,
+                    rowsGap: 10,
+                    contentLeft: 12,
+                    contentRight: 12,
+                    contentTop: 10,
+                    contentBottom: 10,
+                    itemBuilder: (index: number) => {
+                      this.SearchResultItem(index)
+                    },
+                    footerBuilder: () => {
+                      this.SearchResultFooter()
+                    }
+                  })
+                }
+                .width('100%')
+                .backgroundColor($r('app.color.white'))
+              }
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .height('100%')
+          .align(Alignment.Top)
+          .backgroundColor($r('app.color.default_bg'))
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.None)
+          .padding({ bottom: this.bottomSafeHeight + 16 })
+          .onReachStart(() => {
+            if (!this.scrollMode) {
+              return;
+            }
+            let prev = this.loadedMinPage - 1;
+            if (!this.isLoadingEdge && !this.isSearching && prev >= 1) {
+              this.isLoadingEdge = true;
+              this.shiftOnCountChange = true;
+              this.loadPage(prev, false)
+                .finally(() => {
+                  this.isLoadingEdge = false;
+                  this.shiftOnCountChange = false;
+                });
+            }
+          })
+          .onDidScroll(() => {
+            this.scrollAtEnd = this.resultScroller.isAtEnd();
+          })
+          .onReachEnd(() => {
+            if (!this.scrollMode) {
+              return;
+            }
+            this.scrollAtEnd = true;
+            this.loadMoreTrigger++;
+          })
+        }
+        .onRefreshing(() => {
+          // 官方下拉刷新与分页模式无关：任何模式下都回到第 1 页重拉
+          this.pullRefresh();
+        })
+        .backgroundColor($r('app.color.og'))
+        .width('100%')
+        .height('100%')
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor($r('app.color.default_bg'))
+    }
+    .hideTitleBar(true)
+    .onReady((ctx: NavDestinationContext) => {
+      this.onPageReady(ctx);
+    })
+    .onShown(() => {
+      this.onPageShown();
+    })
+    .onBackPressed(() => this.onBackPress())
+  }
+
+  @Builder
+  SearchLoadingState() {
+    Column() {
+      LoadingProgress()
+        .width(40)
+        .height(40)
+        .color($r('app.color.og'))
+      Text('搜索中...')
+        .fontSize(14)
+        .fontColor($r('app.color.lgy'))
+        .margin({ top: 12 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  SearchFailedState() {
+    Column() {
+      Text('加载失败')
+        .fontSize(16)
+        .fontColor($r('app.color.lgy'))
+      Button('重新加载')
+        .fontSize(14)
+        .fontColor($r('app.color.on_og'))
+        .backgroundColor($r('app.color.og'))
+        .borderRadius(18)
+        .padding({ left: 24, right: 24 })
+        .height(36)
+        .margin({ top: 16 })
+        .onClick(() => {
+          this.shownPages.clear();
+          this.loadPage(this.currentPage);
+        })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  SearchEmptyState() {
+    Column() {
+      SymbolGlyph($r('sys.symbol.magnifyingglass'))
+        .fontSize(48)
+        .fontColor([$r('app.color.fg_disabled')])
+      Text($r('app.string.search_no_data_found'))
+        .fontSize(16)
+        .fontColor($r('app.color.lgy'))
+        .margin({ top: 12 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  SearchHistoryArea() {
+    Column() {
+      // 官方：卡片与标题始终渲染，只有标签内容随数据有无
+      Column({ space: 8 }) {
+        Text($r('app.string.search_popular_adult_topics'))
+          .fontSize(16)
+          .fontWeight(FontWeight.Bolder)
+          .fontColor($r('app.color.fg'))
+          .width('100%')
+
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(this.hotTags, (tag: string) => {
+            Text(`#${tag}`)
+              .fontSize(12)
+              .fontColor($r('app.color.gy'))
+              .padding(4)
+              .margin(4)
+              .borderRadius(6)
+              .border({ width: 1, color: $r('app.color.gy') })
+              .onClick(() => {
+                this.keyword = tag;
+                this.doSearch(true, 1);
+              })
+          }, (tag: string) => tag)
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(8)
+      .margin({ top: 12 })
+      .backgroundColor($r('app.color.white'))
+      .alignItems(HorizontalAlign.Start)
+
+      if (this.searchHistory.length > 0) {
+        Column() {
+          Text($r('app.string.search_search_history'))
+            .fontSize(16)
+            .fontWeight(FontWeight.Bolder)
+            .fontColor($r('app.color.fg'))
+            .width('100%')
+
+          ForEach(this.searchHistory, (item: string) => {
+            Row() {
+              Text(item)
+                .fontSize(14)
+                .fontColor($r('app.color.fg'))
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .padding({ top: 12, bottom: 12 })
+                .onClick(() => {
+                  this.keyword = item;
+                  this.doSearch(true, 1);
+                })
+
+              SymbolGlyph($r('sys.symbol.xmark'))
+                .fontSize(16)
+                .fontColor([$r('app.color.gy')])
+                .padding({ left: 8, top: 8, bottom: 8 })
+                .onClick(() => {
+                  if (this.cache) {
+                    this.cache.removeSearchHistory(item);
+                    this.searchHistory = this.cache.getSearchHistory();
+                  }
+                })
+            }
+            .width('100%')
+            .border({ width: { bottom: 0.5 }, color: $r('app.color.tgy') })
+          }, (item: string) => item)
+
+          Row() {
+            Blank()
+
+            Text($r('app.string.search_clear_search_history'))
+              .fontSize(14)
+              .fontColor($r('app.color.og'))
+              .padding({ top: 12, bottom: 4 })
+              .onClick(() => {
+                if (this.cache) {
+                  this.cache.clearSearchHistory();
+                  this.searchHistory = [];
+                }
+              })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .padding({
+          left: 8,
+          right: 8,
+          top: 8,
+          bottom: 4
+        })
+        .margin({ top: 12 })
+        .backgroundColor($r('app.color.white'))
+        .alignItems(HorizontalAlign.Start)
+      } else {
+        Column() {
+          SymbolGlyph($r('sys.symbol.magnifyingglass'))
+            .fontSize(48)
+            .fontColor([$r('app.color.fg_disabled')])
+          Text('输入关键词搜索漫画')
+            .fontSize(15)
+            .fontColor($r('app.color.fg_disabled'))
+            .margin({ top: 12 })
+        }
+        .width('100%')
+        .padding({ top: 80 })
+        .justifyContent(FlexAlign.Center)
+      }
+
+      // 官方：卡片与标题始终渲染，列表为空时只留标题
+      Column({ space: 8 }) {
+        Text($r('app.string.search_random_recommendation'))
+          .fontSize(16)
+          .fontWeight(FontWeight.Bolder)
+          .fontColor($r('app.color.fg'))
+          .width('100%')
+
+        if (this.randomRecommends.length > 0) {
+          Grid() {
+            ForEach(this.randomRecommends, (album: AlbumViewModel) => {
+              GridItem() {
+                this.RandomRecommendCard(album)
+              }
+            }, (album: AlbumViewModel) => `${album.id}`)
+          }
+          .columnsTemplate(this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr 1fr')
+          .columnsGap(8)
+          .rowsGap(8)
+          .width('100%')
+        }
+      }
+      .width('100%')
+      .padding(8)
+      .margin({ top: 12 })
+      .backgroundColor($r('app.color.white'))
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Start)
+  }
+
+  onBack(): void {
+    if (this.hasSearched) {
+      this.hasSearched = false;
+      this.clearPages();
+      this.resultLoaded = false;
+      this.currentPage = 1;
+      this.totalCount = 0;
+      this.totalPages = 1;
+      // 官返回时重置整个搜索配置（相当于官方 setState(默认配置)）
+      this.keyword = '';
+      this.searchCategory = 0;
+      this.filterOrder = '';
+      this.filterYear = '';
+      this.filterMonth = '';
+      this.searchType = 'site';
+      if (this.cache) {
+        this.cache.setSearchType('site');
+      }
+      // 内容从结果列表换成搜索前界面后，回到页面顶部
+      setTimeout(() => {
+        this.resultScroller.scrollTo({ xOffset: 0, yOffset: 0 });
+      }, 0);
+    } else {
+      navPop();
+    }
+  }
+
+  /*
+   * 旧主干已注释，保留供对照。
+   build() {
+    NavDestination() {
+      Stack() {
+        Scroll(this.resultScroller) {
+          Column() {
+            this.SearchTopBar()
+            Refresh({ refreshing: $$this.isRefreshing }) {
+              Column() {
+                if (this.isLoading && this.visibleCount() === 0) {
             Column() {
               LoadingProgress()
                 .width(40)
                 .height(40)
-                .color($r('app.color.brand'))
+                .color($r('app.color.og'))
               Text('搜索中...')
                 .fontSize(14)
-                .fontColor($r('app.color.text_tertiary'))
+                .fontColor($r('app.color.lgy'))
                 .margin({ top: 12 })
             }
             .width('100%')
@@ -325,18 +791,17 @@ struct SearchPage {
             Column() {
               Text('加载失败')
                 .fontSize(16)
-                .fontColor($r('app.color.text_tertiary'))
+                .fontColor($r('app.color.lgy'))
               Button('重新加载')
                 .fontSize(14)
-                .fontColor($r('app.color.text_on_accent'))
-                .backgroundColor($r('app.color.brand'))
+                .fontColor($r('app.color.on_og'))
+                .backgroundColor($r('app.color.og'))
                 .borderRadius(18)
                 .padding({ left: 24, right: 24 })
                 .height(36)
                 .margin({ top: 16 })
                 .onClick(() => {
-                  this.repo.clearPrefix('pagedFeed', this.searchPrefix());
-                  this.shownPages.clear();
+                                    this.shownPages.clear();
                   this.loadPage(this.currentPage);
                 })
             }
@@ -347,10 +812,10 @@ struct SearchPage {
             Column() {
               SymbolGlyph($r('sys.symbol.magnifyingglass'))
                 .fontSize(48)
-                .fontColor([$r('app.color.text_disabled')])
+                .fontColor([$r('app.color.fg_disabled')])
               Text('未找到相关漫画')
                 .fontSize(16)
-                .fontColor($r('app.color.text_tertiary'))
+                .fontColor($r('app.color.lgy'))
                 .margin({ top: 12 })
             }
             .width('100%')
@@ -362,12 +827,12 @@ struct SearchPage {
               Row() {
                 Text('+标签 包含 · -标签 排除 · 纯数字直达 ID')
                   .fontSize(12)
-                  .fontColor($r('app.color.text_tertiary'))
+                  .fontColor($r('app.color.lgy'))
                   .layoutWeight(1)
 
                 Text('示例【+全彩 +人妻】')
                   .fontSize(12)
-                  .fontColor($r('app.color.text_tertiary'))
+                  .fontColor($r('app.color.lgy'))
               }
               .width('100%')
               .padding({
@@ -383,13 +848,13 @@ struct SearchPage {
                     Text('搜索历史')
                       .fontSize(16)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor($r('app.color.text_primary'))
+                      .fontColor($r('app.color.fg'))
                     Blank()
                     if (this.historyEditMode) {
                       Text('取消')
                         .fontSize(14)
                         .fontWeight(FontWeight.Medium)
-                        .fontColor($r('app.color.text_secondary'))
+                        .fontColor($r('app.color.gy'))
                         .padding({
                           left: 6,
                           right: 6,
@@ -401,7 +866,7 @@ struct SearchPage {
                         })
                       SymbolGlyph($r('sys.symbol.trash'))
                         .fontSize(20)
-                        .fontColor([$r('app.color.text_tertiary')])
+                        .fontColor([$r('app.color.lgy')])
                         .padding(6)
                         .onClick(() => {
                           if (this.cache) {
@@ -413,7 +878,7 @@ struct SearchPage {
                     } else {
                       Text('清空')
                         .fontSize(13)
-                        .fontColor($r('app.color.text_tertiary'))
+                        .fontColor($r('app.color.lgy'))
                         .padding({
                           left: 8,
                           right: 8,
@@ -478,10 +943,10 @@ struct SearchPage {
                 Column() {
                   SymbolGlyph($r('sys.symbol.magnifyingglass'))
                     .fontSize(48)
-                    .fontColor([$r('app.color.text_disabled')])
+                    .fontColor([$r('app.color.fg_disabled')])
                   Text('输入关键词搜索漫画')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_disabled'))
+                    .fontColor($r('app.color.fg_disabled'))
                     .margin({ top: 12 })
                 }
                 .width('100%')
@@ -509,7 +974,7 @@ struct SearchPage {
               onPageChange: (page: number) => {
                 this.goToPage(page);
               },
-              columnsTemplate: this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr',
+              columnsTemplate: this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr 1fr',
               columnsGap: 10,
               rowsGap: 10,
               contentLeft: 12,
@@ -527,49 +992,48 @@ struct SearchPage {
             }
             .width('100%')
           }
+          .onRefreshing(() => {
+            // 滑动模式用触顶/触底加载相邻页；下拉刷新会替换列表，与连续列表冲突
+            if (this.scrollMode) {
+              this.isRefreshing = false;
+              return;
+            }
+            this.pullRefresh();
+          })
           .width('100%')
-          .height('100%')
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.None)
-          // 顶栏已在内容里；只给底部导航留内容偏移
-          .contentEndOffset(this.bottomSafeHeight + 16)
-          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-          .onReachStart(() => {
-            if (!this.scrollMode) {
-              return;
-            }
-            let prev = this.loadedMinPage - 1;
-            if (!this.isLoadingEdge && !this.isSearching && prev >= 1) {
-              this.isLoadingEdge = true;
-              this.shiftOnCountChange = true;
-              this.loadPage(prev, false)
-                .finally(() => {
-                  this.isLoadingEdge = false;
-                  this.shiftOnCountChange = false;
-                });
-            }
-          })
-          .onDidScroll(() => {
-            this.scrollAtEnd = this.resultScroller.isAtEnd();
-          })
-          .onReachEnd(() => {
-            if (!this.scrollMode) {
-              return;
-            }
-            this.scrollAtEnd = true;
-            this.loadMoreTrigger++;
-          })
         }
-        .onRefreshing(() => {
-          // 滑动模式用触顶/触底加载相邻页；下拉刷新会替换列表，与连续列表冲突
-          if (this.scrollMode) {
-            this.isRefreshing = false;
-            return;
-          }
-          this.pullRefresh();
-        })
         .width('100%')
-        .height('100%')
+      }
+      .width('100%')
+      .height('100%')
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.None)
+      .contentEndOffset(this.bottomSafeHeight + 16)
+      .onReachStart(() => {
+        if (!this.scrollMode) {
+          return;
+        }
+        let prev = this.loadedMinPage - 1;
+        if (!this.isLoadingEdge && !this.isSearching && prev >= 1) {
+          this.isLoadingEdge = true;
+          this.shiftOnCountChange = true;
+          this.loadPage(prev, false)
+            .finally(() => {
+              this.isLoadingEdge = false;
+              this.shiftOnCountChange = false;
+            });
+        }
+      })
+      .onDidScroll(() => {
+        this.scrollAtEnd = this.resultScroller.isAtEnd();
+      })
+      .onReachEnd(() => {
+        if (!this.scrollMode) {
+          return;
+        }
+        this.scrollAtEnd = true;
+        this.loadMoreTrigger++;
+      })
 
         // 搜索态常驻侧栏：上一页 / 排序 / 页码 / 下一页，方向跟随智感握姿
         if (this.hasSearched && this.keyword.trim().length > 0
@@ -615,7 +1079,7 @@ struct SearchPage {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor($r('app.color.bg_card'))
+      .backgroundColor($r('app.color.white'))
       .bindSheet(this.showFilterSheet!!, this.FilterSheetBuilder(), {
         height: SheetSize.FIT_CONTENT,
         dragBar: true,
@@ -632,18 +1096,103 @@ struct SearchPage {
     })
     .onBackPressed(() => this.onBackPress())
   }
+  */
 
-  // NavDestination 标准入口：参数与数据加载移入 onReady
-  private async onPageReady(ctx: NavDestinationContext): Promise<void> {
-    this.cache = await CacheManager.getInstance();
-    this.searchHistory = this.cache.getSearchHistory();
-    await this.refreshHistoryPages();
-    let params = ctx.pathInfo.param as Record<string, string> | null;
-    if (params && params.keyword) {
-      this.keyword = params.keyword;
-      // 断点直接就是 pageN
-      let targetPage = this.cache.loadSearchAnchor(this.keyword.trim());
-      this.doSearch(true, targetPage > 0 ? targetPage : 1);
+  @Builder
+  RadioIndicator() {
+    Stack() {
+      Circle({ width: 16, height: 16 })
+        .fillOpacity(0)
+        .stroke($r('app.color.on_og'))
+        .strokeWidth(2)
+
+      Circle({ width: 10, height: 10 })
+        .fill($r('app.color.on_og'))
+    }
+  }
+
+  @Builder
+  SearchOption(label: Resource, value: string, group: string, selected: boolean, onTap: () => void) {
+    Row({ space: 4 }) {
+      Radio({
+        value: value,
+        group: group,
+        indicatorType: RadioIndicatorType.CUSTOM,
+        indicatorBuilder: this.RadioIndicator
+      })
+        .checked(selected)
+        .width(18)
+        .height(18)
+        .radioStyle({
+          checkedBackgroundColor: Color.Transparent,
+          uncheckedBorderColor: $r('app.color.on_og')
+        })
+        .onChange((isChecked: boolean) => {
+          if (isChecked) {
+            onTap();
+          }
+        })
+
+      Text(label)
+        .fontSize(12)
+        .fontColor($r('app.color.on_og'))
+        .onClick(onTap)
+    }
+    .padding({
+      left: 0,
+      right: 8,
+      top: 2,
+      bottom: 2
+    })
+  }
+
+  private searchTypeLabel(value: string): Resource {
+    if (value === 'work') {
+      return $r('app.string.search_search_type_work');
+    }
+    if (value === 'author') {
+      return $r('app.string.search_search_type_author');
+    }
+    if (value === 'tag') {
+      return $r('app.string.search_search_type_tag');
+    }
+    if (value === 'character') {
+      return $r('app.string.search_search_type_character');
+    }
+    return $r('app.string.search_search_type_site');
+  }
+
+  private applySearchCategory(value: number): void {
+    if (this.searchCategory === value) {
+      return;
+    }
+    this.searchCategory = value;
+  }
+
+  private applySearchType(value: string): void {
+    if (this.searchType === value) {
+      return;
+    }
+    this.searchType = value;
+    // 官方写入 sessionStorage，等价落到本地配置
+    if (this.cache) {
+      this.cache.setSearchType(value);
+    }
+    if (this.hasSearched && this.keyword.trim().length > 0) {
+      this.shownPages.clear();
+      this.clearPages();
+      this.currentPage = 1;
+      this.totalCount = 0;
+      this.totalPages = 1;
+      this.doSearch(false, 1);
+    }
+  }
+
+  /** 关闭当前自定义弹窗（openCustomDialog 返回的 dialogId） */
+  private closeDialog(): void {
+    if (this.dialogId >= 0) {
+      this.getUIContext().getPromptAction().closeCustomDialog(this.dialogId);
+      this.dialogId = -1;
     }
   }
 
@@ -654,64 +1203,50 @@ struct SearchPage {
     // 重进页面：清掉 sp 范围，进入当前页时必然与 -1 不同，立即刷新列表
     if (this.hasSearched && this.keyword.trim().length > 0
       && !/^\d+$/.test(this.keyword.trim()) && !this.isSearching) {
-      this.repo.clearPrefix('pagedFeed', this.searchPrefix());
       this.shownPages.clear();
       await this.loadPage(this.currentPage);
     }
   }
 
-  /** 从缓存里把每个历史关键词的绝对索引与 total 读出来 */
-  private async refreshHistoryPages(): Promise<void> {
-    let anchors = new Map<string, number>();
-    let totals = new Map<string, number>();
-    let pageCounts = new Map<string, number>();
-    if (this.cache) {
-      for (let kw of this.searchHistory) {
-        let page = this.cache.loadSearchAnchor(kw);
-        if (page > 0) {
-          anchors.set(kw, page);
-        }
-        let feed = await AlbumDao.loadFeed(this.searchServerKey(kw, 1));
-        if (feed.total > 0) {
-          totals.set(kw, feed.total);
-          let firstPageCount = feed.sections.length > 0 ? feed.sections[0].albums.length : 0;
-          if (firstPageCount > 0) {
-            pageCounts.set(kw, Math.ceil(feed.total / firstPageCount));
-          }
-        }
-      }
+  private openSearchHelp(): void {
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: () => {
+        this.HelpDialogContent();
+      },
+      autoCancel: true,
+      alignment: DialogAlignment.Center
+    }).then((id: number) => {
+      this.dialogId = id;
+    });
+  }
+
+  /** 官方排序：居中 Dialog，选中即时生效并关闭 */
+  private openSortDialog(): void {
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: () => {
+        this.SortDialogContent();
+      },
+      autoCancel: true,
+      alignment: DialogAlignment.Center
+    }).then((id: number) => {
+      this.dialogId = id;
+    });
+  }
+
+  // NavDestination 标准入口：参数与数据加载移入 onReady
+  private async onPageReady(ctx: NavDestinationContext): Promise<void> {
+    this.cache = await CacheManager.getInstance();
+    this.searchHistory = this.cache.getSearchHistory();
+    this.searchType = this.cache.getSearchType();
+    this.loadHotTags();
+    this.loadRandomRecommends();
+    let params = ctx.pathInfo.param as Record<string, string> | null;
+    if (params && params.keyword) {
+      this.keyword = params.keyword;
+      // 断点直接就是 pageN
+      let targetPage = this.cache.loadSearchAnchor(this.keyword.trim());
+      this.doSearch(true, targetPage > 0 ? targetPage : 1);
     }
-    this.historyAnchors = anchors;
-    this.historyTotals = totals;
-    this.historyPageCounts = pageCounts;
-  }
-
-  /** 历史项显示：pageN / 总页数 */
-  private historyPageText(kw: string): string {
-    let page = this.historyAnchors.get(kw);
-    if (page === undefined || page <= 0) {
-      return '';
-    }
-    let pages = this.historyPageCounts.get(kw) ?? 0;
-    return pages > 0 ? `${page}/${pages}` : `${page}`;
-  }
-
-  /** 仓储快照（JmAlbumInfo）→ 搜索页卡片模型，封面 URL 在这一层生成 */
-  private toViewModels(snapshot: MoreFeedSnapshot): AlbumViewModel[] {
-    let albums: AlbumViewModel[] = [];
-    for (let album of snapshot.albums) {
-      albums.push(AlbumViewModel.fromJmAlbumInfo(album,
-        this.apiService.coverSource(album.id, '_3x4', album.image)));
-    }
-    return albums;
-  }
-
-  private searchServerKey(kw: string, serverPage: number): string {
-    return PagedFeedKey.search(kw, this.filterOrder, 'site', '', '', serverPage);
-  }
-
-  private searchPrefix(): string {
-    return PagedFeedKey.searchPrefix(this.keyword.trim(), this.filterOrder, 'site', '', '');
   }
 
   /** 写入某一页：有则替换，无则插入。翻页 / 触顶 / 触底 / 跳转 / 刷新共用此入口。 */
@@ -751,7 +1286,6 @@ struct SearchPage {
     if (!this.hasSearched) {
       return;
     }
-    this.repo.clearPrefix('pagedFeed', this.searchPrefix());
     this.shownPages.clear();
     this.clearPages();
     this.currentPage = 1;
@@ -794,73 +1328,6 @@ struct SearchPage {
     return this.albums.length;
   }
 
-  /**
-   * 通过 DataRepository 读一个服务端页：调用方只给 key，不问本地有没有、不碰网络。
-   * Refresh 会立即返回本地并后台下载；订阅回调负责把新数据增量同步到 UI。
-   */
-  private async readServerPage(
-    kw: string,
-    serverPage: number,
-    policy: DataPolicy
-  ): Promise<MoreFeedSnapshot | null> {
-    let key = PagedFeedKey.search(kw, this.filterOrder, 'site', '', '', serverPage);
-    let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed', key, policy);
-    if (snapshot !== null) {
-      // 同一个 key 只订阅一次，避免刷新回调被重复触发
-      if (!this.subscribedKeys.has(key)) {
-        this.subscribedKeys.add(key);
-        this.repo.subscribe('pagedFeed', key, () => {
-          if (this.hasSearched) {
-            this.reloadFromLocal();
-          }
-        });
-      }
-      if (serverPage === 1 && snapshot.albums.length > 0
-        && snapshot.total > snapshot.albums.length) {
-        this.actualPageSize = snapshot.albums.length;
-      }
-    }
-    return snapshot;
-  }
-
-  private openPageJumpDialog(): void {
-    this.pageJumpDialog = new CustomDialogController({
-      builder: PageJumpDialog({
-        currentPage: this.currentPage,
-        totalPages: this.totalPages,
-        onJump: (page: number) => {
-          this.goToPage(page);
-        }
-      }),
-      autoCancel: true,
-      alignment: DialogAlignment.Center,
-      customStyle: true
-    });
-    this.pageJumpDialog.open();
-  }
-
-  /** 后台刷新完成后：只替换当前 pageN 那一组，不动其它页 */
-  private reloadFromLocal(): void {
-    let kw = this.keyword.trim();
-    if (kw.length === 0) return;
-    let snapshot = this.repoCache(this.searchServerKey(kw, this.currentPage));
-    if (snapshot === null || snapshot.albums.length === 0) {
-      return;
-    }
-    let albums = this.toViewModels(snapshot);
-    this.upsertPage(this.currentPage, albums);
-    if (snapshot.total > 0) {
-      this.totalCount = snapshot.total;
-      if (this.actualPageSize <= 0) {
-        this.actualPageSize = albums.length;
-      }
-      if (this.actualPageSize > 0) {
-        this.totalPages = Math.max(1, Math.ceil(snapshot.total / this.actualPageSize));
-      }
-    }
-    this.resultLoaded = true;
-  }
-
   private showToast(message: string): void {
     ErrorCenter.toast(message);
   }
@@ -873,23 +1340,15 @@ struct SearchPage {
     this.onAlbumClick(album);
   };
 
-  /** 从 repo 的内存缓存取快照（同步，刷新回调里用） */
-  private repoCache(key: string): MoreFeedSnapshot | null {
-    return this.repo.peek<MoreFeedSnapshot>('pagedFeed', key);
-  }
-
-  onBack(): void {
-    if (this.hasSearched) {
-      this.hasSearched = false;
-      this.clearPages();
-      this.resultLoaded = false;
-      this.currentPage = 1;
-      this.totalCount = 0;
-      this.totalPages = 1;
-      this.filterOrder = 'mr';
-      this.historyEditMode = false;
-    } else {
-      navPop();
+  /** 官方 hot_tags：热门成人主题，只取一次，失败不影响搜索 */
+  private async loadHotTags(): Promise<void> {
+    try {
+      let resp = await this.apiService.hot_tags();
+      if (resp.code === 200 && resp.data) {
+        this.hotTags = resp.data as Object as string[];
+      }
+    } catch (err) {
+      console.error(`[SearchPage] hot_tags failed: ${JSON.stringify(err)}`);
     }
   }
 
@@ -907,21 +1366,97 @@ struct SearchPage {
     // 断点直接记录 pageN
     if (this.cache && kw.length > 0 && !/^\d+$/.test(kw)) {
       this.cache.saveSearchAnchor(kw, target);
-      this.historyAnchors = new Map<string, number>(this.historyAnchors.set(kw, target));
-      if (latestTotal > 0) {
-        this.historyTotals = new Map<string, number>(this.historyTotals.set(kw, latestTotal));
-      }
     }
     if (latestTotal > 0) {
       this.totalCount = latestTotal;
       if (this.actualPageSize > 0) {
         let pages = Math.max(1, Math.ceil(latestTotal / this.actualPageSize));
         this.totalPages = pages;
-        this.historyPageCounts = new Map<string, number>(this.historyPageCounts.set(kw, pages));
       } else {
         this.totalPages = Math.max(this.totalPages, target);
       }
     }
+  }
+
+  /** 官方 random_recommend：搜索记录下方的随机推荐 */
+  private async loadRandomRecommends(): Promise<void> {
+    try {
+      let resp = await this.apiService.recommend();
+      if (resp.code === 200 && resp.data) {
+        let raws = resp.data as Object as RespJmAlbumInfo[];
+        let list: AlbumViewModel[] = [];
+        for (let raw of raws) {
+          let info = respToJmAlbumInfo(raw);
+          list.push(AlbumViewModel.fromJmAlbumInfo(info,
+            this.apiService.coverSource(info.id, '_3x4', info.image)));
+        }
+        this.randomRecommends = list;
+      }
+    } catch (err) {
+      console.error(`[SearchPage] random_recommend failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  /** 补下一页：预加载与触底兜底共用，带并发锁 */
+  private loadNextPage(): void {
+    if (!this.scrollMode || this.isLoadingEdge || this.isSearching || this.loadMoreLocked) {
+      return;
+    }
+    let next = this.loadedMaxPage + 1;
+    if (next > this.totalPages) {
+      return;
+    }
+    this.isLoadingEdge = true;
+    this.loadMoreLocked = true;
+    this.loadPage(next, false)
+      .finally(() => {
+        this.isLoadingEdge = false;
+        this.loadMoreLocked = false;
+      });
+  }
+
+  /** 拉一个服务端搜索页（列表不落库） */
+  private async fetchSearchPage(kw: string, serverPage: number, force: boolean = false): Promise<SearchPageData> {
+    let key = DataResource.feedSearch(kw, this.filterOrder, this.searchType,
+      this.filterYear, this.filterMonth, serverPage);
+    let result = await this.repo.get<AlbumPage>(key,
+      force ? DataPolicy.RefreshBlocking : DataPolicy.LoadIfMissing);
+    if (result === null) {
+      return { albums: [], total: -1 } as SearchPageData;
+    }
+    let albums: AlbumViewModel[] = [];
+    for (let raw of result.list) {
+      let info = respToJmAlbumInfo(raw);
+      albums.push(AlbumViewModel.fromJmAlbumInfo(info,
+        this.apiService.coverSource(info.id, '_3x4', info.image)));
+    }
+    return { albums: albums, total: result.total } as SearchPageData;
+  }
+
+  private goToPage(page: number): void {
+    let target = Math.max(1, Math.min(this.totalPages, page));
+    console.info(`[SearchPage] goToPage page=${page}, target=${target}, current=${this.currentPage}, ` +
+      `scrollMode=${this.scrollMode}, isSearching=${this.isSearching}`);
+    if (target === this.currentPage || this.isSearching) {
+      return;
+    }
+    if (this.scrollMode) {
+      // 滑动模式是连续列表：跳转即重置起点，避免列表出现断层
+      this.clearPages();
+    }
+    this.loadPage(target);
+  }
+
+  private applyFilter(order: string): void {
+    if (this.filterOrder === order) {
+      return;
+    }
+    this.filterOrder = order;
+    this.actualPageSize = 0;
+    this.totalCount = 0;
+    this.totalPages = 1;
+    this.clearPages();
+    this.doSearch(false, 1);
   }
 
   /**
@@ -951,12 +1486,11 @@ struct SearchPage {
     this.currentPage = target;
 
     let tStart = Date.now();
-    let policy = this.shownPages.has(target) ? DataPolicy.LoadIfMissing : DataPolicy.Refresh;
-    let snapshot = await this.readServerPage(kw, target, policy);
-    let albums = snapshot !== null ? this.toViewModels(snapshot) : [];
+    let pageData = await this.fetchSearchPage(kw, target, !this.shownPages.has(target));
+    let albums = pageData.albums;
     let latestTotal = this.totalCount;
-    if (snapshot !== null && snapshot.total > latestTotal) {
-      latestTotal = snapshot.total;
+    if (pageData.total > latestTotal) {
+      latestTotal = pageData.total;
     }
     if (albums.length > 0) {
       if (target === 1 && this.actualPageSize <= 0) {
@@ -976,25 +1510,7 @@ struct SearchPage {
       `count=${albums.length}`);
   }
 
-  /** 补下一页：预加载与触底兜底共用，带并发锁 */
-  private loadNextPage(): void {
-    if (!this.scrollMode || this.isLoadingEdge || this.isSearching || this.loadMoreLocked) {
-      return;
-    }
-    let next = this.loadedMaxPage + 1;
-    if (next > this.totalPages) {
-      return;
-    }
-    this.isLoadingEdge = true;
-    this.loadMoreLocked = true;
-    this.loadPage(next, false)
-      .finally(() => {
-        this.isLoadingEdge = false;
-        this.loadMoreLocked = false;
-      });
-  }
-
-  /** 下拉刷新：对当前页强制联网刷新 */
+  /** 下拉刷新：官方 onRefresh → 回到第 1 页重新拉取（两种分页模式一致） */
   private async pullRefresh(): Promise<void> {
     let kw = this.keyword.trim();
     if (this.isPulling || !this.hasSearched || kw.length === 0 || /^\d+$/.test(kw)) {
@@ -1003,10 +1519,13 @@ struct SearchPage {
     }
     this.isPulling = true;
     try {
-      // 下拉刷新：强制重新下载当前 pageN
-      this.repo.clearPrefix('pagedFeed', this.searchPrefix());
+      // 官方 Me(false,true,1,0)：重置到第 1 页并强制重新下载
       this.shownPages.clear();
-      await this.loadPage(this.currentPage > 0 ? this.currentPage : 1);
+      this.clearPages();
+      this.currentPage = 1;
+      this.totalCount = 0;
+      this.totalPages = 1;
+      await this.loadPage(1);
       if (this.searchFailed) {
         this.showToast('刷新失败，已保留本地内容');
       }
@@ -1016,35 +1535,44 @@ struct SearchPage {
     }
   }
 
-  private goToPage(page: number): void {
-    let target = Math.max(1, Math.min(this.totalPages, page));
-    console.info(`[SearchPage] goToPage page=${page}, target=${target}, current=${this.currentPage}, ` +
-      `scrollMode=${this.scrollMode}, isSearching=${this.isSearching}`);
-    if (target === this.currentPage || this.isSearching) {
-      return;
+  /** 官方年份列表：今年往前到 2017 */
+  private yearOptions(): number[] {
+    let current = new Date().getFullYear();
+    let years: number[] = [];
+    for (let y = current; y >= 2017; y--) {
+      years.push(y);
     }
-    if (this.scrollMode) {
-      // 滑动模式是连续列表：跳转即重置起点，避免列表出现断层
-      this.clearPages();
-    }
-    this.loadPage(target);
+    return years;
   }
 
-  private applyFilter(order: string): void {
-    this.showFilterSheet = false;
-    if (this.filterOrder === order) {
-      return;
+  /** 官方年份下拉：全部年份 + 2017..今年（倒序），系统菜单 */
+  private yearMenuItems(): MenuElement[] {
+    let items: MenuElement[] = [{
+      value: $r('app.string.search_all_years'),
+      action: () => this.applyDateFilter('', this.filterMonth)
+    } as MenuElement];
+    for (let year of this.yearOptions()) {
+      items.push({
+        value: `${year}`,
+        action: () => this.applyDateFilter(`${year}`, this.filterMonth)
+      } as MenuElement);
     }
-    this.filterOrder = order;
-    this.actualPageSize = 0;
-    this.totalCount = 0;
-    this.totalPages = 1;
-    this.clearPages();
-    this.doSearch(false, 1);
+    return items;
   }
 
-  private searchGridColumns(): number {
-    return this.isTablet ? 4 : 2;
+  /** 官方月份下拉：全部月份 + 1..12，系统菜单 */
+  private monthMenuItems(): MenuElement[] {
+    let items: MenuElement[] = [{
+      value: $r('app.string.search_all_months'),
+      action: () => this.applyDateFilter(this.filterYear, '')
+    } as MenuElement];
+    for (let month = 1; month <= 12; month++) {
+      items.push({
+        value: `${month}`,
+        action: () => this.applyDateFilter(this.filterYear, `${month}`)
+      } as MenuElement);
+    }
+    return items;
   }
 
   private searchCardWidth(): number {
@@ -1058,395 +1586,209 @@ struct SearchPage {
     return this.searchCardWidth() / 0.72;
   }
 
-  @Builder
-  FilterIconButton() {
-    Stack() {
-      SymbolGlyph($r('sys.symbol.gearshape'))
-        .fontSize(20)
-        .fontColor([$r('app.color.text_primary')])
+  /** 官方切换年/月立即重查第 1 页 */
+  private applyDateFilter(year: string, month: string): void {
+    if (this.filterYear === year && this.filterMonth === month) {
+      return;
     }
-    .width(40)
-    .height(40)
-    .borderRadius(20)
-    .backgroundColor($r('app.color.overlay_bg'))
-    .border(HAIRLINE_BORDER)
-    .onClick(() => {
-      this.showFilterSheet = true;
-    })
+    this.filterYear = year;
+    this.filterMonth = month;
+    if (this.hasSearched && this.keyword.trim().length > 0) {
+      this.shownPages.clear();
+      this.actualPageSize = 0;
+      this.totalCount = 0;
+      this.totalPages = 1;
+      this.clearPages();
+      this.doSearch(false, 1);
+    }
+  }
+
+  private searchGridColumns(): number {
+    return this.isTablet ? 4 : 3;
   }
 
 }
 
 /**
- * 搜索筛选半模态面板（独立组件自持草稿态，规避 bindSheet 一次性快照不刷新坑）
+ * 排序弹窗：对齐官方 MuiPaper —— 宽 90%、grey900 纸面、白字、4 列网格、右上角关闭
  */
 @Component
-struct SearchFilterSheet {
-  initialOrder: string = 'mr';
-  initialScrollMode: boolean = false;
-  onConfirm: (order: string, scrollMode: boolean) => void = () => {
+struct SortDialog {
+  initialOrder: string = '';
+  onPick: (order: string) => void = () => {
   };
   onClose: () => void = () => {
   };
 
-  @State draftOrder: string = 'mr';
-  /** false = 翻页模式，true = 滑动模式 */
-  @State draftScrollMode: boolean = false;
-
-  aboutToAppear(): void {
-    this.draftOrder = this.initialOrder || 'mr';
-    this.draftScrollMode = this.initialScrollMode;
+  @Builder
+  SortOption(value: string) {
+    Text(orderLabel(value))
+      .fontSize(14)
+      .fontColor(this.initialOrder === value
+        ? $r('app.color.on_og') : $r('app.color.fg'))
+      .textAlign(TextAlign.Center)
+      .layoutWeight(1)
+      .padding({ top: 12, bottom: 12 })
+      .borderRadius(4)
+      .border({ width: 1, color: $r('app.color.og') })
+      .backgroundColor(this.initialOrder === value ? $r('app.color.og') : Color.Transparent)
+      .onClick(() => this.onPick(value))
   }
 
   build() {
     Column() {
+      // DialogTitle：p-2，标题居中；关闭按钮绝对定位 right:8 top:8
+      Stack({ alignContent: Alignment.Center }) {
+        Text($r('app.string.cat_sort_sort_by'))
+          .fontSize(17)
+          .fontColor($r('app.color.fg'))
+          .width('100%')
+          .textAlign(TextAlign.Center)
+
+        Row() {
+          Blank()
+
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(18)
+            .fontColor([$r('app.color.lgy')])
+            .onClick(() => this.onClose())
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .height(48)
+      .padding({
+        left: 8,
+        right: 8,
+        top: 8,
+        bottom: 8
+      })
+
+      // DialogContent dividers
+      Divider()
+        .color($r('app.color.tgy'))
+
+      Column({ space: 16 }) {
+        ForEach(this.rows(), (row: string[], index: number) => {
+          Row({ space: 16 }) {
+            ForEach(row, (value: string) => {
+              this.SortOption(value)
+            }, (value: string) => value)
+
+            ForEach(this.fillers(row.length), (i: number) => {
+              Blank()
+                .layoutWeight(1)
+            }, (i: number) => `fill_${index}_${i}`)
+          }
+          .width('100%')
+        }, (row: string[], index: number) => `row_${index}`)
+      }
+      .width('100%')
+      .padding(8)
+    }
+    .width('90%')
+    .backgroundColor(Color.Transparent)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** 官方 grid-cols-4：每 4 个一行 */
+  private rows(): string[][] {
+    let result: string[][] = [];
+    let row: string[] = [];
+    for (let v of SEARCH_ORDER_OPTIONS) {
+      row.push(v);
+      if (row.length === 4) {
+        result.push(row);
+        row = [];
+      }
+    }
+    if (row.length > 0) {
+      result.push(row);
+    }
+    return result;
+  }
+
+  /** 补齐每行到 4 个，保证末行选项不被拉伸 */
+  private fillers(count: number): number[] {
+    let list: number[] = [];
+    for (let i = count; i < 4; i++) {
+      list.push(i);
+    }
+    return list;
+  }
+}
+
+/**
+ * 搜索语法帮助弹窗，对齐官方“搜索的最佳姿态？”
+ */
+@Component
+struct SearchHelpDialog {
+  onClose: () => void = () => {
+  };
+
+  build() {
+    Column({ space: 8 }) {
       Row() {
-        Blank()
+        Text($r('app.string.search_help_searchBestPosture'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.fg'))
+          .layoutWeight(1)
 
         Stack() {
           SymbolGlyph($r('sys.symbol.xmark'))
             .fontSize(18)
-            .fontColor([$r('app.color.text_secondary')])
+            .fontColor([$r('app.color.gy')])
         }
         .width(32)
         .height(32)
-        .borderRadius(16)
         .onClick(() => this.onClose())
       }
       .width('100%')
-      .margin({ top: 4, bottom: 8 })
 
-      Column({ space: 14 }) {
-        // 分类一：搜索筛选
-        Column({ space: 14 }) {
-          Text('搜索筛选')
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
-            .width('100%')
-
-          Column() {
-            Text('排序方式')
-              .fontSize(14)
-              .fontColor($r('app.color.text_secondary'))
-              .margin({ bottom: 8 })
-            Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(SEARCH_ORDER_OPTIONS, (v: string) => {
-                SearchFilterChip({
-                  label: ORDER_NAME_MAP[v] ?? v,
-                  selected: this.draftOrder === v,
-                  onTap: () => {
-                    this.draftOrder = v;
-                  }
-                })
-              }, (v: string) => v)
-            }
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-        }
+      Text($r('app.string.search_help_includeSearch'))
+        .fontSize(13)
+        .fontColor($r('app.color.gy'))
         .width('100%')
-        .alignItems(HorizontalAlign.Start)
-
-        // 分类二：页面设置
-        Column({ space: 14 }) {
-          Text('页面设置')
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
-            .width('100%')
-
-          Row() {
-            Text('翻页模式')
-              .fontSize(14)
-              .fontColor($r('app.color.text_secondary'))
-            Blank()
-            Row({ space: 2 }) {
-              Text('翻页')
-                .fontSize(12)
-                .fontColor(!this.draftScrollMode
-                  ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
-                .textAlign(TextAlign.Center)
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                .borderRadius(12)
-                .backgroundColor(!this.draftScrollMode
-                  ? $r('app.color.brand') : Color.Transparent)
-                .onClick(() => {
-                  this.draftScrollMode = false;
-                })
-
-              Text('滑动')
-                .fontSize(12)
-                .fontColor(this.draftScrollMode
-                  ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
-                .textAlign(TextAlign.Center)
-                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                .borderRadius(12)
-                .backgroundColor(this.draftScrollMode
-                  ? $r('app.color.brand') : Color.Transparent)
-                .onClick(() => {
-                  this.draftScrollMode = true;
-                })
-            }
-            .padding(2)
-            .borderRadius(14)
-            .backgroundColor($r('app.color.bg_secondary'))
-          }
-          .width('100%')
-
-        }
+      Text($r('app.string.search_help_dreamOfBeingHero'))
+        .fontSize(13)
+        .fontColor($r('app.color.gy'))
         .width('100%')
-        .alignItems(HorizontalAlign.Start)
-      }
-      .width('100%')
-
-      Row({ space: 12 }) {
-        Button('重置')
-          .layoutWeight(1)
-          .height(42)
-          .fontSize(15)
-          .backgroundColor($r('app.color.bg_secondary'))
-          .fontColor($r('app.color.text_primary'))
-          .onClick(() => {
-            this.draftOrder = 'mr';
-            this.draftScrollMode = this.initialScrollMode;
-          })
-
-        Button('确认')
-          .layoutWeight(1)
-          .height(42)
-          .fontSize(15)
-          .backgroundColor($r('app.color.brand'))
-          .fontColor($r('app.color.text_on_accent'))
-          .onClick(() => this.onConfirm(this.draftOrder, this.draftScrollMode))
-      }
-      .width('100%')
-      .margin({ top: 18, bottom: 8 })
-    }
-    .width('100%')
-    .padding({ left: 20, right: 20, top: 8, bottom: 16 })
-    .alignItems(HorizontalAlign.Start)
-  }
-}
-
-/**
- * 搜索历史项：名字上限由容器实测宽度减去角标实测宽度得出。
- * 短名字按内容收紧；长名字在一行内省略，角标始终完整。
- */
-@Component
-struct SearchHistoryChip {
-  label: string = '';
-  badge: string = '';
-  editing: boolean = false;
-  /** 父级 Flex 的可用宽度，由 onAreaChange 实测后传入 */
-  maxWidth: number = 0;
-  onTap: () => void = () => {
-  };
-  onLongPress: () => void = () => {
-  };
-
-  @State private badgeWidth: number = 0;
-
-  /** 父级 Flex 12×2 padding、胶囊 14×2 内边距、4×2 外边距、6 Row 间隙 */
-  private nameMaxWidth(): number {
-    // 首帧尚未测到容器宽度时先按内容显示，避免名字被 0 宽上限隐藏
-    if (this.maxWidth <= 0) return Number.MAX_SAFE_INTEGER;
-    let reserved: number = 12 * 2 + 14 * 2 + 4 * 2 + 6 + this.badgeWidth;
-    return Math.max(0, this.maxWidth - reserved);
-  }
-
-  build() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Row({ space: 6 }) {
-        Text(this.label)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .fontColor($r('app.color.text_secondary'))
-          .fontSize(13)
-          .maxLines(1)
-          .constraintSize({ maxWidth: this.nameMaxWidth() })
-
-        // 上次阅读位置：n/N；实测其宽度，名字上限按它让位
-        if (this.badge.length > 0) {
-          Text(this.badge)
-            .fontSize(9)
-            .fontColor($r('app.color.brand'))
-            .backgroundColor($r('app.color.brand_bg'))
-            .borderRadius(8)
-            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-            .onAreaChange((_oldArea: Area, newArea: Area) => {
-              this.badgeWidth = Number(newArea.width);
-            })
-        }
-      }
-      .backgroundColor($r('app.color.bg_page'))
-      .padding({ top: 7, bottom: 7, left: 14, right: 14 })
-      .borderRadius(999)
-      .border({ width: 0.5, color: $r('sys.color.comp_divider') })
-      .margin(4)
-
-      if (this.editing) {
-        SymbolGlyph($r('sys.symbol.xmark_circle_fill'))
-          .fontSize(14)
-          .fontColor([$r('app.color.text_tertiary')])
-      }
-    }
-    .gesture(
-      LongPressGesture()
-        .onAction(() => this.onLongPress())
-    )
-    .onClick(() => this.onTap())
-  }
-}
-
-/**
- * 筛选 Chip（复刻 PixLume FilterChip 视觉）
- */
-@Component
-struct SearchFilterChip {
-  label: string = '';
-  @Prop selected: boolean = false;
-  @Prop disabled: boolean = false;
-  onTap: () => void = () => {
-  };
-
-  build() {
-    Text(this.label)
-      .fontSize(13)
-      .fontColor(this.selected ? $r('app.color.brand') : $r('app.color.text_primary'))
-      .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-      .borderRadius(12)
-      .backgroundColor(this.selected ? $r('app.color.brand_bg') : $r('app.color.bg_secondary'))
-      .border({
-        width: this.selected ? 1 : 0.5,
-        color: this.selected ? $r('app.color.brand') : $r('sys.color.comp_divider')
-      })
-      .opacity(this.disabled ? 0.45 : 1)
-      .margin({ right: 8, bottom: 8 })
-      .onClick(() => {
-        if (!this.disabled) {
-          this.onTap();
-        }
-      })
-  }
-}
-
-/**
- * 页码跳转弹窗（居中留白卡片，支持快捷页码芯片 + 数字输入直达）
- */
-@CustomDialog
-struct PageJumpDialog {
-  controller?: CustomDialogController;
-  currentPage: number = 1;
-  totalPages: number = 1;
-  onJump: (page: number) => void = () => {
-  };
-
-  @State input: string = '';
-  private quickPages: number[] = [];
-
-  aboutToAppear(): void {
-    this.input = '';
-    let candidates: number[] = [
-      1,
-      this.currentPage - 2,
-      this.currentPage - 1,
-      this.currentPage,
-      this.currentPage + 1,
-      this.currentPage + 2,
-      this.totalPages
-    ];
-    let set = new Set<number>();
-    for (let p of candidates) {
-      if (p >= 1 && p <= this.totalPages) {
-        set.add(p);
-      }
-    }
-    this.quickPages = Array.from(set).sort((a: number, b: number) => a - b);
-  }
-
-  private confirm(): void {
-    let page = parseInt(this.input);
-    if (Number.isNaN(page) || page < 1 || page > this.totalPages) {
-      this.getUIContext().getPromptAction().showToast({
-        message: `请输入 1–${this.totalPages} 之间的页码`,
-        duration: 2000
-      });
-      return;
-    }
-    this.controller?.close();
-    this.onJump(page);
-  }
-
-  build() {
-    Column() {
-      Text('跳转页码')
-        .fontSize(17)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
+      Text($r('app.string.search_help_noSkillsStruggle'))
+        .fontSize(13)
+        .fontColor($r('app.color.gy'))
+        .width('100%')
+      Text($r('app.string.search_help_giveUpAdventurerPath'))
+        .fontSize(13)
+        .fontColor($r('app.color.gy'))
+        .width('100%')
+      Text($r('app.string.search_help_example1'))
+        .fontSize(13)
+        .fontColor($r('app.color.fg'))
+        .width('100%')
+      Text($r('app.string.search_help_example2'))
+        .fontSize(13)
+        .fontColor($r('app.color.fg'))
+        .width('100%')
+      Text($r('app.string.search_help_example3'))
+        .fontSize(13)
+        .fontColor($r('app.color.fg'))
         .width('100%')
 
-      Text(`共 ${this.totalPages} 页，点击快捷页码或输入页码直达`)
-        .fontSize(12)
-        .fontColor($r('app.color.text_tertiary'))
+      Button($r('app.string.search_help_iLearnedIt'))
+        .fontSize(14)
+        .height(40)
         .width('100%')
-        .margin({ top: 6 })
-
-      Flex({ wrap: FlexWrap.Wrap }) {
-        ForEach(this.quickPages, (p: number) => {
-          Text(`${p}`)
-            .fontSize(13)
-            .fontColor(p === this.currentPage ? $r('app.color.text_on_accent') : $r('app.color.text_primary'))
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .borderRadius(12)
-            .backgroundColor(p === this.currentPage ? $r('app.color.brand') : $r('app.color.bg_secondary'))
-            .margin({ right: 8, top: 8 })
-            .onClick(() => {
-              this.controller?.close();
-              this.onJump(p);
-            })
-        }, (p: number) => `qp_${p}`)
-      }
-      .width('100%')
-      .margin({ top: 6 })
-
-      TextInput({ text: this.input, placeholder: `当前第 ${this.currentPage} 页，输入 1–${this.totalPages}` })
-        .type(InputType.Number)
-        .fontSize(15)
-        .height(42)
-        .backgroundColor($r('app.color.bg_secondary'))
-        .borderRadius(10)
-        .margin({ top: 14 })
-        .onChange((v: string) => {
-          this.input = v;
-        })
-        .onSubmit(() => {
-          this.confirm();
-        })
-
-      Row({ space: 10 }) {
-        Button('取消')
-          .layoutWeight(1)
-          .height(40)
-          .fontSize(15)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.bg_secondary'))
-          .onClick(() => this.controller?.close())
-
-        Button('跳转')
-          .layoutWeight(1)
-          .height(40)
-          .fontSize(15)
-          .fontColor($r('app.color.text_on_accent'))
-          .backgroundColor($r('app.color.brand'))
-          .onClick(() => this.confirm())
-      }
-      .width('100%')
-      .margin({ top: 16 })
+        .backgroundColor($r('app.color.og'))
+        .fontColor($r('app.color.on_og'))
+        .borderRadius(20)
+        .margin({ top: 8 })
+        .onClick(() => this.onClose())
     }
     .width('84%')
     .constraintSize({ maxWidth: 380 })
     .padding(20)
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(20)
     .border(HAIRLINE_BORDER)
     .alignItems(HorizontalAlign.Start)

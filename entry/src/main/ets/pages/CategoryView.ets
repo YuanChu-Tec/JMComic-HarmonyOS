@@ -1,7 +1,7 @@
-import { curves, display, uiMaterial } from '@kit.ArkUI';
+import { curves, display, LengthMetrics, uiMaterial } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
-import { getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
+import { getDialogMaterial, getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
 import {
   FavoriteFolderDialog,
@@ -11,7 +11,7 @@ import {
 } from '../components/FavoriteFolderDialog';
 import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
-import { albumToJmAlbumInfo, AlbumViewModel, JmAlbumInfo, respToJmAlbumInfo } from '../models/Album';
+import { AlbumViewModel } from '../models/Album';
 import {
   ComicAlbum,
   COMMENT_MODE_ALL,
@@ -24,48 +24,44 @@ import {
 import { CommentInfoRaw, CommentPageData, FavoriteFolderItem } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
 import { DataPolicy, DataRepository } from '../repository/DataRepository';
-import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
-import { MoreFeedSnapshot } from '../repository/FeedUtil';
-import { PagedFeedKey } from '../repository/PagedFeedProvider';
-import { CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID } from '../repository/CommentPageProvider';
-import {
-  CATEGORY_3D,
-  CATEGORY_ALL,
-  CATEGORY_ANOTHER,
-  CATEGORY_DOUJIN,
-  CATEGORY_DOUJIN_COSPLAY,
-  CATEGORY_ENGLISH_SITE,
-  CATEGORY_HANMAN,
-  CATEGORY_MEIMAN,
-  CATEGORY_NAME_MAP,
-  CATEGORY_SHORT,
-  CATEGORY_SINGLE,
-  MORE_FEED_PREFIX,
-  ORDER_BY_LATEST,
-  ORDER_BY_LIKE,
-  ORDER_DAY_RANKING,
-  ORDER_MONTH_RANKING,
-  ORDER_NAME_MAP,
-  ORDER_WEEK_RANKING,
-  PAGE_SIZE_FAVORITE,
-  SECTION_SOURCE_LATEST,
-  SECTION_SOURCE_PROMOTE,
-} from '../common/Constants';
+import { AlbumPage, CommentPageSnapshot, FORUM_OWNER_ID } from '../repository/ResourceProvider';
+import { DataResource } from '../repository/Resource';
+import { CATEGORY_ALL, ORDER_BY_LATEST, PAGE_SIZE_FAVORITE, } from '../common/Constants';
 import { hdsMaterial, HdsTabs, HdsTabsController } from '@kit.UIDesignKit';
 import { CommentItemComponent } from '../components/CommentItem';
 import { DeviceUtils } from 'common';
 import { AccountManager, ActiveCredentials } from '../services/AccountManager';
 import { CleanupRule, ComicLibrary } from '../services/ComicLibrary';
-import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
-import { AlbumDao } from '../storage/AlbumDao';
 import { JmAlbumCard } from '../components/JmAlbumCard';
+import { CoverInfoView } from '../components/CoverInfoView';
+import { PagedGridList } from '../components/PagedGridList';
 import { navPush } from '../common/NavHelper';
-import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
+import { AlbumDetailParams } from '../common/RouteParams';
 
-interface OrderItem {
-  key: string;
-  label: string;
+class FavoriteTagItem {
+  tag: string = '';
+  updatedAt: string = '';
 }
+
+class SearchKeywordParams {
+  keyword: string = '';
+}
+
+class CategoryBlockItem {
+  title: string = '';
+  content: string[] = [];
+}
+
+class CategoryCatItem {
+  slug: string = '';
+  name: string = '';
+}
+
+class CategoryRankingItem {
+  key: string = '';
+  title: ResourceStr = '';
+}
+
 
 
 // ═══════════════════════════════════════════
@@ -84,65 +80,63 @@ export struct CategoryView {
   @State loadFailed: boolean = false;
   /** 下拉刷新指示器：用户显式拉取，与首屏 isLoading 分开 */
   @State isRefreshing: boolean = false;
+  /** 官方分类页：热门标签 / 我的收藏标签 / catMore 弹窗动态块 */
+  @State hotTagList: string[] = [];
+  /** 官方 /categories 返回的 categories / blocks */
+  @State catListCats: CategoryCatItem[] = [];
+  @State moreBlocks: CategoryBlockItem[] = [];
+  @State favoriteTags: FavoriteTagItem[] = [];
+  @State favoriteExpanded: boolean = true;
+  /** 展开收起动画目标：官方 animate opacity + height, duration 0.3s */
+  @State favoriteHeight: number = 0;
+  @State favoriteOpacity: number = 1;
+  @State loggedIn: boolean = false;
+  @StorageProp('isLoggedIn') @Watch('onLoggedInChanged') storageLoggedIn: boolean = false;
+  /** 列表数据版本：通知 PagedGridList 刷新槽内内容 */
+  @State dataVersion: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
-  /** 切回分类页时递增，按新的 TTL 重新判断 */
-  @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
+  /** 首页查看更多请求切到某个分类（slug），消费后复位为空串 */
+  @StorageProp('categoryJumpSlug') @Watch('onCategoryJumpRequest') categoryJumpSlug: string = '';
   private apiService: ApiService = ApiService.getInstance();
   private repo: DataRepository = DataRepository.getInstance();
   private cache: CacheManager | null = null;
-  /** 本地列表最近一次落库时间，用来判断是否过期 */
-  private localUpdatedAt: number = 0;
-  /** 当前分类+排序在库里的分页前缀：cat:{分类}:{排序}:p */
-  private pagePrefix: string = '';
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
+  /** 更多分类弹窗 id（openCustomDialog 返回） */
+  private moreDialogId: number = -1;
+  /** 弹窗沉浸光感材质（ULTRA_THICK，与图源弹窗一致） */
+  private dialogMaterial: uiMaterial.ImmersiveMaterial | undefined = getDialogMaterial();
   /** 分类 Tab 自己的导航栈 */
-  private isTablet: boolean = (display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels) >= 600;
-
-  // 分类标签数据
-  private categories: string[] = [
-    CATEGORY_ALL,
-    CATEGORY_DOUJIN,
-    CATEGORY_SINGLE,
-    CATEGORY_SHORT,
-    CATEGORY_HANMAN,
-    CATEGORY_MEIMAN,
-    CATEGORY_ANOTHER,
-    CATEGORY_DOUJIN_COSPLAY,
-    CATEGORY_3D,
-    CATEGORY_ENGLISH_SITE,
-  ];
-
-  // 排序选项
-  private orders: OrderItem[] = [
-    { key: ORDER_BY_LATEST, label: ORDER_NAME_MAP[ORDER_BY_LATEST] ?? '最新' } as OrderItem,
-    { key: ORDER_BY_LIKE, label: ORDER_NAME_MAP[ORDER_BY_LIKE] ?? '最多喜欢' } as OrderItem,
-    { key: ORDER_MONTH_RANKING, label: ORDER_NAME_MAP[ORDER_MONTH_RANKING] ?? '月排行' } as OrderItem,
-    { key: ORDER_WEEK_RANKING, label: ORDER_NAME_MAP[ORDER_WEEK_RANKING] ?? '周排行' } as OrderItem,
-    { key: ORDER_DAY_RANKING, label: ORDER_NAME_MAP[ORDER_DAY_RANKING] ?? '日排行' } as OrderItem,
-  ];
+  private screenWidth: number =
+    display.getDefaultDisplaySync().width / display.getDefaultDisplaySync().densityPixels;
+  private isTablet: boolean = this.screenWidth >= 600;
 
   async aboutToAppear(): Promise<void> {
     this.cache = await CacheManager.getInstance();
-    this.rebuildPagePrefix();
+    // 首页查看更多跳分类：Tab 内容延迟挂载时也能消费到待处理的 slug
+    let pendingSlug: string = AppStorage.get<string>('categoryJumpSlug') ?? '';
+    if (pendingSlug.length > 0) {
+      AppStorage.setOrCreate('categoryJumpSlug', '');
+      this.currentCategory = pendingSlug;
+    }
+    this.loggedIn = this.apiService.isLoggedIn();
+    this.loadPopularTags();
+    this.loadCategoryList();
+    this.loadFavoriteTags();
     await this.loadFirstPage();
   }
 
-  async loadAlbums(): Promise<void> {
-    // 是否在加载由调用方（loadMore / tryAutoLoad）判断：这里不能再挡，
-    // 否则首屏进网络分支时 isLoading 已是 true，会被自己拦死
+  async loadAlbums(force: boolean = false): Promise<void> {
     let page = this.currentPage;
-    let pageKey = `${this.pagePrefix}${page}`;
-    // 只有页面上还没有内容（首次启动）才进加载态；换分类 / 排序 / 过期重拉时
-    // 已有内容就静默替换，翻页（page > 1）仍显示底部加载条
+    // 只有页面上还没有内容（首次启动）才进加载态；换分类 / 排序时已有内容静默替换，
+    // 翻页（page > 1）仍显示底部加载条
     this.isLoading = page > 1 || this.albums.length === 0;
     this.loadFailed = false;
     try {
-      // repository 内部决定读本地还是联网：本地有就直接返回，没有才下载落库
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
-        pageKey, DataPolicy.LoadIfMissing);
-      if (snapshot === null) {
-        console.error('[CategoryView] loadAlbums failed: no data');
+      let key = DataResource.feedCategory(this.currentCategory, this.currentOrder, page);
+      let result = await this.repo.get<AlbumPage>(key,
+        force ? DataPolicy.RefreshBlocking : DataPolicy.LoadIfMissing);
+      if (result === null) {
         this.loadFailed = true;
         return;
       }
@@ -150,13 +144,18 @@ export struct CategoryView {
         this.cache.saveLastCategory(this.currentCategory);
         this.cache.saveLastOrder(this.currentOrder);
       }
-      await this.renderFromStore();
-      this.hasMore = snapshot.albums.length >= 20;
-      // 第一页确认空（这个分类确实没有内容）→ 清屏显空态，
-      // 否则「本地读不到不清空」会把上一个分类的列表一直留在屏上
-      if (page === 1 && snapshot.albums.length === 0) {
-        this.albums = [];
+      let albums: AlbumViewModel[] = [];
+      for (let raw of result.list) {
+        albums.push(AlbumViewModel.fromApiInfo(raw,
+          this.apiService.coverSource(raw.id, '_3x4', raw.image ?? '')));
       }
+      if (page === 1) {
+        this.albums = albums;
+      } else {
+        this.albums = this.albums.concat(albums);
+      }
+      this.dataVersion++;
+      this.hasMore = albums.length >= 20;
     } catch (err) {
       console.error('loadAlbums error:', JSON.stringify(err));
       this.loadFailed = true;
@@ -165,77 +164,581 @@ export struct CategoryView {
     }
   }
 
-  /** 首屏：先读库回放，本地缺失或过期才联网 */
-  private async loadFirstPage(): Promise<void> {
-    this.loadFailed = false;
-    let hasLocal = await this.renderFromStore();
-    if (hasLocal && !this.isStale()) {
-      this.isLoading = false;
-      let pages = await AlbumDao.feedPageNumbers(this.pagePrefix);
-      this.currentPage = pages.length > 0 ? pages[pages.length - 1] : 1;
+  /** 首页查看更多：官方 /categories?slug= 等价行为，切到该分类 */
+  onCategoryJumpRequest(): void {
+    let slug: string = AppStorage.get<string>('categoryJumpSlug') ?? '';
+    if (slug.length === 0) {
       return;
     }
-    if (hasLocal) {
-      // 过期：旧分页不再对应这份列表，整批作废后从第一页重拉；
-      // 不清 this.albums：旧内容留在屏上，新数据落库后由 renderFromStore 整体替换
-      await AlbumDao.clearFeedPrefix(this.pagePrefix);
-    }
-    this.currentPage = 1;
-    await this.loadAlbums();
-  }
-
-  /** 本地列表是否过期（间隔与开关都由设置页控制） */
-  private isStale(): boolean {
-    return Date.now() - this.localUpdatedAt > CacheManager.feedTtlMs();
-  }
-
-  onFeedRefreshTick(): void {
-    if (this.isLoading) return;
-    this.loadFirstPage();
-  }
-
-  /** 从库里读出全部分页并渲染 */
-  private async renderFromStore(): Promise<boolean> {
-    let snapshots = await AlbumDao.loadFeedPages(this.pagePrefix);
-    let albums: AlbumViewModel[] = [];
-    this.localUpdatedAt = 0;
-    for (let snapshot of snapshots) {
-      this.localUpdatedAt = Math.max(this.localUpdatedAt, snapshot.updatedAt);
-      if (snapshot.sections.length === 0) continue;
-      for (let album of snapshot.sections[0].albums) {
-        albums.push(AlbumViewModel.fromAlbum(album,
-          this.apiService.coverSource(album.id, '_3x4', album.imageName)));
-      }
-    }
-    // 本地这一批读不到内容时不覆盖屏上列表：切分类 / 排序时旧内容要一直留到新数据落库，
-    // 否则列表被清空，isLoading 的「无内容才进加载态」判据就会成立
-    if (albums.length > 0) {
-      this.albums = albums;
-    }
-    return albums.length > 0;
-  }
-
-  private rebuildPagePrefix(): void {
-    this.pagePrefix = PagedFeedKey.categoryPrefix(this.currentCategory, this.currentOrder);
+    AppStorage.setOrCreate('categoryJumpSlug', '');
+    this.onCategoryChange(slug);
   }
 
   async onCategoryChange(category: string): Promise<void> {
     if (this.currentCategory === category) return;
     this.currentCategory = category;
-    this.currentPage = 1;
     this.hasMore = true;
-    // 不清 albums、不置 isLoading：旧列表留在屏上，新分类落库后整体替换
-    this.rebuildPagePrefix();
+    // 不清 albums、不置 isLoading：旧列表留在屏上，新分类数据回来后整体替换
     await this.loadFirstPage();
+  }
+
+  @Builder
+  MoreCategoryCell(label: ResourceStr, onTap: () => void) {
+    Text(label)
+      .fontSize(14)
+      .fontColor($r('app.color.fg'))
+      .textAlign(TextAlign.Center)
+      .maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .constraintSize({ minWidth: this.cellMinWidth(), maxWidth: this.cellMaxWidth() })
+      .padding({
+        left: 8,
+        right: 8,
+        top: 12,
+        bottom: 12
+      })
+      .border({ width: 1, color: $r('app.color.tgy') })
+      .borderRadius(4)
+      .onClick(onTap)
+  }
+
+  @Builder
+  MoreCategoriesDialogContent() {
+    Column() {
+      // 大标题：透明底，关闭 + 更多分类
+      Row({ space: 8 }) {
+        SymbolGlyph($r('sys.symbol.xmark'))
+          .fontSize(24)
+          .fontColor([$r('app.color.lgy')])
+          .onClick(() => this.closeMoreDialog())
+
+        Text($r('app.string.cat_sort_more_categories'))
+          .fontSize(18)
+          .fontColor($r('app.color.fg'))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .height(56)
+      .padding({ left: 12, right: 12 })
+
+      Scroll() {
+        Column({ space: 12 }) {
+          // 热门成人主题
+          Column() {
+            Text($r('app.string.search_popular_adult_topics'))
+              .fontSize(18)
+              .fontColor($r('app.color.fg'))
+              .width('100%')
+              .textAlign(TextAlign.Start)
+
+            Flex({
+              wrap: FlexWrap.Wrap,
+              space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) }
+            }) {
+              ForEach(this.hotTagList, (tag: string) => {
+                this.MoreCategoryCell(tag, () => {
+                  this.closeMoreDialog();
+                  this.onTagClick(tag);
+                })
+              }, (tag: string) => `h_${tag}`)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({
+            left: 16,
+            right: 16,
+            top: 12,
+            bottom: 12
+          })
+
+          // 更多分类（cat_sort.more_cat[0]）
+          Column() {
+            Text($r('app.string.cat_sort_more_cat_0'))
+              .fontSize(18)
+              .fontColor($r('app.color.fg'))
+              .width('100%')
+              .textAlign(TextAlign.Start)
+
+            Flex({
+              wrap: FlexWrap.Wrap,
+              space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) }
+            }) {
+              ForEach(this.catListCats, (cat: CategoryCatItem) => {
+                this.MoreCategoryCell(cat.name, () => {
+                  this.closeMoreDialog();
+                  this.onCategoryChange(cat.slug);
+                })
+              }, (cat: CategoryCatItem) => `c_${cat.slug}`)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({
+            left: 16,
+            right: 16,
+            top: 12,
+            bottom: 12
+          })
+
+          // 漫画排行榜（cat_sort.more_cat[1]）
+          Column() {
+            Text($r('app.string.cat_sort_more_cat_1'))
+              .fontSize(18)
+              .fontColor($r('app.color.fg'))
+              .width('100%')
+              .textAlign(TextAlign.Start)
+
+            Flex({
+              wrap: FlexWrap.Wrap,
+              space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) }
+            }) {
+              ForEach(this.officialRanking(), (item: CategoryRankingItem) => {
+                this.MoreCategoryCell(item.title, () => {
+                  this.closeMoreDialog();
+                  this.onOrderChange(item.key.length === 0 ? ORDER_BY_LATEST : item.key);
+                })
+              }, (item: CategoryRankingItem) => `o_${item.key}`)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({
+            left: 16,
+            right: 16,
+            top: 12,
+            bottom: 12
+          })
+
+          // 官方 catList.blocks：额外标签分区（共 3 + blocks.length 块）
+          ForEach(this.moreBlocks, (block: CategoryBlockItem) => {
+            Column() {
+              Text(block.title)
+                .fontSize(18)
+                .fontColor($r('app.color.fg'))
+                .width('100%')
+                .textAlign(TextAlign.Start)
+
+              Flex({
+                wrap: FlexWrap.Wrap,
+                space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) }
+              }) {
+                ForEach(block.content, (tag: string) => {
+                  this.MoreCategoryCell(tag, () => {
+                    this.closeMoreDialog();
+                    this.onTagClick(tag);
+                  })
+                }, (tag: string) => `b_${tag}`)
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding({
+              left: 16,
+              right: 16,
+              top: 12,
+              bottom: 12
+            })
+          }, (block: CategoryBlockItem) => block.title)
+        }
+        .width('100%')
+        .padding({ top: 12, bottom: 12 })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Color.Transparent)
+  }
+
+  onMoreCategory(): void {
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: () => {
+        this.MoreCategoriesDialogContent();
+      },
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      width: '90%',
+      height: '70%',
+      cornerRadius: 16,
+      backgroundColor: Color.Transparent,
+      backgroundBlurStyle: BlurStyle.NONE,
+      systemMaterial: this.dialogMaterial
+    }).then((id: number) => {
+      this.moreDialogId = id;
+    });
+  }
+
+  @Builder
+  CategoryCoverItem(album: AlbumViewModel) {
+    CoverInfoView({
+      src: album.coverUrl,
+      viewWidth: '100%',
+      viewHeight: this.coverHeight(),
+      title: album.name,
+      author: album.author,
+      onCoverClick: () => this.onAlbumClick(album),
+      onTitleClick: () => this.onAlbumClick(album)
+    })
+  }
+
+  /** 官方分类行：bg-nbk，分类横向滚动，更多按钮绝对定位固定右侧 */
+  @Builder
+  CategoryBar() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Scroll() {
+        Row() {
+          ForEach(this.catListCats, (cat: CategoryCatItem) => {
+            Text(cat.name)
+              .fontSize(16)
+              .fontColor(this.currentCategory === cat.slug
+                ? $r('app.color.og') : $r('app.color.tgy'))
+              .padding({
+                left: 14,
+                right: 14,
+                top: 10,
+                bottom: 10
+              })
+              .onClick(() => this.onCategoryChange(cat.slug))
+          }, (cat: CategoryCatItem) => cat.slug)
+        }
+      }
+      .width('91.7%')
+      .height(40)
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .padding({ right: 32 })
+
+      // 官方 absolute top-0 right-0，bg-bbk p-1，og 28
+      Column() {
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(28)
+          .fontColor([$r('app.color.og')])
+      }
+      .width(40)
+      .height(40)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor($r('app.color.bbk')) // 官方 bg-bbk
+      .position({ right: 0, top: 0 })
+      .onClick(() => this.onMoreCategory())
+    }
+    .width('100%')
+    .height(40)
+    .backgroundColor($r('app.color.nbk')) // 官方 bg-nbk
+  }
+
+  /** 官方排序行：在分类下方 */
+  @Builder
+  OrderBar() {
+    Scroll() {
+      Row() {
+        ForEach(this.rankingBarItems(), (item: CategoryRankingItem) => {
+          Text(item.title)
+            .fontSize(16)
+            .fontColor((item.key.length === 0
+              ? this.currentOrder === ORDER_BY_LATEST
+              : this.currentOrder === item.key)
+              ? $r('app.color.og') : $r('app.color.tgy'))
+            .padding({
+              left: 14,
+              right: 14,
+              top: 10,
+              bottom: 10
+            })
+            .onClick(() => this.onOrderChange(
+              item.key.length === 0 ? ORDER_BY_LATEST : item.key))
+        }, (item: CategoryRankingItem) => `o_${item.key}`)
+      }
+    }
+    .width('100%')
+    .height(40)
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .backgroundColor($r('app.color.nbk')) // 官方 bg-nbk
+  }
+
+  /** 官方 comic.popular_tags：独立分区，标题在左、标签横向滚动 */
+  @Builder
+  PopularTagsBlock() {
+    Column() {
+      Row({ space: 12 }) {
+        Text($r('app.string.comic_popular_tags'))
+          .fontSize(18)
+          .fontColor($r('app.color.fg'))
+          .width(80)
+
+        Scroll() {
+          Row({ space: 12 }) {
+            ForEach(this.hotTagList, (tag: string) => {
+              Text(tag)
+                .fontSize(16)
+                .fontColor($r('app.color.fg'))
+                .padding({
+                  left: 8,
+                  right: 8,
+                  top: 4,
+                  bottom: 4
+                })
+                .borderRadius(6)
+                .backgroundColor($r('app.color.white'))
+                .border({ width: 1, color: $r('app.color.bk') })
+                .onClick(() => this.onTagClick(tag))
+            }, (tag: string) => tag)
+          }
+        }
+        .layoutWeight(1)
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding(12)
+    .margin({ top: 8, bottom: 8 }) // 官方 my-2，与顶栏和我的收藏分开
+    .backgroundColor($r('app.color.default_bg'))
+  }
+
+  /** 官方 comic.my_favorites：独立分区，未登录显示登录注册按钮 */
+  @Builder
+  MyFavoritesBlock() {
+    Column() {
+      Row() {
+        Text($r('app.string.comic_my_favorites'))
+          .fontSize(18)
+          .fontColor($r('app.color.fg'))
+        Blank()
+        SymbolGlyph(this.favoriteExpanded
+          ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+          .fontSize(24)
+          .fontColor([$r('app.color.og')])
+          .onClick(() => this.toggleFavorites())
+      }
+      .width('100%')
+
+      // 官方 motion.div：animate opacity + height，duration .3
+      Column() {
+        if (this.loggedIn) {
+          Grid() {
+            ForEach(this.favoriteTags, (item: FavoriteTagItem) => {
+              GridItem() {
+                Column({ space: 4 }) {
+                  Text(`#${item.tag}`)
+                    .fontSize(16)
+                    .fontColor($r('app.color.fg'))
+                    .textAlign(TextAlign.Center)
+                    .width('100%')
+                    .padding(4)
+                    .borderRadius(6)
+                    .backgroundColor($r('app.color.white'))
+                    .border({ width: 1, color: $r('app.color.bk') })
+                    .onClick(() => this.onTagClick(item.tag))
+
+                  Text(item.updatedAt)
+                    .fontSize(14)
+                    .fontColor($r('app.color.gy'))
+                }
+                .width('100%')
+              }
+            }, (item: FavoriteTagItem) => item.tag)
+          }
+          .columnsTemplate('1fr 1fr 1fr 1fr')
+          .columnsGap(8)
+          .rowsGap(8)
+          .width('100%')
+        } else {
+          Row() {
+            Button($r('app.string.login_login_register'), { type: ButtonType.Normal })
+              .fontSize(16)
+              .fontColor($r('app.color.on_og'))
+              .backgroundColor($r('app.color.og'))
+              .border({ width: 2, color: $r('app.color.stone_600') })
+              .borderRadius(6)
+              .padding({
+                left: 16,
+                right: 16,
+                top: 8,
+                bottom: 8
+              })
+              .onClick(() => navPush('LoginPage'))
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+        }
+      }
+      .width('100%')
+      .height(this.favoriteHeight)
+      .opacity(this.favoriteOpacity)
+      .clip(true)
+    }
+    .width('100%')
+    .padding(16)
+    .backgroundColor($r('app.color.default_bg'))
+  }
+
+  build() {
+    Column() {
+      // 顶部固定区（对齐官方 sticky top-0）：分类行 / 排序行 / 热门标签 / 我的收藏
+      Column() {
+        this.CategoryBar()
+        this.OrderBar()
+        this.PopularTagsBlock()
+        this.MyFavoritesBlock()
+      }
+      .width('100%')
+
+      // 只有下面的列表滚动
+      Refresh({ refreshing: $$this.isRefreshing }) {
+        Scroll() {
+          Column() {
+
+            if (this.albums.length === 0 && this.isLoading) {
+              Column() {
+                LoadingProgress()
+                  .width(40)
+                  .height(40)
+                  .color($r('app.color.og'))
+                Text($r('app.string.comic_loading'))
+                  .fontSize(14)
+                  .fontColor($r('app.color.gy'))
+                  .margin({ top: 12 })
+              }
+              .width('100%')
+              .padding({ top: 60, bottom: 60 })
+              .justifyContent(FlexAlign.Center)
+            } else if (this.albums.length === 0 && this.loadFailed) {
+              Column() {
+                Text('加载失败')
+                  .fontSize(16)
+                  .fontColor($r('app.color.gy'))
+                Button('重新加载')
+                  .fontSize(14)
+                  .fontColor($r('app.color.on_og'))
+                  .backgroundColor($r('app.color.og'))
+                  .borderRadius(18)
+                  .padding({ left: 24, right: 24 })
+                  .height(36)
+                  .margin({ top: 16 })
+                  .onClick(() => this.loadAlbums())
+              }
+              .width('100%')
+              .padding({ top: 60, bottom: 60 })
+              .justifyContent(FlexAlign.Center)
+            } else if (this.albums.length === 0) {
+              Column() {
+                Text('暂无数据')
+                  .fontSize(16)
+                  .fontColor($r('app.color.gy'))
+              }
+              .width('100%')
+              .padding({ top: 60, bottom: 60 })
+              .justifyContent(FlexAlign.Center)
+            } else {
+              Column() {
+                PagedGridList({
+                  itemCount: this.albums.length,
+                  dataVersion: this.dataVersion,
+                  useOwnScroll: false,
+                  scrollMode: true,
+                  columnsTemplate: this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr 1fr',
+                  columnsGap: 8,
+                  rowsGap: 8,
+                  contentLeft: 8,
+                  contentRight: 8,
+                  contentTop: 8,
+                  contentBottom: 8,
+                  itemBuilder: (index: number) => {
+                    this.CategoryCoverItem(this.albums[index])
+                  },
+                  keyBuilder: (index: number) => `${this.albums[index].id}`
+                })
+
+                // 加载更多失败时给出重试入口
+                if (this.loadFailed) {
+                  Row() {
+                    Text('加载失败')
+                      .fontSize(13)
+                      .fontColor($r('app.color.gy'))
+                    Text('重新加载')
+                      .fontSize(13)
+                      .fontColor($r('app.color.og'))
+                      .margin({ left: 12 })
+                  }
+                  .width('100%')
+                  .height(48)
+                  .justifyContent(FlexAlign.Center)
+                  .onClick(() => this.loadAlbums())
+                } else if (this.isLoading) {
+                  Row() {
+                    LoadingProgress()
+                      .width(20)
+                      .height(20)
+                      .color($r('app.color.og'))
+                    Text($r('app.string.comic_loading'))
+                      .fontSize(13)
+                      .fontColor($r('app.color.gy'))
+                      .margin({ left: 8 })
+                  }
+                  .width('100%')
+                  .height(48)
+                  .justifyContent(FlexAlign.Center)
+                }
+              }
+              .width('100%')
+              .margin({ top: 12, bottom: 12 }) // 官方 my-3
+              .backgroundColor($r('app.color.white'))
+            }
+          }
+          .width('100%')
+          .padding({ bottom: this.bottomSafeHeight + 100 })
+        }
+        .width('100%')
+        .height('100%')
+        .align(Alignment.Top)
+        .scrollBar(BarState.Off)
+        .onReachEnd(() => this.loadMore())
+      }
+      .onRefreshing(() => {
+        this.pullRefresh();
+      })
+      .layoutWeight(1)
+      .width('100%')
+      .backgroundColor($r('app.color.white'))
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.default_bg'))
+  }
+
+  /** 3 列（平板 4 列）封面高度，与官方 p-2 / gap-2 及 0.72 封面比例一致 */
+  private coverHeight(): number {
+    let columns = this.isTablet ? 4 : 3;
+    return (this.screenWidth - 16 - 8 * (columns - 1)) / columns / 0.72;
+  }
+
+  /** 官方 comic.popular_tags：与搜索页同源的 hot_tags */
+  private async loadPopularTags(): Promise<void> {
+    try {
+      let resp = await this.apiService.hot_tags();
+      if (resp.code === 200 && resp.data) {
+        this.hotTagList = resp.data as Object as string[];
+      }
+    } catch (err) {
+      console.error(`[CategoryView] hot_tags failed: ${JSON.stringify(err)}`);
+    }
   }
 
   async onOrderChange(order: string): Promise<void> {
     if (this.currentOrder === order) return;
     this.currentOrder = order;
-    this.currentPage = 1;
     this.hasMore = true;
     // 同上：排序切换也走替换式，避免整页闪成加载态
-    this.rebuildPagePrefix();
     await this.loadFirstPage();
   }
 
@@ -245,38 +748,24 @@ export struct CategoryView {
     this.loadAlbums();
   }
 
-  /**
-   * 下拉刷新：当前分类 / 排序从第一页重拉。
-   * 不走 TTL、不看自动刷新开关，这是用户的显式动作。
-   * 与首页同款：旧内容留在屏上，落库后再由 renderFromStore 整体替换，
-   * 中间不置 isLoading、不清 albums，避免拉取期间整页闪成加载态。
-   */
-  private async pullRefresh(): Promise<void> {
-    if (this.isPulling) {
-      this.isRefreshing = false;
-      return;
+  /** 官方 47271.nu() 的 5 项排行榜：最新 / 最多爱心 / 总排名 / 月排名 / 周排名 */
+  private officialRanking(): CategoryRankingItem[] {
+    let items: CategoryRankingItem[] = [];
+    let keys: string[] = ['', 'tf', 'mv', 'mv_m', 'mp_w'];
+    let labels: ResourceStr[] = [
+      $r('app.string.cat_sort_latest'),
+      $r('app.string.cat_sort_mostHearts'),
+      $r('app.string.cat_sort_totalRanking'),
+      $r('app.string.cat_sort_monthlyRanking'),
+      $r('app.string.cat_sort_weeklyRanking')
+    ];
+    for (let i = 0; i < keys.length; i++) {
+      let rank: CategoryRankingItem = new CategoryRankingItem();
+      rank.key = keys[i];
+      rank.title = labels[i];
+      items.push(rank);
     }
-    this.isPulling = true;
-    try {
-      // 旧分页不再对应这份列表，整批作废后只重拉第一页
-      await AlbumDao.clearFeedPrefix(this.pagePrefix);
-      this.repo.clearPrefix('pagedFeed', this.pagePrefix);
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
-        `${this.pagePrefix}1`, DataPolicy.RefreshBlocking);
-      if (snapshot === null) {
-        ErrorCenter.toast('刷新失败，已保留本地内容');
-        return;
-      }
-      this.currentPage = 1;
-      this.hasMore = snapshot.albums.length >= 20;
-      await this.renderFromStore();
-    } catch (err) {
-      console.error('[CategoryView] pull refresh error:', JSON.stringify(err));
-      ErrorCenter.toast('刷新失败，已保留本地内容');
-    } finally {
-      this.isPulling = false;
-      this.isRefreshing = false;
-    }
+    return items;
   }
 
   buildAvatarUrl(): string {
@@ -293,243 +782,176 @@ export struct CategoryView {
   // 注：原 onSearch/onLogin/onFavorites 为无调用的死代码（onFavorites 指向不存在的
   // pages/FavoritePage），随 router 迁移一并删除。
 
-  onMoreCategory(): void {
-    navPush('SearchPage');
-  }
-
-  build() {
-    Stack() {
-      // ── 漫画列表（全屏滚动） ──
-      Column() {
-        // ── 漫画列表 (瀑布流) ──
-        if (this.albums.length === 0 && this.isLoading) {
-          Column() {
-            LoadingProgress()
-              .width(40)
-              .height(40)
-              .color($r('app.color.brand'))
-            Text('加载中...')
-              .fontSize(14)
-              .fontColor($r('app.color.text_tertiary'))
-              .margin({ top: 12 })
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-        } else if (this.albums.length === 0 && this.loadFailed) {
-          Column() {
-            Text('加载失败')
-              .fontSize(16)
-              .fontColor($r('app.color.text_tertiary'))
-            Button('重新加载')
-              .fontSize(14)
-              .fontColor($r('app.color.text_on_accent'))
-              .backgroundColor($r('app.color.brand'))
-              .borderRadius(18)
-              .padding({ left: 24, right: 24 })
-              .height(36)
-              .margin({ top: 16 })
-              .onClick(() => this.loadAlbums())
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-        } else if (this.albums.length === 0) {
-          Column() {
-            Text('暂无数据')
-              .fontSize(16)
-              .fontColor($r('app.color.text_tertiary'))
-          }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-        } else {
-          Refresh({ refreshing: $$this.isRefreshing }) {
-          Scroll() {
-            Column() {
-              Grid() {
-                ForEach(this.albums, (album: AlbumViewModel, index: number) => {
-                  GridItem() {
-                    this.AlbumCard(album)
-                  }
-                  .onClick(() => this.onAlbumClick(album))
-                })
-              }
-              .columnsTemplate(this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr')
-              .columnsGap(10)
-              .rowsGap(10)
-              .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-
-              // 加载更多失败时给出重试入口
-              if (this.loadFailed) {
-                Row() {
-                  Text('加载失败')
-                    .fontSize(13)
-                    .fontColor($r('app.color.text_tertiary'))
-                  Text('重新加载')
-                    .fontSize(13)
-                    .fontColor($r('app.color.brand'))
-                    .margin({ left: 12 })
-                }
-                .width('100%')
-                .height(48)
-                .justifyContent(FlexAlign.Center)
-                .onClick(() => this.loadAlbums())
-              } else if (this.isLoading) {
-                Row() {
-                  LoadingProgress()
-                    .width(20)
-                    .height(20)
-                    .color($r('app.color.brand'))
-                  Text('加载中...')
-                    .fontSize(13)
-                    .fontColor($r('app.color.text_tertiary'))
-                    .margin({ left: 8 })
-                }
-                .width('100%')
-                .height(48)
-                .justifyContent(FlexAlign.Center)
-              }
-            }
-            .width('100%')
-            // 内容尾部留白：视口撑满全屏（延伸到悬浮 TabBar/导航条背后），由内容垫高避让
-            .padding({ bottom: this.bottomSafeHeight + 100 })
-          }
-          .width('100%')
-          .height('100%')
-          // 结果只有一行时内容不足一屏，Scroll 会垂直居中，这里显式顶部对齐
-          .align(Alignment.Top)
-          .scrollBar(BarState.Off)
-          // 浮层高度约 86vp，列表首行保持 38vp 间距
-          .padding({ top: 124 })
-          .onReachEnd(() => this.loadMore())
-          }
-          .onRefreshing(() => {
-            this.pullRefresh();
-          })
-          .width('100%')
-          .height('100%')
-        }
+  /** 官方 /categories 的 categories / blocks，供 catMore 弹窗使用 */
+  private async loadCategoryList(): Promise<void> {
+    try {
+      let resp = await this.apiService.categoriesList({});
+      if (resp.code !== 200 || !resp.data) {
+        return;
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor($r('app.color.bg_card'))
-
-      // ── 浮层：排序 + 分类标签（毛玻璃） ──
-      Column() {
-        // ── 排序选择器 ──
-        Row() {
-          ForEach(this.orders, (item: OrderItem) => {
-            Text(item.label)
-              .fontSize(13)
-              .fontColor(this.currentOrder === item.key ? $r('app.color.brand') : $r('app.color.text_secondary'))
-              .fontWeight(this.currentOrder === item.key ? FontWeight.Bold : FontWeight.Normal)
-              .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-              .backgroundColor(this.currentOrder === item.key ? $r('app.color.brand_bg') : $r('app.color.bg_page'))
-              .borderRadius(14)
-              .margin({ right: 8 })
-              .onClick(() => this.onOrderChange(item.key))
-          })
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-
-        // ── 分类标签 (横向滚动) ──
-        Scroll() {
-          Row() {
-            ForEach(this.categories, (cat: string) => {
-              Text(CATEGORY_NAME_MAP[cat] ?? cat)
-                .fontSize(14)
-                .fontColor(this.currentCategory === cat ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
-                .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-                .backgroundColor(this.currentCategory === cat ? $r('app.color.brand') : $r('app.color.bg_page'))
-                .borderRadius(16)
-                .margin({ right: 8 })
-                .onClick(() => this.onCategoryChange(cat))
-            })
-
-            // 查看更多
-            SymbolGlyph($r('sys.symbol.chevron_right'))
-              .fontSize(18)
-              .fontColor([$r('app.color.text_secondary')])
-              .padding({ left: 10, right: 10, top: 7, bottom: 7 })
-              .backgroundColor($r('app.color.bg_page'))
-              .borderRadius(16)
-              .onClick(() => this.onMoreCategory())
+      let raw: Record<string, Object> = resp.data as Record<string, Object>;
+      let cats: Object | undefined = raw['categories'];
+      if (cats !== undefined && Array.isArray(cats)) {
+        let items: CategoryCatItem[] = [];
+        for (let item of cats as Record<string, Object>[]) {
+          let cat: CategoryCatItem = new CategoryCatItem();
+          cat.slug = typeof item['slug'] === 'string' ? item['slug'] : '';
+          cat.name = typeof item['name'] === 'string' ? item['name'] : '';
+          if (cat.slug.length > 0 && cat.name.length > 0) {
+            items.push(cat);
           }
-          .padding({ left: 16, right: 16, top: 0, bottom: 8 })
         }
-        .width('100%')
-        .scrollable(ScrollDirection.Horizontal)
-        .scrollBar(BarState.Off)
-        .height(52)
+        this.catListCats = items;
       }
-      // 内容区已由 Navigation 标题栏排布，浮层从内容区顶部开始
-      .position({ x: 0, y: 0 })
-      .width('100%')
-      .padding({ top: 4 })
-      .backgroundColor($r('app.color.overlay_bg'))
-      .backdropBlur(20)
-      .zIndex(10)
+      let list: Object | undefined = raw['blocks'];
+      if (list === undefined || !Array.isArray(list)) {
+        return;
+      }
+      let blocks: CategoryBlockItem[] = [];
+      for (let item of list as Record<string, Object>[]) {
+        let title: string = typeof item['title'] === 'string' ? item['title'] : '';
+        let content: Object | undefined = item['content'];
+        if (title.length === 0 || content === undefined || !Array.isArray(content)) {
+          continue;
+        }
+        let block: CategoryBlockItem = new CategoryBlockItem();
+        block.title = title;
+        block.content = content as string[];
+        blocks.push(block);
+      }
+      this.moreBlocks = blocks;
+    } catch (err) {
+      console.error(`[CategoryView] categories list failed: ${JSON.stringify(err)}`);
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor($r('app.color.bg_card'))
   }
 
-  @Builder
-  AlbumCard(album: AlbumViewModel) {
-    Column() {
-      // 封面图
-      Image(album.coverUrl)
-        .width('100%')
-        .aspectRatio(0.72)
-        .objectFit(ImageFit.Cover)
-        .borderRadius({ topLeft: 8, topRight: 8 })
-        .backgroundColor($r('app.color.bg_secondary'))
-
-      // 信息区
-      Column() {
-        Text(album.name)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .lineHeight(18)
-          .constraintSize({ minHeight: 36 })
-          .align(Alignment.Top)
-
-        Row() {
-          Text(album.author)
-            .fontSize(11)
-            .fontColor($r('app.color.text_tertiary'))
-            .layoutWeight(1)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-          if (album.totalViews && album.totalViews !== '0') {
-            Text(`${album.totalViews} 次`)
-              .fontSize(10)
-              .fontColor($r('app.color.text_disabled'))
-          }
-        }
-        .width('100%')
-        .margin({ top: 4 })
-      }
-      .width('100%')
-      .padding({ left: 8, right: 8, top: 6, bottom: 8 })
-      .alignItems(HorizontalAlign.Start)
+  /** 官方 comic.my_favorites：tags_favorite 返回收藏标签与更新时间 */
+  private async loadFavoriteTags(): Promise<void> {
+    if (!this.loggedIn) {
+      this.favoriteTags = [];
+      this.syncFavoriteHeight();
+      return;
     }
-    .width('100%')
-    .backgroundColor($r('app.color.bg_card'))
-    .borderRadius(8)
-    .shadow({
-      radius: 4,
-      color: $r('app.color.scrim'),
-      offsetX: 0,
-      offsetY: 2
-    })
+    try {
+      let resp = await this.apiService.tagsFavoriteList({});
+      if (resp.code !== 200 || !resp.data) {
+        return;
+      }
+      let raw: Object = resp.data as Object;
+      let list: Record<string, string>[] = [];
+      if (Array.isArray(raw)) {
+        list = raw as Record<string, string>[];
+      } else {
+        let inner: Object | undefined = (raw as Record<string, Object>)['list'];
+        if (inner !== undefined && Array.isArray(inner)) {
+          list = inner as Record<string, string>[];
+        }
+      }
+      let tags: FavoriteTagItem[] = [];
+      for (let item of list) {
+        let tag: string = item['tag'] ?? '';
+        if (tag.length === 0) {
+          continue;
+        }
+        let fav: FavoriteTagItem = new FavoriteTagItem();
+        fav.tag = tag;
+        fav.updatedAt = item['updated_at'] ?? '';
+        tags.push(fav);
+      }
+      this.favoriteTags = tags;
+    } catch (err) {
+      console.error(`[CategoryView] tags_favorite failed: ${JSON.stringify(err)}`);
+    } finally {
+      this.syncFavoriteHeight();
+    }
   }
+
+  /** 官方 grid-cols-4 每行高度：#tag(约 36) + 4 + 日期(约 20)，行距 8，块上边距 8 */
+  private favoriteContentHeight(): number {
+    if (!this.loggedIn) {
+      return 48; // 登录按钮 36 + 上边距 12
+    }
+    if (this.favoriteTags.length === 0) {
+      return 0; // 官方无收藏标签时不占位
+    }
+    let rows: number = Math.ceil(this.favoriteTags.length / 4);
+    return rows * 60 + (rows - 1) * 8 + 8;
+  }
+
+  private syncFavoriteHeight(): void {
+    this.favoriteHeight = this.favoriteExpanded ? this.favoriteContentHeight() : 0;
+    this.favoriteOpacity = this.favoriteExpanded ? 1 : 0;
+  }
+
+  private toggleFavorites(): void {
+    this.getUIContext().animateTo({ duration: 300, curve: Curve.EaseInOut }, () => {
+      this.favoriteExpanded = !this.favoriteExpanded;
+      this.syncFavoriteHeight();
+    });
+  }
+
+  private onLoggedInChanged(): void {
+    this.loggedIn = this.storageLoggedIn;
+    this.loadFavoriteTags();
+  }
+
+  private onTagClick(tag: string): void {
+    let params: SearchKeywordParams = new SearchKeywordParams();
+    params.keyword = tag;
+    navPush('SearchPage', params);
+  }
+
+  /** 首屏 / 切分类 / 切排序：从第一页重新拉取（列表不再落库） */
+  private async loadFirstPage(): Promise<void> {
+    this.loadFailed = false;
+    this.currentPage = 1;
+    await this.loadAlbums();
+  }
+
+  /** 下拉刷新：当前分类 / 排序从第一页重拉（列表不落库） */
+  private async pullRefresh(): Promise<void> {
+    if (this.isPulling) {
+      this.isRefreshing = false;
+      return;
+    }
+    this.isPulling = true;
+    try {
+      this.loadPopularTags();
+      this.loadCategoryList();
+      this.loadFavoriteTags();
+      this.currentPage = 1;
+      await this.loadAlbums(true);
+    } catch (err) {
+      console.error('[CategoryView] pull refresh error:', JSON.stringify(err));
+      ErrorCenter.toast('刷新失败，已保留本地内容');
+    } finally {
+      this.isPulling = false;
+      this.isRefreshing = false;
+    }
+  }
+
+  /** 官方 catMore：全屏弹窗而非页面 */
+  private closeMoreDialog(): void {
+    if (this.moreDialogId >= 0) {
+      this.getUIContext().getPromptAction().closeCustomDialog(this.moreDialogId);
+      this.moreDialogId = -1;
+    }
+  }
+
+  /** 选项框宽度上下限：最窄约原单格宽（留 4vp 余量保证 4 个可同行），最宽整行 */
+  private cellMinWidth(): number {
+    return (this.screenWidth * 0.9 - 32 - 24) / 4 - 4;
+  }
+
+  private cellMaxWidth(): number {
+    return this.screenWidth * 0.9 - 32;
+  }
+
+  /** 官方："" === slug 时显示 N.ranking 全部，否则 slice(0,-1) */
+  private rankingBarItems(): CategoryRankingItem[] {
+    let items: CategoryRankingItem[] = this.officialRanking();
+    return this.currentCategory === CATEGORY_ALL ? items : items.slice(0, -1);
+  }
+
 }
 

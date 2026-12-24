@@ -1,7 +1,7 @@
-import { JmAlbumInfo } from "../models/Album";
-import { ApiService } from "../network/ApiService";
-import { navPush } from "../common/NavHelper";
-import { AlbumDetailParams } from "../common/RouteParams";
+import { JmAlbumInfo } from '../models/Album';
+import { ApiService } from '../network/ApiService';
+import { navPush } from '../common/NavHelper';
+import { AlbumDetailParams } from '../common/RouteParams';
 
 @Component
 export struct JmAlbumCard {
@@ -35,14 +35,14 @@ export struct JmAlbumCard {
         .aspectRatio(0.75) // 封面 3:4，宽度变化时高度自动跟随
         .objectFit(ImageFit.Cover)
         .borderRadius(8)
-        .backgroundColor($r('app.color.bg_secondary'))
+        .backgroundColor($r('app.color.page_alt'))
         .onError((error) => {
           console.warn(`[JmAlbumCard] load cover failed: ${JSON.stringify(error)}`);
         })
 
       Text(this.cardInfo.name)
         .fontSize(12)
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .maxLines(2)
         .lineHeight(16)

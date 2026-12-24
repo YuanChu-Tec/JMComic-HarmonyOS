@@ -151,12 +151,12 @@ export struct FavoriteFolderDialog {
       Text(this.dialogTitle())
         .fontSize(17)
         .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
         .width('100%')
 
       Text(this.dialogDesc())
         .fontSize(12)
-        .fontColor($r('app.color.text_tertiary'))
+        .fontColor($r('app.color.lgy'))
         .width('100%')
         .margin({ top: 6 })
 
@@ -168,11 +168,11 @@ export struct FavoriteFolderDialog {
         .width('100%')
         .height(42)
         .borderRadius(10)
-        .backgroundColor($r('app.color.bg_secondary'))
+        .backgroundColor($r('app.color.page_alt'))
         .margin({ top: 14 })
-        .fontColor($r('app.color.text_primary'))
-        .selectedOptionFontColor($r('app.color.brand'))
-        .optionFontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
+        .selectedOptionFontColor($r('app.color.og'))
+        .optionFontColor($r('app.color.fg'))
         .onSelect((index: number) => {
           this.selectedIndex = index;
         })
@@ -182,10 +182,10 @@ export struct FavoriteFolderDialog {
         Row({ space: 4 }) {
           SymbolGlyph($r('sys.symbol.plus'))
             .fontSize(14)
-            .fontColor([$r('app.color.brand')])
+            .fontColor([$r('app.color.og')])
           Text('新建文件夹')
             .fontSize(13)
-            .fontColor($r('app.color.brand'))
+            .fontColor($r('app.color.og'))
         }
         .padding({ top: 10, bottom: 2 })
         .onClick(() => {
@@ -197,7 +197,7 @@ export struct FavoriteFolderDialog {
             .maxLength(20)
             .fontSize(14)
             .height(38)
-            .backgroundColor($r('app.color.bg_card'))
+            .backgroundColor($r('app.color.white'))
             .borderRadius(8)
             .onChange((val: string) => {
               this.newFolderName = val;
@@ -208,8 +208,8 @@ export struct FavoriteFolderDialog {
               .layoutWeight(1)
               .height(34)
               .fontSize(13)
-              .fontColor($r('app.color.text_secondary'))
-              .backgroundColor($r('app.color.bg_card'))
+              .fontColor($r('app.color.gy'))
+              .backgroundColor($r('app.color.white'))
               .onClick(() => {
                 this.showCreateInput = false;
                 this.newFolderName = '';
@@ -219,8 +219,8 @@ export struct FavoriteFolderDialog {
               .layoutWeight(1)
               .height(34)
               .fontSize(13)
-              .fontColor($r('app.color.text_on_accent'))
-              .backgroundColor($r('app.color.brand'))
+              .fontColor($r('app.color.on_og'))
+              .backgroundColor($r('app.color.og'))
               .enabled(!this.creatingFolder)
               .onClick(() => this.onCreateFolder())
           }
@@ -228,7 +228,7 @@ export struct FavoriteFolderDialog {
         }
         .width('100%')
         .padding(10)
-        .backgroundColor($r('app.color.bg_secondary'))
+        .backgroundColor($r('app.color.page_alt'))
         .borderRadius(10)
         .margin({ top: 10 })
       }
@@ -238,16 +238,16 @@ export struct FavoriteFolderDialog {
           .layoutWeight(1)
           .height(40)
           .fontSize(15)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.bg_secondary'))
+          .fontColor($r('app.color.gy'))
+          .backgroundColor($r('app.color.page_alt'))
           .onClick(() => this.controller?.close())
 
         Button(this.mode === 'collect' && this.alreadyFavorited ? '移动到此夹' : '确定')
           .layoutWeight(1)
           .height(40)
           .fontSize(15)
-          .fontColor($r('app.color.text_on_accent'))
-          .backgroundColor($r('app.color.brand'))
+          .fontColor($r('app.color.on_og'))
+          .backgroundColor($r('app.color.og'))
           .onClick(() => {
             let fid = this.optionFids[this.selectedIndex] ?? '0';
             let label = this.currentLabel();
@@ -264,7 +264,7 @@ export struct FavoriteFolderDialog {
           .height(38)
           .fontSize(14)
           .fontColor('#FF5A5F')
-          .backgroundColor($r('app.color.brand_bg'))
+          .backgroundColor($r('app.color.warm_100'))
           .margin({ top: 10 })
           .onClick(() => {
             this.controller?.close();
@@ -275,7 +275,7 @@ export struct FavoriteFolderDialog {
     .width('84%')
     .constraintSize({ maxWidth: 380 })
     .padding(20)
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(20)
     .border(HAIRLINE_BORDER)
     .alignItems(HorizontalAlign.Start)
@@ -408,13 +408,13 @@ export struct FavoriteFolderManageDialog {
         Text('管理收藏夹')
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
+          .fontColor($r('app.color.fg'))
           .layoutWeight(1)
 
         Stack() {
           SymbolGlyph($r('sys.symbol.xmark'))
             .fontSize(18)
-            .fontColor([$r('app.color.text_secondary')])
+            .fontColor([$r('app.color.gy')])
         }
         .width(32)
         .height(32)
@@ -429,7 +429,7 @@ export struct FavoriteFolderManageDialog {
           .fontSize(14)
           .height(38)
           .layoutWeight(1)
-          .backgroundColor($r('app.color.bg_secondary'))
+          .backgroundColor($r('app.color.page_alt'))
           .borderRadius(8)
           .onChange((v: string) => {
             this.newName = v;
@@ -438,8 +438,8 @@ export struct FavoriteFolderManageDialog {
         Button('新建')
           .height(38)
           .fontSize(14)
-          .fontColor($r('app.color.text_on_accent'))
-          .backgroundColor($r('app.color.brand'))
+          .fontColor($r('app.color.on_og'))
+          .backgroundColor($r('app.color.og'))
           .enabled(!this.busy)
           .onClick(() => this.onAdd())
       }
@@ -449,7 +449,7 @@ export struct FavoriteFolderManageDialog {
       if (this.folderList.length === 0) {
         Text('暂无自定义收藏夹')
           .fontSize(13)
-          .fontColor($r('app.color.text_tertiary'))
+          .fontColor($r('app.color.lgy'))
           .width('100%')
           .textAlign(TextAlign.Center)
           .padding({ top: 24, bottom: 20 })
@@ -464,7 +464,7 @@ export struct FavoriteFolderManageDialog {
                     .fontSize(14)
                     .height(36)
                     .layoutWeight(1)
-                    .backgroundColor($r('app.color.bg_card'))
+                    .backgroundColor($r('app.color.white'))
                     .borderRadius(8)
                     .onChange((v: string) => {
                       this.editingName = v;
@@ -472,13 +472,13 @@ export struct FavoriteFolderManageDialog {
 
                   Text('保存')
                     .fontSize(13)
-                    .fontColor($r('app.color.brand'))
+                    .fontColor($r('app.color.og'))
                     .padding({ left: 6, right: 6, top: 6, bottom: 6 })
                     .onClick(() => this.onSaveRename(folder.FID))
 
                   Text('取消')
                     .fontSize(13)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .padding({ left: 4, right: 4, top: 6, bottom: 6 })
                     .onClick(() => {
                       this.editingFid = '';
@@ -487,20 +487,20 @@ export struct FavoriteFolderManageDialog {
                 }
                 .width('100%')
                 .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-                .backgroundColor($r('app.color.bg_secondary'))
+                .backgroundColor($r('app.color.page_alt'))
                 .borderRadius(10)
               } else {
                 Row() {
                   Text(folder.name)
                     .fontSize(14)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
 
                   Text('重命名')
                     .fontSize(13)
-                    .fontColor($r('app.color.brand'))
+                    .fontColor($r('app.color.og'))
                     .padding({ left: 8, right: 8, top: 4, bottom: 4 })
                     .onClick(() => {
                       this.editingFid = folder.FID;
@@ -515,7 +515,7 @@ export struct FavoriteFolderManageDialog {
                 }
                 .width('100%')
                 .padding({ left: 12, right: 10, top: 10, bottom: 10 })
-                .backgroundColor($r('app.color.bg_secondary'))
+                .backgroundColor($r('app.color.page_alt'))
                 .borderRadius(10)
               }
             }, (folder: FavoriteFolderItem) => `${folder.FID}|${folder.name}|${this.editingFid === folder.FID ? 1 : 0}`)
@@ -531,7 +531,7 @@ export struct FavoriteFolderManageDialog {
     .width('84%')
     .constraintSize({ maxWidth: 380 })
     .padding(20)
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(20)
     .border(HAIRLINE_BORDER)
     .alignItems(HorizontalAlign.Start)

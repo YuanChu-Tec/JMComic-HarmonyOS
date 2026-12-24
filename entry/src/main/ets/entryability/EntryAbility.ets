@@ -6,10 +6,9 @@ import { ThemeManager } from '../utils/ThemeManager';
 import { RELEASES_PAGE_URL, UpdateManager } from '../services/UpdateManager';
 import { CacheManager } from '../services/CacheManager';
 import { DataRepository } from '../repository/DataRepository';
-import { HomeFeedProvider } from '../repository/HomeFeedProvider';
-import { PagedFeedProvider } from '../repository/PagedFeedProvider';
-import { AlbumDetailProvider } from '../repository/AlbumDetailProvider';
-import { CommentPageProvider } from '../repository/CommentPageProvider';
+import { ResourceProvider } from '../repository/ResourceProvider';
+import { AlbumDao } from '../storage/AlbumDao';
+import { MemoryCache } from '../services/MemoryCache';
 
 const DOMAIN = 0x0000;
 
@@ -18,12 +17,13 @@ export default class EntryAbility extends UIAbility {
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
     // 窗口内容未加载时页面里的 getContext() 是 undefined，服务层统一从 AppStorage 取这个实例
     AppStorage.setOrCreate('abilityContext', this.context);
-    // 注册数据提供者：页面统一通过 DataRepository 读数据
-    let repo = DataRepository.getInstance();
-    repo.register(new HomeFeedProvider());
-    repo.register(new PagedFeedProvider());
-    repo.register(new AlbumDetailProvider());
-    repo.register(new CommentPageProvider());
+    // 注册实体型数据提供者：漫画详情与评论页（列表不再经过这里）
+    // 注册唯一的数据提供者：页面只通过 DataRepository.get(key, policy) 取数
+    DataRepository.getInstance().register(new ResourceProvider());
+    // 落库后通知统一内存层失效对应实体，避免 DAO 反向依赖缓存
+    AlbumDao.onAlbumChanged = (albumId: number): void => {
+      MemoryCache.getInstance().invalidateAlbums([albumId]);
+    };
   }
 
   onConfigurationUpdate(config: Configuration): void {

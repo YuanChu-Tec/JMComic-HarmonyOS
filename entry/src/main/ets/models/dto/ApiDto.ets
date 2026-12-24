@@ -11,6 +11,9 @@
 export interface JmPromoteSection {
   id?: string | number;
   type?: string;
+
+  /** category_id 类型分区对应的分类 slug（官方 /categories?slug=） */
+  slug?: string;
   title: string;
   content: RespJmAlbumInfo[];
 }

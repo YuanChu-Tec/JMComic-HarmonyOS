@@ -1,180 +1,1120 @@
 {
   "color": [
     {
-      "name": "start_window_background",
-      "value": "#000000"
+      "name": "og",
+      "value": "#FF7B00"
     },
     {
-      "name": "bg_page",
-      "value": "#141414"
+      "name": "og_active",
+      "value": "#FF480C"
     },
     {
-      "name": "bg_page_transparent",
-      "value": "#00141414"
+      "name": "og_light",
+      "value": "#FDBA74"
     },
     {
-      "name": "bg_page_alt",
-      "value": "#171717"
+      "name": "gy",
+      "value": "#757575"
     },
     {
-      "name": "bg_card",
-      "value": "#1E1E1E"
+      "name": "lgy",
+      "value": "#9F9E9E"
     },
     {
-      "name": "bg_card_alt",
+      "name": "tgy",
+      "value": "#D1D1D1"
+    },
+    {
+      "name": "bbk",
       "value": "#232323"
     },
     {
-      "name": "bg_secondary",
-      "value": "#2A2A2A"
+      "name": "grey_100",
+      "value": "#F5F5F5"
     },
     {
-      "name": "bg_placeholder",
-      "value": "#3A3A3A"
+      "name": "grey_300",
+      "value": "#E0E0E0"
     },
     {
-      "name": "divider",
-      "value": "#333333"
+      "name": "grey_400",
+      "value": "#BDBDBD"
     },
     {
-      "name": "text_primary",
-      "value": "#FFFFFF"
+      "name": "grey_500",
+      "value": "#9E9E9E"
     },
     {
-      "name": "text_secondary",
-      "value": "#B3B3B3"
+      "name": "grey_600",
+      "value": "#757575"
     },
     {
-      "name": "text_tertiary",
-      "value": "#8A8A8A"
+      "name": "grey_700",
+      "value": "#616161"
     },
     {
-      "name": "text_gray",
-      "value": "#9A9A9A"
+      "name": "grey_800",
+      "value": "#424242"
     },
     {
-      "name": "text_accent_warm",
-      "value": "#FFA27A"
+      "name": "grey_900",
+      "value": "#212121"
     },
     {
-      "name": "text_disabled",
-      "value": "#555555"
+      "name": "mui_divider",
+      "value": "#1FFFFFFF"
     },
     {
-      "name": "text_on_accent",
-      "value": "#FFFFFF"
+      "name": "nbk",
+      "value": "#323232"
     },
     {
-      "name": "brand",
-      "value": "#FF5A5F"
+      "name": "bk",
+      "value": "#000000"
     },
     {
-      "name": "brand_bg",
-      "value": "#3A1E20"
+      "name": "default_bg",
+      "value": "#121212"
     },
     {
-      "name": "brand_border",
-      "value": "#5A2D30"
+      "name": "default_bg_transparent",
+      "value": "#00121212"
     },
     {
-      "name": "brand_bg_strong",
-      "value": "#472527"
+      "name": "page_alt",
+      "value": "#323232"
     },
     {
-      "name": "brand_disabled",
-      "value": "#8A3A3D"
+      "name": "card_alt",
+      "value": "#323232"
     },
     {
-      "name": "brand_checked",
-      "value": "#4A2123"
+      "name": "placeholder",
+      "value": "#121212"
     },
     {
-      "name": "tab_active",
-      "value": "#0A84FF"
+      "name": "white",
+      "value": "#232323"
     },
     {
-      "name": "tab_inactive",
-      "value": "#8E8E93"
+      "name": "white_90",
+      "value": "#D9232323"
     },
     {
-      "name": "tab_bar_bg",
-      "value": "#2A2A2A"
-    },
-    {
-      "name": "header_bg",
-      "value": "#D9141414"
-    },
-    {
-      "name": "overlay_bg",
-      "value": "#D91E1E1E"
-    },
-    {
-      "name": "scrim",
-      "value": "#66000000"
-    },
-    {
-      "name": "status_done",
-      "value": "#5CBD6A"
-    },
-    {
-      "name": "status_done_bg",
-      "value": "#1E3322"
-    },
-    {
-      "name": "status_wait",
-      "value": "#FFB84D"
-    },
-    {
-      "name": "status_wait_bg",
-      "value": "#3A2E1A"
-    },
-    {
-      "name": "status_downloading",
-      "value": "#5AA7FF"
-    },
-    {
-      "name": "status_downloading_bg",
-      "value": "#18314A"
-    },
-    {
-      "name": "banner_orange_500",
-      "value": "#F97316"
-    },
-    {
-      "name": "banner_red_500",
-      "value": "#EF4444"
-    },
-    {
-      "name": "banner_indigo_500",
-      "value": "#6366F1"
-    },
-    {
-      "name": "banner_teal_500",
-      "value": "#14B8A6"
-    },
-    {
-      "name": "banner_orange_600",
-      "value": "#EA580C"
-    },
-    {
-      "name": "banner_blue_500",
-      "value": "#3B82F6"
-    },
-    {
-      "name": "banner_neutral_500",
-      "value": "#737373"
+      "name": "black_50",
+      "value": "#99000000"
     },
     {
       "name": "cover_action_bg",
       "value": "#99757575"
     },
     {
-      "name": "cover_update_bg",
+      "name": "on_og",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "fg",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "fg_disabled",
+      "value": "#757575"
+    },
+    {
+      "name": "scrim",
+      "value": "#99000000"
+    },
+    {
+      "name": "warm_50",
+      "value": "#252019"
+    },
+    {
+      "name": "warm_100",
+      "value": "#2E2719"
+    },
+    {
+      "name": "warm_200",
+      "value": "#3A2F1E"
+    },
+    {
+      "name": "warm_300",
+      "value": "#7C2D12"
+    },
+    {
+      "name": "warm_400",
+      "value": "#B45309"
+    },
+    {
+      "name": "warm_500",
+      "value": "#FDBA74"
+    },
+    {
+      "name": "slate_50",
+      "value": "#F8FAFC"
+    },
+    {
+      "name": "slate_100",
+      "value": "#F1F5F9"
+    },
+    {
+      "name": "slate_200",
+      "value": "#E2E8F0"
+    },
+    {
+      "name": "slate_300",
+      "value": "#CBD5E1"
+    },
+    {
+      "name": "slate_400",
+      "value": "#94A3B8"
+    },
+    {
+      "name": "slate_500",
+      "value": "#64748B"
+    },
+    {
+      "name": "slate_600",
+      "value": "#475569"
+    },
+    {
+      "name": "slate_700",
+      "value": "#334155"
+    },
+    {
+      "name": "slate_800",
+      "value": "#1E293B"
+    },
+    {
+      "name": "slate_900",
+      "value": "#0F172A"
+    },
+    {
+      "name": "slate_950",
+      "value": "#020617"
+    },
+    {
+      "name": "gray_50",
+      "value": "#F9FAFB"
+    },
+    {
+      "name": "gray_100",
+      "value": "#F3F4F6"
+    },
+    {
+      "name": "gray_200",
+      "value": "#E5E7EB"
+    },
+    {
+      "name": "gray_300",
+      "value": "#D1D5DB"
+    },
+    {
+      "name": "gray_400",
+      "value": "#9CA3AF"
+    },
+    {
+      "name": "gray_500",
+      "value": "#6B7280"
+    },
+    {
+      "name": "gray_600",
+      "value": "#4B5563"
+    },
+    {
+      "name": "gray_700",
+      "value": "#374151"
+    },
+    {
+      "name": "gray_800",
+      "value": "#1F2937"
+    },
+    {
+      "name": "gray_900",
+      "value": "#111827"
+    },
+    {
+      "name": "gray_950",
+      "value": "#030712"
+    },
+    {
+      "name": "zinc_50",
+      "value": "#FAFAFA"
+    },
+    {
+      "name": "zinc_100",
+      "value": "#F4F4F5"
+    },
+    {
+      "name": "zinc_200",
+      "value": "#E4E4E7"
+    },
+    {
+      "name": "zinc_300",
+      "value": "#D4D4D8"
+    },
+    {
+      "name": "zinc_400",
+      "value": "#A1A1AA"
+    },
+    {
+      "name": "zinc_500",
+      "value": "#71717A"
+    },
+    {
+      "name": "zinc_600",
+      "value": "#52525B"
+    },
+    {
+      "name": "zinc_700",
+      "value": "#3F3F46"
+    },
+    {
+      "name": "zinc_800",
+      "value": "#27272A"
+    },
+    {
+      "name": "zinc_900",
+      "value": "#18181B"
+    },
+    {
+      "name": "zinc_950",
+      "value": "#09090B"
+    },
+    {
+      "name": "neutral_50",
+      "value": "#FAFAFA"
+    },
+    {
+      "name": "neutral_100",
+      "value": "#F5F5F5"
+    },
+    {
+      "name": "neutral_200",
+      "value": "#E5E5E5"
+    },
+    {
+      "name": "neutral_300",
+      "value": "#D4D4D4"
+    },
+    {
+      "name": "neutral_400",
+      "value": "#A3A3A3"
+    },
+    {
+      "name": "neutral_500",
+      "value": "#737373"
+    },
+    {
+      "name": "neutral_600",
+      "value": "#525252"
+    },
+    {
+      "name": "neutral_700",
+      "value": "#404040"
+    },
+    {
+      "name": "neutral_800",
+      "value": "#262626"
+    },
+    {
+      "name": "neutral_900",
+      "value": "#171717"
+    },
+    {
+      "name": "neutral_950",
+      "value": "#0A0A0A"
+    },
+    {
+      "name": "stone_50",
+      "value": "#FAFAF9"
+    },
+    {
+      "name": "stone_100",
+      "value": "#F5F5F4"
+    },
+    {
+      "name": "stone_200",
+      "value": "#E7E5E4"
+    },
+    {
+      "name": "stone_300",
+      "value": "#D6D3D1"
+    },
+    {
+      "name": "stone_400",
+      "value": "#A8A29E"
+    },
+    {
+      "name": "stone_500",
+      "value": "#78716C"
+    },
+    {
+      "name": "stone_600",
+      "value": "#57534E"
+    },
+    {
+      "name": "stone_700",
+      "value": "#44403C"
+    },
+    {
+      "name": "stone_800",
+      "value": "#292524"
+    },
+    {
+      "name": "stone_900",
+      "value": "#1C1917"
+    },
+    {
+      "name": "stone_950",
+      "value": "#0C0A09"
+    },
+    {
+      "name": "red_50",
+      "value": "#FEF2F2"
+    },
+    {
+      "name": "red_100",
+      "value": "#FEE2E2"
+    },
+    {
+      "name": "red_200",
+      "value": "#FECACA"
+    },
+    {
+      "name": "red_300",
+      "value": "#FCA5A5"
+    },
+    {
+      "name": "red_400",
+      "value": "#F87171"
+    },
+    {
+      "name": "red_500",
+      "value": "#EF4444"
+    },
+    {
+      "name": "red_600",
       "value": "#DC2626"
     },
     {
-      "name": "cover_category_bg",
-      "value": "#FF6F00"
+      "name": "red_700",
+      "value": "#B91C1C"
+    },
+    {
+      "name": "red_800",
+      "value": "#991B1B"
+    },
+    {
+      "name": "red_900",
+      "value": "#7F1D1D"
+    },
+    {
+      "name": "red_950",
+      "value": "#450A0A"
+    },
+    {
+      "name": "orange_50",
+      "value": "#FFF7ED"
+    },
+    {
+      "name": "orange_100",
+      "value": "#FFEDD5"
+    },
+    {
+      "name": "orange_200",
+      "value": "#FED7AA"
+    },
+    {
+      "name": "orange_300",
+      "value": "#FDBA74"
+    },
+    {
+      "name": "orange_400",
+      "value": "#FB923C"
+    },
+    {
+      "name": "orange_500",
+      "value": "#F97316"
+    },
+    {
+      "name": "orange_600",
+      "value": "#EA580C"
+    },
+    {
+      "name": "orange_700",
+      "value": "#C2410C"
+    },
+    {
+      "name": "orange_800",
+      "value": "#9A3412"
+    },
+    {
+      "name": "orange_900",
+      "value": "#7C2D12"
+    },
+    {
+      "name": "orange_950",
+      "value": "#431407"
+    },
+    {
+      "name": "amber_50",
+      "value": "#FFFBEB"
+    },
+    {
+      "name": "amber_100",
+      "value": "#FEF3C7"
+    },
+    {
+      "name": "amber_200",
+      "value": "#FDE68A"
+    },
+    {
+      "name": "amber_300",
+      "value": "#FCD34D"
+    },
+    {
+      "name": "amber_400",
+      "value": "#FBBF24"
+    },
+    {
+      "name": "amber_500",
+      "value": "#F59E0B"
+    },
+    {
+      "name": "amber_600",
+      "value": "#D97706"
+    },
+    {
+      "name": "amber_700",
+      "value": "#B45309"
+    },
+    {
+      "name": "amber_800",
+      "value": "#92400E"
+    },
+    {
+      "name": "amber_900",
+      "value": "#78350F"
+    },
+    {
+      "name": "amber_950",
+      "value": "#451A03"
+    },
+    {
+      "name": "yellow_50",
+      "value": "#FEFCE8"
+    },
+    {
+      "name": "yellow_100",
+      "value": "#FEF9C3"
+    },
+    {
+      "name": "yellow_200",
+      "value": "#FEF08A"
+    },
+    {
+      "name": "yellow_300",
+      "value": "#FDE047"
+    },
+    {
+      "name": "yellow_400",
+      "value": "#FACC15"
+    },
+    {
+      "name": "yellow_500",
+      "value": "#EAB308"
+    },
+    {
+      "name": "yellow_600",
+      "value": "#CA8A04"
+    },
+    {
+      "name": "yellow_700",
+      "value": "#A16207"
+    },
+    {
+      "name": "yellow_800",
+      "value": "#854D0E"
+    },
+    {
+      "name": "yellow_900",
+      "value": "#713F12"
+    },
+    {
+      "name": "yellow_950",
+      "value": "#422006"
+    },
+    {
+      "name": "lime_50",
+      "value": "#F7FEE7"
+    },
+    {
+      "name": "lime_100",
+      "value": "#ECFCCB"
+    },
+    {
+      "name": "lime_200",
+      "value": "#D9F99D"
+    },
+    {
+      "name": "lime_300",
+      "value": "#BEF264"
+    },
+    {
+      "name": "lime_400",
+      "value": "#A3E635"
+    },
+    {
+      "name": "lime_500",
+      "value": "#84CC16"
+    },
+    {
+      "name": "lime_600",
+      "value": "#65A30D"
+    },
+    {
+      "name": "lime_700",
+      "value": "#4D7C0F"
+    },
+    {
+      "name": "lime_800",
+      "value": "#3F6212"
+    },
+    {
+      "name": "lime_900",
+      "value": "#365314"
+    },
+    {
+      "name": "lime_950",
+      "value": "#1A2E05"
+    },
+    {
+      "name": "green_50",
+      "value": "#F0FDF4"
+    },
+    {
+      "name": "green_100",
+      "value": "#DCFCE7"
+    },
+    {
+      "name": "green_200",
+      "value": "#BBF7D0"
+    },
+    {
+      "name": "green_300",
+      "value": "#86EFAC"
+    },
+    {
+      "name": "green_400",
+      "value": "#4ADE80"
+    },
+    {
+      "name": "green_500",
+      "value": "#22C55E"
+    },
+    {
+      "name": "green_600",
+      "value": "#16A34A"
+    },
+    {
+      "name": "green_700",
+      "value": "#15803D"
+    },
+    {
+      "name": "green_800",
+      "value": "#166534"
+    },
+    {
+      "name": "green_900",
+      "value": "#14532D"
+    },
+    {
+      "name": "green_950",
+      "value": "#052E16"
+    },
+    {
+      "name": "emerald_50",
+      "value": "#ECFDF5"
+    },
+    {
+      "name": "emerald_100",
+      "value": "#D1FAE5"
+    },
+    {
+      "name": "emerald_200",
+      "value": "#A7F3D0"
+    },
+    {
+      "name": "emerald_300",
+      "value": "#6EE7B7"
+    },
+    {
+      "name": "emerald_400",
+      "value": "#34D399"
+    },
+    {
+      "name": "emerald_500",
+      "value": "#10B981"
+    },
+    {
+      "name": "emerald_600",
+      "value": "#059669"
+    },
+    {
+      "name": "emerald_700",
+      "value": "#047857"
+    },
+    {
+      "name": "emerald_800",
+      "value": "#065F46"
+    },
+    {
+      "name": "emerald_900",
+      "value": "#064E3B"
+    },
+    {
+      "name": "emerald_950",
+      "value": "#022C22"
+    },
+    {
+      "name": "teal_50",
+      "value": "#F0FDFA"
+    },
+    {
+      "name": "teal_100",
+      "value": "#CCFBF1"
+    },
+    {
+      "name": "teal_200",
+      "value": "#99F6E4"
+    },
+    {
+      "name": "teal_300",
+      "value": "#5EEAD4"
+    },
+    {
+      "name": "teal_400",
+      "value": "#2DD4BF"
+    },
+    {
+      "name": "teal_500",
+      "value": "#14B8A6"
+    },
+    {
+      "name": "teal_600",
+      "value": "#0D9488"
+    },
+    {
+      "name": "teal_700",
+      "value": "#0F766E"
+    },
+    {
+      "name": "teal_800",
+      "value": "#115E59"
+    },
+    {
+      "name": "teal_900",
+      "value": "#134E4A"
+    },
+    {
+      "name": "teal_950",
+      "value": "#042F2E"
+    },
+    {
+      "name": "cyan_50",
+      "value": "#ECFEFF"
+    },
+    {
+      "name": "cyan_100",
+      "value": "#CFFAFE"
+    },
+    {
+      "name": "cyan_200",
+      "value": "#A5F3FC"
+    },
+    {
+      "name": "cyan_300",
+      "value": "#67E8F9"
+    },
+    {
+      "name": "cyan_400",
+      "value": "#22D3EE"
+    },
+    {
+      "name": "cyan_500",
+      "value": "#06B6D4"
+    },
+    {
+      "name": "cyan_600",
+      "value": "#0891B2"
+    },
+    {
+      "name": "cyan_700",
+      "value": "#0E7490"
+    },
+    {
+      "name": "cyan_800",
+      "value": "#155E75"
+    },
+    {
+      "name": "cyan_900",
+      "value": "#164E63"
+    },
+    {
+      "name": "cyan_950",
+      "value": "#083344"
+    },
+    {
+      "name": "sky_50",
+      "value": "#F0F9FF"
+    },
+    {
+      "name": "sky_100",
+      "value": "#E0F2FE"
+    },
+    {
+      "name": "sky_200",
+      "value": "#BAE6FD"
+    },
+    {
+      "name": "sky_300",
+      "value": "#7DD3FC"
+    },
+    {
+      "name": "sky_400",
+      "value": "#38BDF8"
+    },
+    {
+      "name": "sky_500",
+      "value": "#0EA5E9"
+    },
+    {
+      "name": "sky_600",
+      "value": "#0284C7"
+    },
+    {
+      "name": "sky_700",
+      "value": "#0369A1"
+    },
+    {
+      "name": "sky_800",
+      "value": "#075985"
+    },
+    {
+      "name": "sky_900",
+      "value": "#0C4A6E"
+    },
+    {
+      "name": "sky_950",
+      "value": "#082F49"
+    },
+    {
+      "name": "blue_50",
+      "value": "#EFF6FF"
+    },
+    {
+      "name": "blue_100",
+      "value": "#DBEAFE"
+    },
+    {
+      "name": "blue_200",
+      "value": "#BFDBFE"
+    },
+    {
+      "name": "blue_300",
+      "value": "#93C5FD"
+    },
+    {
+      "name": "blue_400",
+      "value": "#60A5FA"
+    },
+    {
+      "name": "blue_500",
+      "value": "#3B82F6"
+    },
+    {
+      "name": "blue_600",
+      "value": "#2563EB"
+    },
+    {
+      "name": "blue_700",
+      "value": "#1D4ED8"
+    },
+    {
+      "name": "blue_800",
+      "value": "#1E40AF"
+    },
+    {
+      "name": "blue_900",
+      "value": "#1E3A8A"
+    },
+    {
+      "name": "blue_950",
+      "value": "#172554"
+    },
+    {
+      "name": "indigo_50",
+      "value": "#EEF2FF"
+    },
+    {
+      "name": "indigo_100",
+      "value": "#E0E7FF"
+    },
+    {
+      "name": "indigo_200",
+      "value": "#C7D2FE"
+    },
+    {
+      "name": "indigo_300",
+      "value": "#A5B4FC"
+    },
+    {
+      "name": "indigo_400",
+      "value": "#818CF8"
+    },
+    {
+      "name": "indigo_500",
+      "value": "#6366F1"
+    },
+    {
+      "name": "indigo_600",
+      "value": "#4F46E5"
+    },
+    {
+      "name": "indigo_700",
+      "value": "#4338CA"
+    },
+    {
+      "name": "indigo_800",
+      "value": "#3730A3"
+    },
+    {
+      "name": "indigo_900",
+      "value": "#312E81"
+    },
+    {
+      "name": "indigo_950",
+      "value": "#1E1B4B"
+    },
+    {
+      "name": "violet_50",
+      "value": "#F5F3FF"
+    },
+    {
+      "name": "violet_100",
+      "value": "#EDE9FE"
+    },
+    {
+      "name": "violet_200",
+      "value": "#DDD6FE"
+    },
+    {
+      "name": "violet_300",
+      "value": "#C4B5FD"
+    },
+    {
+      "name": "violet_400",
+      "value": "#A78BFA"
+    },
+    {
+      "name": "violet_500",
+      "value": "#8B5CF6"
+    },
+    {
+      "name": "violet_600",
+      "value": "#7C3AED"
+    },
+    {
+      "name": "violet_700",
+      "value": "#6D28D9"
+    },
+    {
+      "name": "violet_800",
+      "value": "#5B21B6"
+    },
+    {
+      "name": "violet_900",
+      "value": "#4C1D95"
+    },
+    {
+      "name": "violet_950",
+      "value": "#2E1065"
+    },
+    {
+      "name": "purple_50",
+      "value": "#FAF5FF"
+    },
+    {
+      "name": "purple_100",
+      "value": "#F3E8FF"
+    },
+    {
+      "name": "purple_200",
+      "value": "#E9D5FF"
+    },
+    {
+      "name": "purple_300",
+      "value": "#D8B4FE"
+    },
+    {
+      "name": "purple_400",
+      "value": "#C084FC"
+    },
+    {
+      "name": "purple_500",
+      "value": "#A855F7"
+    },
+    {
+      "name": "purple_600",
+      "value": "#9333EA"
+    },
+    {
+      "name": "purple_700",
+      "value": "#7E22CE"
+    },
+    {
+      "name": "purple_800",
+      "value": "#6B21A8"
+    },
+    {
+      "name": "purple_900",
+      "value": "#581C87"
+    },
+    {
+      "name": "purple_950",
+      "value": "#3B0764"
+    },
+    {
+      "name": "fuchsia_50",
+      "value": "#FDF4FF"
+    },
+    {
+      "name": "fuchsia_100",
+      "value": "#FAE8FF"
+    },
+    {
+      "name": "fuchsia_200",
+      "value": "#F5D0FE"
+    },
+    {
+      "name": "fuchsia_300",
+      "value": "#F0ABFC"
+    },
+    {
+      "name": "fuchsia_400",
+      "value": "#E879F9"
+    },
+    {
+      "name": "fuchsia_500",
+      "value": "#D946EF"
+    },
+    {
+      "name": "fuchsia_600",
+      "value": "#C026D3"
+    },
+    {
+      "name": "fuchsia_700",
+      "value": "#A21CAF"
+    },
+    {
+      "name": "fuchsia_800",
+      "value": "#86198F"
+    },
+    {
+      "name": "fuchsia_900",
+      "value": "#701A75"
+    },
+    {
+      "name": "fuchsia_950",
+      "value": "#4A044E"
+    },
+    {
+      "name": "pink_50",
+      "value": "#FDF2F8"
+    },
+    {
+      "name": "pink_100",
+      "value": "#FCE7F3"
+    },
+    {
+      "name": "pink_200",
+      "value": "#FBCFE8"
+    },
+    {
+      "name": "pink_300",
+      "value": "#F9A8D4"
+    },
+    {
+      "name": "pink_400",
+      "value": "#F472B6"
+    },
+    {
+      "name": "pink_500",
+      "value": "#EC4899"
+    },
+    {
+      "name": "pink_600",
+      "value": "#DB2777"
+    },
+    {
+      "name": "pink_700",
+      "value": "#BE185D"
+    },
+    {
+      "name": "pink_800",
+      "value": "#9D174D"
+    },
+    {
+      "name": "pink_900",
+      "value": "#831843"
+    },
+    {
+      "name": "pink_950",
+      "value": "#500724"
+    },
+    {
+      "name": "rose_50",
+      "value": "#FFF1F2"
+    },
+    {
+      "name": "rose_100",
+      "value": "#FFE4E6"
+    },
+    {
+      "name": "rose_200",
+      "value": "#FECDD3"
+    },
+    {
+      "name": "rose_300",
+      "value": "#FDA4AF"
+    },
+    {
+      "name": "rose_400",
+      "value": "#FB7185"
+    },
+    {
+      "name": "rose_500",
+      "value": "#F43F5E"
+    },
+    {
+      "name": "rose_600",
+      "value": "#E11D48"
+    },
+    {
+      "name": "rose_700",
+      "value": "#BE123C"
+    },
+    {
+      "name": "rose_800",
+      "value": "#9F1239"
+    },
+    {
+      "name": "rose_900",
+      "value": "#881337"
+    },
+    {
+      "name": "rose_950",
+      "value": "#4C0519"
     }
   ]
 }

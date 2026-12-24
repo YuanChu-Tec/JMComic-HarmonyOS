@@ -1,7 +1,7 @@
 import { pasteboard } from '@kit.BasicServicesKit';
 import { common, Want } from '@kit.AbilityKit';
 import { ApiService } from '../network/ApiService';
-import { UpdateManager, RELEASES_PAGE_URL } from '../services/UpdateManager';
+import { RELEASES_PAGE_URL, UpdateManager } from '../services/UpdateManager';
 import { navPop } from '../common/NavHelper';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
@@ -30,9 +30,9 @@ struct AboutPage {
         Stack() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
             .fontSize(22)
-            .fontColor([$r('app.color.text_primary')])
+            .fontColor([$r('app.color.fg')])
         }
-        .backgroundColor($r('app.color.overlay_bg'))
+        .backgroundColor($r('app.color.white_90'))
         .borderRadius(18)
         .border(HAIRLINE_BORDER)
         .width(36)
@@ -42,14 +42,14 @@ struct AboutPage {
         Text('防失联')
           .fontSize(20)
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
+          .fontColor($r('app.color.fg'))
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
           .margin({ right: 36 })
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: this.topSafeHeight + 6, bottom: 6 })
-      .backgroundColor($r('app.color.bg_card'))
+      .backgroundColor($r('app.color.white'))
 
       // ── 内容区 ──
       Scroll() {
@@ -60,27 +60,27 @@ struct AboutPage {
             Text('官方')
               .fontSize(16)
               .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
+              .fontColor($r('app.color.fg'))
               .margin({ bottom: 16 })
 
             Row() {
               Text('官网')
                 .fontSize(14)
-                .fontColor($r('app.color.text_secondary'))
+                .fontColor($r('app.color.gy'))
                 .width(80)
 
               Text('18comic.vip')
                 .fontSize(14)
-                .fontColor($r('app.color.brand'))
+                .fontColor($r('app.color.og'))
                 .layoutWeight(1)
                 .padding({ top: 10, bottom: 10 })
-                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.brand') })
+                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.og') })
                 .onClick(() => this.openUrl('https://18comic.vip'))
 
               Button('复制')
                 .fontSize(12)
-                .fontColor($r('app.color.brand'))
-                .backgroundColor($r('app.color.brand_bg'))
+                .fontColor($r('app.color.og'))
+                .backgroundColor($r('app.color.warm_100'))
                 .borderRadius(12)
                 .height(28)
                 .padding({ left: 10, right: 10 })
@@ -92,21 +92,21 @@ struct AboutPage {
             Row() {
               Text('备用')
                 .fontSize(14)
-                .fontColor($r('app.color.text_secondary'))
+                .fontColor($r('app.color.gy'))
                 .width(80)
 
               Text('18comic.org')
                 .fontSize(14)
-                .fontColor($r('app.color.brand'))
+                .fontColor($r('app.color.og'))
                 .layoutWeight(1)
                 .padding({ top: 10, bottom: 10 })
-                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.brand') })
+                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.og') })
                 .onClick(() => this.openUrl('https://18comic.org'))
 
               Button('复制')
                 .fontSize(12)
-                .fontColor($r('app.color.brand'))
-                .backgroundColor($r('app.color.brand_bg'))
+                .fontColor($r('app.color.og'))
+                .backgroundColor($r('app.color.warm_100'))
                 .borderRadius(12)
                 .height(28)
                 .padding({ left: 10, right: 10 })
@@ -118,21 +118,21 @@ struct AboutPage {
             Row() {
               Text('纸飞机')
                 .fontSize(14)
-                .fontColor($r('app.color.text_secondary'))
+                .fontColor($r('app.color.gy'))
                 .width(80)
 
               Text('https://t.me/JM_comic')
                 .fontSize(14)
-                .fontColor($r('app.color.brand'))
+                .fontColor($r('app.color.og'))
                 .layoutWeight(1)
                 .padding({ top: 10, bottom: 10 })
-                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.brand') })
+                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.og') })
                 .onClick(() => this.openUrl('https://t.me/JM_comic'))
 
               Button('复制')
                 .fontSize(12)
-                .fontColor($r('app.color.brand'))
-                .backgroundColor($r('app.color.brand_bg'))
+                .fontColor($r('app.color.og'))
+                .backgroundColor($r('app.color.warm_100'))
                 .borderRadius(12)
                 .height(28)
                 .padding({ left: 10, right: 10 })
@@ -143,7 +143,7 @@ struct AboutPage {
           }
           .width('100%')
           .padding(20)
-          .backgroundColor($r('app.color.bg_card'))
+          .backgroundColor($r('app.color.white'))
           .borderRadius(12)
           .margin({ top: 20 })
 
@@ -152,27 +152,27 @@ struct AboutPage {
             Text('我的')
               .fontSize(16)
               .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
+              .fontColor($r('app.color.fg'))
               .margin({ bottom: 16 })
 
             Row() {
               Text('GitHub')
                 .fontSize(14)
-                .fontColor($r('app.color.text_secondary'))
+                .fontColor($r('app.color.gy'))
                 .width(80)
 
               Text('https://github.com/YuanChu-Tec/JMComic-HarmonyOS')
                 .fontSize(14)
-                .fontColor($r('app.color.brand'))
+                .fontColor($r('app.color.og'))
                 .layoutWeight(1)
                 .padding({ top: 10, bottom: 10 })
-                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.brand') })
+                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.og') })
                 .onClick(() => this.openUrl('https://github.com/YuanChu-Tec/JMComic-HarmonyOS'))
 
               Button('复制')
                 .fontSize(12)
-                .fontColor($r('app.color.brand'))
-                .backgroundColor($r('app.color.brand_bg'))
+                .fontColor($r('app.color.og'))
+                .backgroundColor($r('app.color.warm_100'))
                 .borderRadius(12)
                 .height(28)
                 .padding({ left: 10, right: 10 })
@@ -184,18 +184,18 @@ struct AboutPage {
             Row() {
               Text('企鹅')
                 .fontSize(14)
-                .fontColor($r('app.color.text_secondary'))
+                .fontColor($r('app.color.gy'))
                 .width(80)
 
               Text('1075753335')
                 .fontSize(14)
-                .fontColor($r('app.color.text_primary'))
+                .fontColor($r('app.color.fg'))
                 .layoutWeight(1)
 
               Button('复制')
                 .fontSize(12)
-                .fontColor($r('app.color.brand'))
-                .backgroundColor($r('app.color.brand_bg'))
+                .fontColor($r('app.color.og'))
+                .backgroundColor($r('app.color.warm_100'))
                 .borderRadius(12)
                 .height(28)
                 .padding({ left: 10, right: 10 })
@@ -207,21 +207,21 @@ struct AboutPage {
             Row() {
               Text('纸飞机')
                 .fontSize(14)
-                .fontColor($r('app.color.text_secondary'))
+                .fontColor($r('app.color.gy'))
                 .width(80)
 
               Text('https://t.me/HMTGchat')
                 .fontSize(14)
-                .fontColor($r('app.color.brand'))
+                .fontColor($r('app.color.og'))
                 .layoutWeight(1)
                 .padding({ top: 10, bottom: 10 })
-                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.brand') })
+                .decoration({ type: TextDecorationType.Underline, color: $r('app.color.og') })
                 .onClick(() => this.openUrl('https://t.me/HMTGchat'))
 
               Button('复制')
                 .fontSize(12)
-                .fontColor($r('app.color.brand'))
-                .backgroundColor($r('app.color.brand_bg'))
+                .fontColor($r('app.color.og'))
+                .backgroundColor($r('app.color.warm_100'))
                 .borderRadius(12)
                 .height(28)
                 .padding({ left: 10, right: 10 })
@@ -232,7 +232,7 @@ struct AboutPage {
           }
           .width('100%')
           .padding(20)
-          .backgroundColor($r('app.color.bg_card'))
+          .backgroundColor($r('app.color.white'))
           .borderRadius(12)
           .margin({ top: 16 })
 
@@ -241,18 +241,18 @@ struct AboutPage {
             Text('版本')
               .fontSize(16)
               .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
+              .fontColor($r('app.color.fg'))
               .margin({ bottom: 16 })
 
             Row() {
               Text('当前版本')
                 .fontSize(14)
-                .fontColor($r('app.color.text_secondary'))
+                .fontColor($r('app.color.gy'))
                 .width(80)
 
               Text(this.currentVersion ? 'JMComic' + this.currentVersion : '未知')
                 .fontSize(14)
-                .fontColor($r('app.color.text_primary'))
+                .fontColor($r('app.color.fg'))
                 .layoutWeight(1)
             }
             .width('100%')
@@ -261,25 +261,25 @@ struct AboutPage {
             Row() {
               Text('最新版本')
                 .fontSize(14)
-                .fontColor($r('app.color.text_secondary'))
+                .fontColor($r('app.color.gy'))
                 .width(80)
 
               if (this.versionLoading) {
                 LoadingProgress()
                   .width(16)
                   .height(16)
-                  .color($r('app.color.brand'))
+                  .color($r('app.color.og'))
               } else if (this.versionError) {
                 Text('获取失败，点击重试')
                   .fontSize(14)
-                  .fontColor($r('app.color.brand'))
+                  .fontColor($r('app.color.og'))
                   .layoutWeight(1)
                   .padding({ top: 10, bottom: 10 })
                   .onClick(() => this.loadVersions())
               } else {
                 Text(this.latestVersion || '未知')
                   .fontSize(14)
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.fg'))
                   .layoutWeight(1)
               }
             }
@@ -290,9 +290,9 @@ struct AboutPage {
               Row() {
                 Text('发现新版本，点击前往下载')
                   .fontSize(14)
-                  .fontColor($r('app.color.brand'))
+                  .fontColor($r('app.color.og'))
                   .padding({ top: 10, bottom: 10 })
-                  .decoration({ type: TextDecorationType.Underline, color: $r('app.color.brand') })
+                  .decoration({ type: TextDecorationType.Underline, color: $r('app.color.og') })
                   .onClick(() => this.openUrl(RELEASES_PAGE_URL))
               }
               .width('100%')
@@ -301,7 +301,7 @@ struct AboutPage {
           }
           .width('100%')
           .padding(20)
-          .backgroundColor($r('app.color.bg_card'))
+          .backgroundColor($r('app.color.white'))
           .borderRadius(12)
           .margin({ top: 16 })
 
@@ -319,7 +319,7 @@ struct AboutPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.bg_page'))
+    .backgroundColor($r('app.color.default_bg'))
     }
     .hideTitleBar(true)
   }

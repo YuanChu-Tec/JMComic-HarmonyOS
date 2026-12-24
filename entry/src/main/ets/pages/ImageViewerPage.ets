@@ -6,6 +6,7 @@ import { ComicLibrary, LibraryContext } from '../services/ComicLibrary';
 import { ChapterMetaService } from '../repository/ChapterMetaService';
 import { FavoriteAlbumItem, FavoriteFolderItem, JmImageInfo, PictureData } from '../models/dto/ApiDto';
 import { AlbumDao } from '../storage/AlbumDao';
+import { MemoryCache } from '../services/MemoryCache';
 import { navPop } from '../common/NavHelper';
 import { ImageViewerParams } from '../common/RouteParams';
 import {
@@ -179,7 +180,7 @@ struct ImageViewerPage {
     let page = 1;
     let found = false;
     try {
-      let local = await AlbumDao.load(this.albumId);
+      let local = await MemoryCache.getInstance().album(this.albumId);
       if (local !== null) {
         this.isFavorited = local.isFavorite;
       }
@@ -270,7 +271,6 @@ struct ImageViewerPage {
       if (ApiService.isFavoriteActionOk(result)) {
         this.isFavorited = false;
         await AlbumDao.setFavorite(this.albumId, false);
-        await AlbumDao.clearFeedPrefix('fav:');
         let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
         AppStorage.setOrCreate('feedRefreshTick', tick + 1);
         this.showToast('已取消收藏');
@@ -294,7 +294,6 @@ struct ImageViewerPage {
         this.showToast(moveRes?.msg || '移动收藏夹失败');
         return;
       }
-      await AlbumDao.clearFeedPrefix('fav:');
       let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
       AppStorage.setOrCreate('feedRefreshTick', tick + 1);
       this.showToast(folderId === '0' ? '已移动至「默认收藏夹」' : `已移动至「${folderName}」`);
@@ -343,7 +342,6 @@ struct ImageViewerPage {
         }
       }
       await AlbumDao.setFavorite(this.albumId, true);
-      await AlbumDao.clearFeedPrefix('fav:');
       let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
       AppStorage.setOrCreate('feedRefreshTick', tick + 1);
       if (folderId !== '0' && !moveOk) {

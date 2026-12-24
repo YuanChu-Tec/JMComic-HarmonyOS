@@ -119,11 +119,14 @@ export const CATEGORY_NAME_MAP: Record<string, string> = {
   'english_site': '英文站',
 };
 
+/** 官方排序项：最新(key 为空串) / 最多观看 / 最多图片 / 最多爱心 / 最旧的 */
 export const ORDER_NAME_MAP: Record<string, string> = {
+  '': '最新',
   'mr': '最新',
   'mv': '最多观看',
   'mp': '最多图片',
   'tf': '最多喜欢',
+  'old': '最旧的',
   'mv_m': '月排行',
   'mv_w': '周排行',
   'mv_t': '日排行',

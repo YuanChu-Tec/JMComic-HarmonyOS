@@ -43,6 +43,8 @@ struct Index {
   @State currentIndex: number = 0;
   @State capsuleAngle: number = 0;
   @StorageProp('home_latest_page_loading') homeLatestPageLoading: boolean = false;
+  /** 首页查看更多跳分类页时写入目标 Tab（-1 表示无请求） */
+  @StorageProp('tabJumpTo') @Watch('onTabJumpRequest') tabJumpTo: number = -1;
   private routeDialog: CustomDialogController | null = null;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
@@ -59,6 +61,18 @@ struct Index {
   private readonly capsuleAngles: number[] = [-18, 15, -10, 6, 0];
   // 待生效的握姿换边定时器（-1 表示无）
   private holdDebounceTimer: number = -1;
+
+  /** 其他页请求切 Tab（首页查看更多跳分类页）；消费后复位为 -1 */
+  onTabJumpRequest(): void {
+    let target: number = AppStorage.get<number>('tabJumpTo') ?? -1;
+    if (target < 0) {
+      return;
+    }
+    AppStorage.setOrCreate('tabJumpTo', -1);
+    // 必须走 changeIndex 才有切换动画；直接改 this.currentIndex 会跳过动画
+    // （currentIndex 由 HdsTabs.onChange 回填）
+    this.controller.changeIndex(target);
+  }
 
   async aboutToAppear(): Promise<void> {
     // 注册全局导航栈（须早于任何子组件的跳转调用）
@@ -299,33 +313,33 @@ struct Index {
         Image($r('app.media.top_icon_capsule'))
           .width(24)
           .height(24)
-          .fillColor($r('app.color.text_primary'))
+          .fillColor($r('app.color.on_og'))
           .rotate({ angle: this.capsuleAngle })
           .onClick(() => ErrorCenter.toast('扭蛋功能未接入'))
 
         Image($r('app.media.top_icon_flash'))
           .width(24)
           .height(24)
-          .fillColor($r('app.color.text_primary'))
+          .fillColor($r('app.color.on_og'))
           .onClick(() => this.onToggleRoute())
 
         Image($r('app.media.top_icon_calendar'))
           .width(24)
           .height(24)
-          .fillColor($r('app.color.text_primary'))
+          .fillColor($r('app.color.on_og'))
           .onClick(() => ErrorCenter.toast('周榜功能未接入'))
 
         Image($r('app.media.top_icon_search'))
           .width(24)
           .height(24)
-          .fillColor($r('app.color.text_primary'))
+          .fillColor($r('app.color.on_og'))
           .onClick(() => this.onSearch())
       }
     }
     .width('100%')
     .height('100%')
     .padding({ left: 12, right: 12, top: this.topSafeHeight, bottom: 0 })
-    .backgroundColor($r('app.color.header_bg'))
+    .backgroundColor($r('app.color.bbk'))
     .backdropBlur(20)
     .alignItems(VerticalAlign.Center)
   }
@@ -334,10 +348,10 @@ struct Index {
     Column() {
       SymbolGlyph(icon)
         .fontSize(24)
-        .fontColor([this.currentIndex === index ? $r('app.color.tab_active') : $r('app.color.tab_inactive')])
+        .fontColor([this.currentIndex === index ? $r('app.color.og') : $r('app.color.gy')])
       Text(label)
         .fontSize(10)
-        .fontColor(this.currentIndex === index ? $r('app.color.tab_active') : $r('app.color.tab_inactive'))
+        .fontColor(this.currentIndex === index ? $r('app.color.og') : $r('app.color.gy'))
     }
     .padding({ top: 8, bottom: 4 })
     .justifyContent(FlexAlign.Center)
@@ -385,7 +399,7 @@ struct Index {
           // 底部渐变半透明遮罩（HdsTabs 自带 gradientMask）：不配置时默认高度仅 TabBar 高+32vp 偏矮，
           // 显式加高到 140；maskColor 复用主题雾色 overlay_bg（浅色白雾/深色深灰），自动跟随深浅色
           gradientMask: {
-            maskColor: $r('app.color.overlay_bg'),
+            maskColor: $r('app.color.white_90'),
             maskHeight: 140
           },
           systemMaterialEffect: DeviceUtils.isEmulator() ? undefined : {
@@ -401,9 +415,7 @@ struct Index {
           this.currentIndex = index;
           // 所有二级页统一压入根 Navigation，才能覆盖共享顶栏/底栏
           setActiveNavPathStack(this.pathStack);
-          // 切页时让常驻列表页按 TTL 重判一次；未过期列表内部会直接返回，不发请求
-          let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
-          AppStorage.setOrCreate('feedRefreshTick', tick + 1);
+          // 列表数据已改为「进程内缓存 + 用户下拉刷新」，切 Tab 不再触发任何刷新
         })
       } else {
         // Fallback for unsupported SystemCapability
@@ -412,7 +424,7 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.bg_page'))
+      .backgroundColor($r('app.color.default_bg'))
     }
     .title({
       builder: this.SharedTopBar.bind(this),
@@ -454,7 +466,7 @@ struct RouteCenterDialog {
         Text('切换图源，加速你的体验')
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
+          .fontColor($r('app.color.fg'))
           .width('100%')
           .textAlign(TextAlign.Center)
 
@@ -462,7 +474,7 @@ struct RouteCenterDialog {
           Blank()
           SymbolGlyph($r('sys.symbol.xmark'))
             .fontSize(18)
-            .fontColor([$r('app.color.text_tertiary')])
+            .fontColor([$r('app.color.lgy')])
             .onClick(() => this.controller?.close())
         }
         .width('100%')
@@ -478,7 +490,7 @@ struct RouteCenterDialog {
                 .fontSize(13)
                 .fontWeight(item.key === this.selectedSource ? FontWeight.Bold : FontWeight.Normal)
                 .fontColor(item.key === this.selectedSource
-                  ? $r('app.color.text_on_accent') : $r('app.color.text_primary'))
+                  ? $r('app.color.on_og') : $r('app.color.fg'))
             }
             .width('100%')
             .height('100%')
@@ -486,8 +498,8 @@ struct RouteCenterDialog {
           }
           .height(44)
           .backgroundColor(item.key === this.selectedSource
-            ? $r('app.color.brand') : '#33FFFFFF')
-          .border({ width: 1, color: $r('app.color.brand') })
+            ? $r('app.color.og') : '#33FFFFFF')
+          .border({ width: 1, color: $r('app.color.og') })
           .borderRadius(8)
           .onClick(() => {
             this.onSelect(item.key);
@@ -505,8 +517,8 @@ struct RouteCenterDialog {
         Button('我现在觉得我很快了', { type: ButtonType.Normal })
           .fontSize(14)
           .fontColor(Color.White)
-          .backgroundColor($r('app.color.brand'))
-          .border({ width: 2, color: $r('app.color.brand') })
+          .backgroundColor($r('app.color.og'))
+          .border({ width: 2, color: $r('app.color.og') })
           .borderRadius(18)
           .padding({ left: 24, right: 24 })
           .height(40)

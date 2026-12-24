@@ -1,18 +1,17 @@
 import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { fileIo } from '@kit.CoreFileKit';
-import { JmAlbumDetail, JmPromoteSection, RespJmAlbumInfo } from '../models/dto/ApiDto';
+import { JmAlbumDetail, RespJmAlbumInfo } from '../models/dto/ApiDto';
 import {
-  albumPatchFromDetail, albumPatchFromList,
-  ComicAlbum, ComicAlbumPatch, ComicChapter, ComicCategory, ComicRelatedRef
+  albumPatchFromDetail,
+  albumPatchFromList,
+  ComicAlbum,
+  ComicAlbumPatch,
+  ComicCategory,
+  ComicChapter,
+  ComicRelatedRef
 } from '../models/ComicAlbum';
-import {
-  FeedAlbums, FeedAlbumsSection, feedFromList, feedFromPromote
-} from '../models/AlbumFeed';
-import {
-  AppDatabase, TABLE_ALBUM, TABLE_CHAPTER, TABLE_COMMENT, TABLE_PREF
-} from './AppDatabase';
-import { FeedDao } from './FeedDao';
+import { AppDatabase, TABLE_ALBUM, TABLE_CHAPTER, TABLE_COMMENT, TABLE_PREF } from './AppDatabase';
 
 /**
  * 一部漫画的持久化入口（DAO）
@@ -37,6 +36,8 @@ export class AlbumDao {
    */
   static fieldTtlMs: number = 0;
   static coverTtlMs: number = 0;
+  /** 实体写后回调：由启动处接到 MemoryCache，避免 DAO 反向依赖缓存层 */
+  static onAlbumChanged: ((albumId: number) => void) | null = null;
   private db: relationalStore.RdbStore;
 
   private constructor(db: relationalStore.RdbStore) {
@@ -96,37 +97,16 @@ export class AlbumDao {
   }
 
   /**
-   * 部分更新：只写 patch 里出现的列，其余列一律不动。
-   *
-   * 每次进页面都会联网，但落库范围由「当前页面真正拿到什么」决定：
-   * - 列表页只落摘要列（标题/封面/作者/分类/图片总数）；
-   * - 详情页落详情列与章节目录；
-   * - 没出现的列保持原值，因此本地已下载的目录、统计不会被空骨架覆盖。
-   *
-   * 已有记录时，字段列还受「刷新内容·漫画字段」间隔节流：未到期只透传
-   * 封面名与章节目录（新章节是本地没有的内容，立即可见）。
+   * 只缓存漫画摘要（标题/封面/作者等），不写任何列表顺序。
+   * 列表页每次进网络后调用，保证详情页能复用实体。
    */
-  updateAlbum(albumId: number, patch: ComicAlbumPatch): boolean {
-    let existing = this.get(albumId);
-    let fieldsDue = existing === null || AlbumDao.fieldsDue(existing);
-    if (!fieldsDue) {
-      patch = AlbumDao.refreshOnlyPatch(patch);
-      if (patch.imageName === undefined && patch.chapters === undefined) return true;
+  static async cacheSummaries(list: RespJmAlbumInfo[]): Promise<void> {
+    let dao = await AlbumDao.getInstance();
+    for (let info of list) {
+      let albumId = Number(info.id) || 0;
+      if (albumId <= 0) continue;
+      dao.updateAlbum(albumId, albumPatchFromList(info));
     }
-    // updated_at 记为「上次联网落库时间」；字段自身是否重建另记在 pref 的 fields_at 里
-    let at = Date.now();
-    this.db.beginTransaction();
-    try {
-      this.upsertPatch(albumId, patch, at, existing);
-      if (patch.chapters !== undefined) this.replaceChapters(albumId, patch.chapters);
-      this.db.commit();
-    } catch (e) {
-      this.db.rollBack();
-      console.warn(`[AlbumDao] update failed ${albumId}: ${JSON.stringify(e)}`);
-      return false;
-    }
-    if (fieldsDue) AlbumDao.markFieldsAt(albumId, at);
-    return true;
   }
 
   /**
@@ -408,25 +388,39 @@ export class AlbumDao {
     return ids.length;
   }
 
-  /** 删除整部漫画：三张表里该 album 的行 + 磁盘目录 */
-  remove(albumId: number): void {
+  /**
+   * 部分更新：只写 patch 里出现的列，其余列一律不动。
+   *
+   * 每次进页面都会联网，但落库范围由「当前页面真正拿到什么」决定：
+   * - 列表页只落摘要列（标题/封面/作者/分类/图片总数）；
+   * - 详情页落详情列与章节目录；
+   * - 没出现的列保持原值，因此本地已下载的目录、统计不会被空骨架覆盖。
+   *
+   * 已有记录时，字段列还受「刷新内容·漫画字段」间隔节流：未到期只透传
+   * 封面名与章节目录（新章节是本地没有的内容，立即可见）。
+   */
+  updateAlbum(albumId: number, patch: ComicAlbumPatch): boolean {
+    let existing = this.get(albumId);
+    let fieldsDue = existing === null || AlbumDao.fieldsDue(existing);
+    if (!fieldsDue) {
+      patch = AlbumDao.refreshOnlyPatch(patch);
+      if (patch.imageName === undefined && patch.chapters === undefined) return true;
+    }
+    // updated_at 记为「上次联网落库时间」；字段自身是否重建另记在 pref 的 fields_at 里
+    let at = Date.now();
     this.db.beginTransaction();
     try {
-      this.db.executeSync(`DELETE FROM ${TABLE_CHAPTER} WHERE album_id = ?`, [albumId]);
-      this.db.executeSync(`DELETE FROM ${TABLE_COMMENT} WHERE album_id = ?`, [albumId]);
-      this.db.executeSync(`DELETE FROM ${TABLE_ALBUM} WHERE id = ?`, [albumId]);
+      this.upsertPatch(albumId, patch, at, existing);
+      if (patch.chapters !== undefined) this.replaceChapters(albumId, patch.chapters);
       this.db.commit();
     } catch (e) {
       this.db.rollBack();
-      console.warn(`[AlbumDao] remove rows failed ${albumId}: ${JSON.stringify(e)}`);
-      return;
+      console.warn(`[AlbumDao] update failed ${albumId}: ${JSON.stringify(e)}`);
+      return false;
     }
-    try {
-      let root = AlbumDao.albumRoot(albumId);
-      if (fileIo.accessSync(root)) fileIo.rmdirSync(root);
-    } catch (e) {
-      console.warn(`[AlbumDao] remove dir failed ${albumId}: ${JSON.stringify(e)}`);
-    }
+    if (fieldsDue) AlbumDao.markFieldsAt(albumId, at);
+    AlbumDao.onAlbumChanged?.(albumId);
+    return true;
   }
 
   /**
@@ -450,14 +444,26 @@ export class AlbumDao {
     return ids;
   }
 
-  /**
-   * 只改收藏态：收藏是详情页的即时动作，不能整本重存，
-   * 否则会把「没拉取过」的统计列覆盖成旧值。
-   */
-  markFavorite(albumId: number, favorite: boolean): void {
-    this.db.executeSync(
-      `UPDATE ${TABLE_ALBUM} SET is_favorite = ? WHERE id = ?`,
-      [favorite ? 1 : 0, albumId]);
+  /** 删除整部漫画：三张表里该 album 的行 + 磁盘目录 */
+  remove(albumId: number): void {
+    this.db.beginTransaction();
+    try {
+      this.db.executeSync(`DELETE FROM ${TABLE_CHAPTER} WHERE album_id = ?`, [albumId]);
+      this.db.executeSync(`DELETE FROM ${TABLE_COMMENT} WHERE album_id = ?`, [albumId]);
+      this.db.executeSync(`DELETE FROM ${TABLE_ALBUM} WHERE id = ?`, [albumId]);
+      this.db.commit();
+      AlbumDao.onAlbumChanged?.(albumId);
+    } catch (e) {
+      this.db.rollBack();
+      console.warn(`[AlbumDao] remove rows failed ${albumId}: ${JSON.stringify(e)}`);
+      return;
+    }
+    try {
+      let root = AlbumDao.albumRoot(albumId);
+      if (fileIo.accessSync(root)) fileIo.rmdirSync(root);
+    } catch (e) {
+      console.warn(`[AlbumDao] remove dir failed ${albumId}: ${JSON.stringify(e)}`);
+    }
   }
 
   static async setFavorite(albumId: number, favorite: boolean): Promise<void> {
@@ -501,139 +507,23 @@ export class AlbumDao {
   // ─── 列表读写（feed 顺序 + album 内容）───
 
   /**
-   * 列表落库：逐项写摘要（只覆盖摘要字段），再整表替换顺序。
-   * 写完不返回实体——调用方必须从库里读回来，网络响应不直接进页面。
+   * 只改收藏态：收藏是详情页的即时动作，不能整本重存，
+   * 否则会把「没拉取过」的统计列覆盖成旧值。
    */
-  static async saveFeed(key: string, list: RespJmAlbumInfo[], total: number): Promise<void> {
-    let dao = await AlbumDao.getInstance();
-    for (let info of list) {
-      let albumId = Number(info.id) || 0;
-      if (albumId <= 0) continue;
-      dao.updateAlbum(albumId, albumPatchFromList(info));
-    }
-    let feedDao = await FeedDao.getInstance();
-    feedDao.save(feedFromList(key, list, total));
+  markFavorite(albumId: number, favorite: boolean): void {
+    this.db.executeSync(
+      `UPDATE ${TABLE_ALBUM} SET is_favorite = ? WHERE id = ?`,
+      [favorite ? 1 : 0, albumId]);
+    AlbumDao.onAlbumChanged?.(albumId);
   }
 
-  /** 首页推广落库：多分区，保留服务器给的段顺序与段标题 */
-  static async savePromoteFeed(key: string, sections: JmPromoteSection[]): Promise<void> {
-    let dao = await AlbumDao.getInstance();
-    for (let section of sections) {
-      for (let info of section.content) {
-        let albumId = Number(info.id) || 0;
-        if (albumId <= 0) continue;
-        dao.updateAlbum(albumId, albumPatchFromList(info));
-      }
-    }
-    let feedDao = await FeedDao.getInstance();
-    feedDao.save(feedFromPromote(key, sections));
-  }
-
-  /**
-   * 手动刷新（下拉）落库：只重建列表成员与顺序，用来拉新漫画。
-   * 已有作品的字段与封面一个都不写——那是「刷新内容」与自动刷新的职责。
-   * 本地没有的条目必须写一次摘要骨架：loadFeed 用 feed_item 的 id 去 album 表取实体，
-   * 缺行会被 getSummaries 跳过，表现为「拉到了新漫画但列表里不显示」。
-   */
-  static async saveFeedKeepList(key: string, list: RespJmAlbumInfo[], total: number): Promise<void> {
-    let dao = await AlbumDao.getInstance();
-    AlbumDao.ensureSkeletons(dao, list);
-    let feedDao = await FeedDao.getInstance();
-    feedDao.save(feedFromList(key, list, total));
-  }
-
-  /** 推广分区的手动刷新落库：与 saveFeedKeepList 同规则，按分区逐个补缺 */
-  static async savePromoteFeedKeepList(key: string, sections: JmPromoteSection[]): Promise<void> {
-    let dao = await AlbumDao.getInstance();
-    for (let section of sections) {
-      AlbumDao.ensureSkeletons(dao, section.content);
-    }
-    let feedDao = await FeedDao.getInstance();
-    feedDao.save(feedFromPromote(key, sections));
-  }
-
-  /** 只为本地缺失的条目建摘要骨架：已有实体直接跳过，不触发任何覆盖 */
-  private static ensureSkeletons(dao: AlbumDao, list: RespJmAlbumInfo[]): void {
-    let ids: number[] = [];
-    for (let info of list) {
-      let albumId = Number(info.id) || 0;
-      if (albumId > 0) ids.push(albumId);
-    }
-    if (ids.length === 0) return;
-    let existing: Set<number> = new Set<number>();
-    for (let album of dao.getSummaries(ids)) {
-      existing.add(album.id);
-    }
-    for (let info of list) {
-      let albumId = Number(info.id) || 0;
-      if (albumId <= 0 || existing.has(albumId)) continue;
-      dao.updateAlbum(albumId, albumPatchFromList(info));
-      // 同一批里重复出现时不必再写一遍
-      existing.add(albumId);
-    }
-  }
-
-  /**
-   * 按顺序读回列表实体：分区顺序、分区内顺序都由库决定。
-   * 未命中（本地没有这个列表）返回 sections 为空的快照，页面据此决定要不要联网。
-   */
-  static async loadFeed(key: string): Promise<FeedAlbums> {
-    let feedDao = await FeedDao.getInstance();
-    let feed = feedDao.get(key);
-    if (feed === null) {
-      return { total: -1, updatedAt: 0, sections: [] };
-    }
-    let dao = await AlbumDao.getInstance();
-    let sections: FeedAlbumsSection[] = [];
-    for (let section of feed.sections) {
-      sections.push({
-        key: section.key,
-        title: section.title,
-        albums: dao.getSummaries(section.ids),
-      });
-    }
-    return { total: feed.total, updatedAt: feed.updatedAt, sections: sections };
-  }
-
-  /**
-   * 分页列表已落库的页码，升序。
-   * prefix 形如 `cat:0_mr:p`，页键为 prefix + 页码。
-   */
-  static async feedPageNumbers(prefix: string): Promise<number[]> {
-    let feedDao = await FeedDao.getInstance();
-    let keys = feedDao.keysWithPrefix(prefix);
-    let pages: number[] = [];
-    for (let key of keys) {
-      let page = Number(key.substring(prefix.length));
-      if (!isNaN(page)) pages.push(page);
-    }
-    pages.sort((a: number, b: number) => a - b);
-    return pages;
-  }
-
-  /** 作废一个分页列表（含其所有页），下次读取会重新联网 */
-  static async clearFeedPrefix(prefix: string): Promise<void> {
-    let feedDao = await FeedDao.getInstance();
-    feedDao.removePrefix(prefix);
-  }
+  // ─── 列表 / 详情入口 ───
 
   /** 读一本的完整实体（含章节目录）：页面读库的静态入口 */
   static async load(albumId: number): Promise<ComicAlbum | null> {
     let dao = await AlbumDao.getInstance();
     return dao.get(albumId);
   }
-
-  /** 按页码升序读回一个分页列表的全部已落库页 */
-  static async loadFeedPages(prefix: string): Promise<FeedAlbums[]> {
-    let pages = await AlbumDao.feedPageNumbers(prefix);
-    let result: FeedAlbums[] = [];
-    for (let page of pages) {
-      result.push(await AlbumDao.loadFeed(`${prefix}${page}`));
-    }
-    return result;
-  }
-
-  // ─── 列表 / 详情入口 ───
 
   /**
    * 列表项 → 只更新摘要字段（标题/封面/作者/简介/分类），不动章节与详情字段。

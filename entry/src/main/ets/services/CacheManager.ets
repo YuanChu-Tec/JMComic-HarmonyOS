@@ -149,6 +149,15 @@ export class CacheManager {
     return this.getObject<string[]>('search_history') || [];
   }
 
+  /** 官方 sessionStorage 的 searchType：站内搜索 / 作品 / 作者 / 标签 / 登场人物 */
+  getSearchType(): string {
+    return this.getObject<string>('search_type') || 'site';
+  }
+
+  setSearchType(type: string): void {
+    this.putObject('search_type', type);
+  }
+
   addSearchHistory(keyword: string): void {
     let history = this.getSearchHistory();
     history = history.filter(k => k !== keyword);
@@ -225,6 +234,11 @@ export class CacheManager {
   /** 发表/回复/点赞后作废，下次读取重新联网 */
   clearCommentPages(kind: string, ownerId: string): void {
     this.pages.removePrefix(CacheManager.commentPrefix(kind, ownerId));
+  }
+
+  /** 清空全部评论页缓存（资源层按 'comments:' 前缀清理时用） */
+  clearAllCommentPages(): void {
+    this.pages.removePrefix('cmt_');
   }
 
   // ─── 收藏夹清单（不属于任何一本漫画，单独存一条）───

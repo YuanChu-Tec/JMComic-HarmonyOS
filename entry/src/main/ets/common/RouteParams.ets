@@ -32,12 +32,8 @@ export interface CommentPageParams {
   albumName: string;
 }
 
-/** SectionMorePage：按源列表 + 分区标识从库回放首屏，本地缺失才联网 */
+/** 官方 /comic?id=&title= 页：promote 类型分区的「查看更多」 */
 export interface SectionMoreParams {
-  sectionTitle: string;
-  /** 源列表在库里的标识：home:promote / home:latest */
-  feedKey: string;
-  /** 源列表内的分区标识：推广分区为 promote-0，最新上传即 home:latest */
-  sectionKey: string;
-  source?: string;
+  id: string;
+  title: string;
 }

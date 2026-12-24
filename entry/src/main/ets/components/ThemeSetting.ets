@@ -37,7 +37,7 @@ export struct ThemeSetting {
     Row() {
       Text('黑白模式')
         .fontSize(15)
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
         .layoutWeight(1)
 
       Select(this.optionLabels.map((label: string): SelectOption => {
@@ -47,9 +47,9 @@ export struct ThemeSetting {
         .selected(this.currentIndex())
         .value(this.optionLabels[this.currentIndex()])
         .font({ size: 13 })
-        .fontColor($r('app.color.text_secondary'))
-        .selectedOptionFontColor($r('app.color.brand'))
-        .optionFontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.gy'))
+        .selectedOptionFontColor($r('app.color.og'))
+        .optionFontColor($r('app.color.fg'))
         .onSelect((index: number) => {
           this.onSelect(index);
         })
@@ -57,7 +57,7 @@ export struct ThemeSetting {
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(12)
     .margin({ top: 8 })
   }

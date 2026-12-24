@@ -18,7 +18,7 @@ export struct LoadingDialog {
 
       Text(this.message)
         .fontSize(16)
-        .fontColor($r('app.color.text_secondary'))
+        .fontColor($r('app.color.gy'))
         .textAlign(TextAlign.Center)
         .width('100%')
     }

@@ -1,19 +1,6 @@
-import { curves, display, uiMaterial } from '@kit.ArkUI';
-import { motion } from '@kit.MultimodalAwarenessKit';
-import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
-import { getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
-import {
-  FavoriteFolderDialog,
-  FavoriteFolderManageDialog,
-  loadLatestFavoriteFolders,
-  normalizeFavoriteFolders
-} from '../components/FavoriteFolderDialog';
-import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
-import { albumToJmAlbumInfo, AlbumViewModel, JmAlbumInfo, respToJmAlbumInfo } from '../models/Album';
 import {
-  ComicAlbum,
   COMMENT_MODE_ALL,
   COMMENT_MODE_CHAT,
   COMMENT_MODE_MANHUA,
@@ -21,45 +8,12 @@ import {
   CommentInfo,
   parseCommentRaw
 } from '../models/ComicAlbum';
-import { CommentInfoRaw, CommentPageData, FavoriteFolderItem } from '../models/dto/ApiDto';
+import { CommentInfoRaw } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
 import { DataPolicy, DataRepository } from '../repository/DataRepository';
-import { HomeFeedSnapshot } from '../repository/HomeFeedProvider';
-import { MoreFeedSnapshot } from '../repository/FeedUtil';
-import { CommentPageProvider, CommentPageSnapshot, FORUM_OWNER_ID } from '../repository/CommentPageProvider';
-import {
-  CATEGORY_3D,
-  CATEGORY_ALL,
-  CATEGORY_ANOTHER,
-  CATEGORY_DOUJIN,
-  CATEGORY_DOUJIN_COSPLAY,
-  CATEGORY_ENGLISH_SITE,
-  CATEGORY_HANMAN,
-  CATEGORY_MEIMAN,
-  CATEGORY_NAME_MAP,
-  CATEGORY_SHORT,
-  CATEGORY_SINGLE,
-  MORE_FEED_PREFIX,
-  ORDER_BY_LATEST,
-  ORDER_BY_LIKE,
-  ORDER_DAY_RANKING,
-  ORDER_MONTH_RANKING,
-  ORDER_NAME_MAP,
-  ORDER_WEEK_RANKING,
-  PAGE_SIZE_FAVORITE,
-  SECTION_SOURCE_LATEST,
-  SECTION_SOURCE_PROMOTE,
-} from '../common/Constants';
-import { hdsMaterial, HdsTabs, HdsTabsController } from '@kit.UIDesignKit';
+import { CommentPageSnapshot, FORUM_OWNER_ID } from '../repository/ResourceProvider';
+import { DataResource } from '../repository/Resource';
 import { CommentItemComponent } from '../components/CommentItem';
-import { DeviceUtils } from 'common';
-import { AccountManager, ActiveCredentials } from '../services/AccountManager';
-import { CleanupRule, ComicLibrary } from '../services/ComicLibrary';
-import { FEED_HOME_LATEST, FEED_HOME_PROMOTE } from '../models/AlbumFeed';
-import { AlbumDao } from '../storage/AlbumDao';
-import { JmAlbumCard } from '../components/JmAlbumCard';
-import { navPush } from '../common/NavHelper';
-import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 
 interface ForumModeItem {
   key: string;
@@ -148,8 +102,8 @@ export struct ForumView {
     try {
       let page = this.currentPage;
       // 走到这里说明本地没有可用数据（renderFromStore 用 TTL 判断过），强制下载
-      let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
-        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.RefreshBlocking);
+      let snap = await this.repo.get<CommentPageSnapshot>(
+        DataResource.comments(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.RefreshBlocking);
       if (!this.renderFromStore() && snap !== null) {
         this.totalComments = snap.total;
         this.comments = snap.comments;
@@ -176,8 +130,8 @@ export struct ForumView {
     }
     this.isLoadingMore = true;
     try {
-      let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
-        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.RefreshBlocking);
+      let snap = await this.repo.get<CommentPageSnapshot>(
+        DataResource.comments(this.currentMode, FORUM_OWNER_ID, page), DataPolicy.RefreshBlocking);
       if (snap === null) {
         return;
       }
@@ -203,40 +157,6 @@ export struct ForumView {
     await this.loadComments();
   }
 
-  /**
-   * 下拉刷新：当前模式的评论从第一页重拉。
-   * 不走 TTL，也不清 this.comments：旧内容留在屏上，落库后由 renderFromStore 整体替换。
-   * 旧分页整批作废，否则新第 1 页会和旧分页拼出重复条目（ForEach 用 comment.id 做 key）。
-   */
-  private async pullRefresh(): Promise<void> {
-    if (this.isPulling) {
-      this.isRefreshing = false;
-      return;
-    }
-    this.isPulling = true;
-    try {
-      // 旧分页整批作废，否则新第 1 页会和旧分页拼出重复条目
-      this.cache?.clearCommentPages(this.currentMode, FORUM_OWNER_ID);
-      this.repo.clearType('commentPage');
-      let snap = await this.repo.get<CommentPageSnapshot>('commentPage',
-        CommentPageProvider.key(this.currentMode, FORUM_OWNER_ID, 1), DataPolicy.RefreshBlocking);
-      this.currentPage = 1;
-      if (snap !== null) {
-        this.totalComments = snap.total;
-      }
-      if (!this.renderFromStore() && snap !== null) {
-        this.comments = snap.comments;
-        this.hasMore = this.comments.length < this.totalComments;
-      }
-    } catch (err) {
-      console.error('[ForumView] pull refresh error:', JSON.stringify(err));
-      ErrorCenter.toast('刷新失败，已保留本地内容');
-    } finally {
-      this.isPulling = false;
-      this.isRefreshing = false;
-    }
-  }
-
   build() {
     Column() {
       // ── 模式筛选栏 ──
@@ -244,10 +164,10 @@ export struct ForumView {
         ForEach(this.modes, (item: ForumModeItem) => {
           Text(item.label)
             .fontSize(13)
-            .fontColor(this.currentMode === item.key ? $r('app.color.brand') : $r('app.color.text_secondary'))
+            .fontColor(this.currentMode === item.key ? $r('app.color.og') : $r('app.color.gy'))
             .fontWeight(this.currentMode === item.key ? FontWeight.Bold : FontWeight.Normal)
             .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-            .backgroundColor(this.currentMode === item.key ? $r('app.color.brand_bg') : $r('app.color.bg_page'))
+            .backgroundColor(this.currentMode === item.key ? $r('app.color.warm_100') : $r('app.color.default_bg'))
             .borderRadius(14)
             .margin({ right: 8 })
             .onClick(() => this.onModeChange(item.key))
@@ -257,11 +177,11 @@ export struct ForumView {
 
         Text(`${this.totalComments} 条`)
           .fontSize(12)
-          .fontColor($r('app.color.text_tertiary'))
+          .fontColor($r('app.color.lgy'))
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-      .backgroundColor($r('app.color.bg_card'))
+      .backgroundColor($r('app.color.white'))
 
       // ── 评论列表 ──
       if (this.isLoading) {
@@ -269,10 +189,10 @@ export struct ForumView {
           LoadingProgress()
             .width(40)
             .height(40)
-            .color($r('app.color.brand'))
+            .color($r('app.color.og'))
           Text('加载中...')
             .fontSize(14)
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor($r('app.color.lgy'))
             .margin({ top: 12 })
         }
         .width('100%')
@@ -282,11 +202,11 @@ export struct ForumView {
         Column() {
           Text('加载失败')
             .fontSize(16)
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor($r('app.color.lgy'))
           Button('重新加载')
             .fontSize(14)
-            .fontColor($r('app.color.text_on_accent'))
-            .backgroundColor($r('app.color.brand'))
+            .fontColor($r('app.color.on_og'))
+            .backgroundColor($r('app.color.og'))
             .borderRadius(18)
             .padding({ left: 24, right: 24 })
             .height(36)
@@ -300,7 +220,7 @@ export struct ForumView {
         Column() {
           Text('暂无评论')
             .fontSize(16)
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor($r('app.color.lgy'))
         }
         .width('100%')
         .layoutWeight(1)
@@ -323,10 +243,10 @@ export struct ForumView {
                 LoadingProgress()
                   .width(24)
                   .height(24)
-                  .color($r('app.color.brand'))
+                  .color($r('app.color.og'))
                 Text('加载更多...')
                   .fontSize(13)
-                  .fontColor($r('app.color.text_tertiary'))
+                  .fontColor($r('app.color.lgy'))
                   .margin({ left: 8 })
               }
               .width('100%')
@@ -336,10 +256,10 @@ export struct ForumView {
               Row() {
                 Text('加载失败')
                   .fontSize(13)
-                  .fontColor($r('app.color.text_tertiary'))
+                  .fontColor($r('app.color.lgy'))
                 Text('重新加载')
                   .fontSize(13)
-                  .fontColor($r('app.color.brand'))
+                  .fontColor($r('app.color.og'))
                   .margin({ left: 12 })
               }
               .width('100%')
@@ -349,14 +269,14 @@ export struct ForumView {
             } else if (this.hasMore) {
               Text('上拉加载更多')
                 .fontSize(13)
-                .fontColor($r('app.color.text_disabled'))
+                .fontColor($r('app.color.fg_disabled'))
                 .width('100%')
                 .textAlign(TextAlign.Center)
                 .padding({ top: 16, bottom: 16 })
             } else {
               Text('没有更多了')
                 .fontSize(13)
-                .fontColor($r('app.color.text_disabled'))
+                .fontColor($r('app.color.fg_disabled'))
                 .width('100%')
                 .textAlign(TextAlign.Center)
                 .padding({ top: 16, bottom: 16 })
@@ -386,7 +306,41 @@ export struct ForumView {
     .width('100%')
     .height('100%')
     .padding({ top: 0 })
-    .backgroundColor($r('app.color.bg_page'))
+    .backgroundColor($r('app.color.default_bg'))
+  }
+
+  /**
+   * 下拉刷新：当前模式的评论从第一页重拉。
+   * 不走 TTL，也不清 this.comments：旧内容留在屏上，落库后由 renderFromStore 整体替换。
+   * 旧分页整批作废，否则新第 1 页会和旧分页拼出重复条目（ForEach 用 comment.id 做 key）。
+   */
+  private async pullRefresh(): Promise<void> {
+    if (this.isPulling) {
+      this.isRefreshing = false;
+      return;
+    }
+    this.isPulling = true;
+    try {
+      // 旧分页整批作废，否则新第 1 页会和旧分页拼出重复条目
+      this.cache?.clearCommentPages(this.currentMode, FORUM_OWNER_ID);
+      await this.repo.clearPrefix('comments:');
+      let snap = await this.repo.get<CommentPageSnapshot>(
+        DataResource.comments(this.currentMode, FORUM_OWNER_ID, 1), DataPolicy.RefreshBlocking);
+      this.currentPage = 1;
+      if (snap !== null) {
+        this.totalComments = snap.total;
+      }
+      if (!this.renderFromStore() && snap !== null) {
+        this.comments = snap.comments;
+        this.hasMore = this.comments.length < this.totalComments;
+      }
+    } catch (err) {
+      console.error('[ForumView] pull refresh error:', JSON.stringify(err));
+      ErrorCenter.toast('刷新失败，已保留本地内容');
+    } finally {
+      this.isPulling = false;
+      this.isRefreshing = false;
+    }
   }
 
   async handleSendReply(commentId: string, albumId: string, text: string): Promise<void> {

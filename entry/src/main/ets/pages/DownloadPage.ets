@@ -2,8 +2,8 @@ import { common } from '@kit.AbilityKit';
 import { navPop } from '../common/NavHelper';
 import { DownloadService } from '../services/DownloadService';
 import { ApiService } from '../network/ApiService';
-import { DownloadTask, DownloadStatus } from '../models/Album';
-import { ZipExporter, AlbumExportRef } from '../services/ZipExporter';
+import { DownloadStatus, DownloadTask } from '../models/Album';
+import { AlbumExportRef, ZipExporter } from '../services/ZipExporter';
 import { CacheManager } from '../services/CacheManager';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
@@ -160,14 +160,157 @@ struct DownloadPage {
     }
   }
 
-  private groupStatusColor(g: AlbumGroup): Resource {
-    switch (this.groupStatusRank(g)) {
-      case 0: return $r('app.color.status_done');
-      case 1: return $r('app.color.status_downloading');
-      case 2: return $r('app.color.status_wait');
-      case 3: return $r('app.color.brand');
-      default: return $r('app.color.text_tertiary');
+  build() {
+    NavDestination() {
+      Column() {
+        // ── 顶部标题栏：返回 | 标题 | 管理 ──
+        Row() {
+          Stack() {
+            SymbolGlyph($r('sys.symbol.chevron_left'))
+              .fontSize(24)
+              .fontColor([$r('app.color.fg')])
+          }
+          .width(40)
+          .height(40)
+          .borderRadius(20)
+          .backgroundColor($r('app.color.white_90'))
+          .border(HAIRLINE_BORDER)
+          .onClick(() => this.onBack())
+
+          Text('下载管理')
+            .fontSize(18)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.fg'))
+            .layoutWeight(1)
+            .textAlign(TextAlign.Center)
+
+          Row() {
+            Text(this.manageMode ? '取消' : '管理')
+              .fontSize(15)
+              .fontColor(this.manageMode ? $r('app.color.og') : $r('app.color.gy'))
+          }
+          .width(44)
+          .height(40)
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => this.toggleManageMode())
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: this.topSafeHeight + 4, bottom: 4 })
+        .backgroundColor($r('app.color.white'))
+
+        Divider().height(1).color($r('app.color.tgy'))
+
+        // ── 筛选栏：全部 / 未导出 / 已导出（内联绑定，计数随 groups 重赋值即时刷新；
+        //    不能抽成 @Builder——按值传参的状态变化不会触发 Builder 内刷新） ──
+        Row() {
+          Text(`全部 ${this.groups.length}`)
+            .fontSize(13)
+            .fontColor(this.filter === 'all' ? $r('app.color.on_og') : $r('app.color.gy'))
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .backgroundColor(this.filter === 'all' ? $r('app.color.og') : $r('app.color.white'))
+            .borderRadius(15)
+            .margin({ right: 8 })
+            .onClick(() => {
+              this.filter = 'all';
+            })
+
+          Text(`未导出 ${this.notExportedCount()}`)
+            .fontSize(13)
+            .fontColor(this.filter === 'not_exported' ? $r('app.color.on_og') : $r('app.color.gy'))
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .backgroundColor(this.filter === 'not_exported' ? $r('app.color.og') : $r('app.color.white'))
+            .borderRadius(15)
+            .margin({ right: 8 })
+            .onClick(() => {
+              this.filter = 'not_exported';
+            })
+
+          Text(`已导出 ${this.exportedCount()}`)
+            .fontSize(13)
+            .fontColor(this.filter === 'exported' ? $r('app.color.on_og') : $r('app.color.gy'))
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .backgroundColor(this.filter === 'exported' ? $r('app.color.og') : $r('app.color.white'))
+            .borderRadius(15)
+            .margin({ right: 8 })
+            .onClick(() => {
+              this.filter = 'exported';
+            })
+
+          Blank()
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 10, bottom: 6 })
+
+        // ── 专辑卡片列表 ──
+        if (this.filteredGroups().length === 0) {
+          Column() {
+            Text(this.filter === 'all' ? '暂无下载任务' : '该分类下暂无专辑')
+              .fontSize(16)
+              .fontColor($r('app.color.lgy'))
+            Text(this.filter === 'all' ? '在漫画详情页点击「下载」加入下载队列' : '切换筛选或先去下载')
+              .fontSize(13)
+              .fontColor($r('app.color.fg_disabled'))
+              .margin({ top: 6 })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        } else {
+          List() {
+            ForEach(this.filteredGroups(), (group: AlbumGroup) => {
+              ListItem() {
+                this.AlbumCard(group)
+              }
+            }, (group: AlbumGroup) =>
+              `${group.albumId}|${this.expandedAlbumId === group.albumId ? 1 : 0}` +
+              `|${this.manageMode ? 1 : 0}|${this.selectedIds.has(String(group.albumId)) ? 1 : 0}` +
+              `|${this.groupDoneCount(group)}|${group.tasks.length}|${group.totalPages}|${group.exported ? 1 : 0}` +
+              `|${this.exportingAlbumId === group.albumId ? 1 : 0}` +
+              // 状态档位入 key：章节排队→下载中这类不改变计数的状态迁移也要触发卡片重渲染
+              `|${this.groupStatusRank(group)}`)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .scrollBar(BarState.Off)
+          .padding({ left: 16, right: 16, bottom: this.manageMode ? 0 : this.bottomSafeHeight + 20 })
+        }
+
+        // ── 管理态底部操作栏 ──
+        if (this.manageMode && this.groups.length > 0) {
+          Row() {
+            Text('全选')
+              .fontSize(14)
+              .fontColor($r('app.color.gy'))
+              .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+              .onClick(() => this.selectAllVisible())
+
+            Blank()
+
+            if (this.selectedExportableCount() > 0) {
+              Text(`导出(${this.selectedExportableCount()})`)
+                .fontSize(14)
+                .fontColor($r('app.color.og'))
+                .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                .margin({ right: 8 })
+                .onClick(() => this.onExportSelected())
+            }
+
+            Text(`删除(${this.selectedIds.size})`)
+              .fontSize(14)
+              .fontColor($r('app.color.og'))
+              .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+              .onClick(() => this.onDeleteSelected())
+          }
+          .width('100%')
+          .padding({ left: 8, right: 8, top: 6, bottom: this.bottomSafeHeight + 6 })
+          .backgroundColor($r('app.color.white'))
+        }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor($r('app.color.page_alt'))
     }
+    .hideTitleBar(true)
   }
 
   private notExportedCount(): number {
@@ -364,159 +507,6 @@ struct DownloadPage {
 
   // ─── UI ───
 
-  build() {
-    NavDestination() {
-      Column() {
-        // ── 顶部标题栏：返回 | 标题 | 管理 ──
-        Row() {
-          Stack() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
-              .fontSize(24)
-              .fontColor([$r('app.color.text_primary')])
-          }
-          .width(40)
-          .height(40)
-          .borderRadius(20)
-          .backgroundColor($r('app.color.overlay_bg'))
-          .border(HAIRLINE_BORDER)
-          .onClick(() => this.onBack())
-
-          Text('下载管理')
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-
-          Row() {
-            Text(this.manageMode ? '取消' : '管理')
-              .fontSize(15)
-              .fontColor(this.manageMode ? $r('app.color.brand') : $r('app.color.text_secondary'))
-          }
-          .width(44)
-          .height(40)
-          .justifyContent(FlexAlign.Center)
-          .onClick(() => this.toggleManageMode())
-        }
-        .width('100%')
-        .padding({ left: 12, right: 12, top: this.topSafeHeight + 4, bottom: 4 })
-        .backgroundColor($r('app.color.bg_card'))
-
-        Divider().height(1).color($r('app.color.divider'))
-
-        // ── 筛选栏：全部 / 未导出 / 已导出（内联绑定，计数随 groups 重赋值即时刷新；
-        //    不能抽成 @Builder——按值传参的状态变化不会触发 Builder 内刷新） ──
-        Row() {
-          Text(`全部 ${this.groups.length}`)
-            .fontSize(13)
-            .fontColor(this.filter === 'all' ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .backgroundColor(this.filter === 'all' ? $r('app.color.brand') : $r('app.color.bg_card'))
-            .borderRadius(15)
-            .margin({ right: 8 })
-            .onClick(() => {
-              this.filter = 'all';
-            })
-
-          Text(`未导出 ${this.notExportedCount()}`)
-            .fontSize(13)
-            .fontColor(this.filter === 'not_exported' ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .backgroundColor(this.filter === 'not_exported' ? $r('app.color.brand') : $r('app.color.bg_card'))
-            .borderRadius(15)
-            .margin({ right: 8 })
-            .onClick(() => {
-              this.filter = 'not_exported';
-            })
-
-          Text(`已导出 ${this.exportedCount()}`)
-            .fontSize(13)
-            .fontColor(this.filter === 'exported' ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .backgroundColor(this.filter === 'exported' ? $r('app.color.brand') : $r('app.color.bg_card'))
-            .borderRadius(15)
-            .margin({ right: 8 })
-            .onClick(() => {
-              this.filter = 'exported';
-            })
-
-          Blank()
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 10, bottom: 6 })
-
-        // ── 专辑卡片列表 ──
-        if (this.filteredGroups().length === 0) {
-          Column() {
-            Text(this.filter === 'all' ? '暂无下载任务' : '该分类下暂无专辑')
-              .fontSize(16)
-              .fontColor($r('app.color.text_tertiary'))
-            Text(this.filter === 'all' ? '在漫画详情页点击「下载」加入下载队列' : '切换筛选或先去下载')
-              .fontSize(13)
-              .fontColor($r('app.color.text_disabled'))
-              .margin({ top: 6 })
-          }
-          .width('100%')
-          .layoutWeight(1)
-          .justifyContent(FlexAlign.Center)
-        } else {
-          List() {
-            ForEach(this.filteredGroups(), (group: AlbumGroup) => {
-              ListItem() {
-                this.AlbumCard(group)
-              }
-            }, (group: AlbumGroup) =>
-              `${group.albumId}|${this.expandedAlbumId === group.albumId ? 1 : 0}` +
-              `|${this.manageMode ? 1 : 0}|${this.selectedIds.has(String(group.albumId)) ? 1 : 0}` +
-              `|${this.groupDoneCount(group)}|${group.tasks.length}|${group.totalPages}|${group.exported ? 1 : 0}` +
-              `|${this.exportingAlbumId === group.albumId ? 1 : 0}` +
-              // 状态档位入 key：章节排队→下载中这类不改变计数的状态迁移也要触发卡片重渲染
-              `|${this.groupStatusRank(group)}`)
-          }
-          .width('100%')
-          .layoutWeight(1)
-          .scrollBar(BarState.Off)
-          .padding({ left: 16, right: 16, bottom: this.manageMode ? 0 : this.bottomSafeHeight + 20 })
-        }
-
-        // ── 管理态底部操作栏 ──
-        if (this.manageMode && this.groups.length > 0) {
-          Row() {
-            Text('全选')
-              .fontSize(14)
-              .fontColor($r('app.color.text_secondary'))
-              .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-              .onClick(() => this.selectAllVisible())
-
-            Blank()
-
-            if (this.selectedExportableCount() > 0) {
-              Text(`导出(${this.selectedExportableCount()})`)
-                .fontSize(14)
-                .fontColor($r('app.color.brand'))
-                .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-                .margin({ right: 8 })
-                .onClick(() => this.onExportSelected())
-            }
-
-            Text(`删除(${this.selectedIds.size})`)
-              .fontSize(14)
-              .fontColor($r('app.color.brand'))
-              .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-              .onClick(() => this.onDeleteSelected())
-          }
-          .width('100%')
-          .padding({ left: 8, right: 8, top: 6, bottom: this.bottomSafeHeight + 6 })
-          .backgroundColor($r('app.color.bg_card'))
-        }
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor($r('app.color.bg_page_alt'))
-    }
-    .hideTitleBar(true)
-  }
-
   /** 专辑卡片：封面缩略 + 完整标题 + 统计行 + 导出/删除 */
   @Builder
   AlbumCard(group: AlbumGroup) {
@@ -529,13 +519,13 @@ struct DownloadPage {
             .height(86)
             .objectFit(ImageFit.Cover)
             .borderRadius(8)
-            .backgroundColor($r('app.color.bg_secondary'))
+            .backgroundColor($r('app.color.page_alt'))
 
           if (this.manageMode && this.selectedIds.has(String(group.albumId))) {
             Column() {
               SymbolGlyph($r('sys.symbol.checkmark_circle'))
                 .fontSize(26)
-                .fontColor([$r('app.color.text_on_accent')])
+                .fontColor([$r('app.color.on_og')])
             }
             .width(64)
             .height(86)
@@ -552,7 +542,7 @@ struct DownloadPage {
           Text(group.albumName)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary'))
+            .fontColor($r('app.color.fg'))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .lineHeight(20)
@@ -574,24 +564,24 @@ struct DownloadPage {
                     LoadingProgress()
                       .width(13)
                       .height(13)
-                      .color($r('app.color.brand'))
+                      .color($r('app.color.og'))
                   } else if (group.exported) {
                     SymbolGlyph($r('sys.symbol.checkmark_circle'))
                       .fontSize(13)
-                      .fontColor([$r('app.color.text_tertiary')])
+                      .fontColor([$r('app.color.lgy')])
                   } else {
                     SymbolGlyph($r('sys.symbol.arrow_down'))
                       .fontSize(13)
-                      .fontColor([$r('app.color.brand')])
+                      .fontColor([$r('app.color.og')])
                   }
                   Text(group.exported ? '已导出' : '导出')
                     .fontSize(12)
-                    .fontColor(group.exported ? $r('app.color.text_tertiary') : $r('app.color.brand'))
+                    .fontColor(group.exported ? $r('app.color.lgy') : $r('app.color.og'))
                     .margin({ left: 4 })
                 }
                 .alignItems(VerticalAlign.Center)
               }
-              .backgroundColor(group.exported ? $r('app.color.bg_secondary') : $r('app.color.brand_bg'))
+              .backgroundColor(group.exported ? $r('app.color.page_alt') : $r('app.color.warm_100'))
               .borderRadius(15)
               .height(30)
               .padding({ left: 12, right: 12 })
@@ -607,7 +597,7 @@ struct DownloadPage {
             Stack() {
               SymbolGlyph($r('sys.symbol.trash'))
                 .fontSize(18)
-                .fontColor([$r('app.color.text_tertiary')])
+                .fontColor([$r('app.color.lgy')])
             }
             .width(36)
             .height(36)
@@ -633,7 +623,7 @@ struct DownloadPage {
       if (!this.manageMode && this.expandedAlbumId === group.albumId) {
         Divider()
           .height(1)
-          .color($r('app.color.divider'))
+          .color($r('app.color.tgy'))
           .margin({ top: 10 })
 
         ForEach(group.tasks, (task: DownloadTask) => {
@@ -650,9 +640,24 @@ struct DownloadPage {
     }
     .width('100%')
     .padding(12)
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(12)
     .margin({ top: 8 })
+  }
+
+  private groupStatusColor(g: AlbumGroup): Resource {
+    switch (this.groupStatusRank(g)) {
+      case 0:
+        return $r('app.color.green_500');
+      case 1:
+        return $r('app.color.blue_500');
+      case 2:
+        return $r('app.color.amber_500');
+      case 3:
+        return $r('app.color.og');
+      default:
+        return $r('app.color.lgy');
+    }
   }
 
   private selectedExportableCount(): number {
@@ -694,32 +699,47 @@ struct ChapterRow {
 
   getProgressColor(status: DownloadStatus): Resource {
     switch (status) {
-      case DownloadStatus.DOWNLOADING: return $r('app.color.status_done');
-      case DownloadStatus.PAUSED: return $r('app.color.status_wait');
-      case DownloadStatus.DONE: return $r('app.color.status_downloading');
-      case DownloadStatus.ERROR: return $r('app.color.brand');
-      default: return $r('app.color.text_disabled');
+      case DownloadStatus.DOWNLOADING:
+        return $r('app.color.green_500');
+      case DownloadStatus.PAUSED:
+        return $r('app.color.amber_500');
+      case DownloadStatus.DONE:
+        return $r('app.color.blue_500');
+      case DownloadStatus.ERROR:
+        return $r('app.color.og');
+      default:
+        return $r('app.color.fg_disabled');
     }
   }
 
   getStatusColor(status: DownloadStatus): Resource {
     switch (status) {
-      case DownloadStatus.DOWNLOADING: return $r('app.color.status_done');
-      case DownloadStatus.PAUSED: return $r('app.color.status_wait');
-      case DownloadStatus.DONE: return $r('app.color.status_downloading');
-      case DownloadStatus.ERROR: return $r('app.color.brand');
-      default: return $r('app.color.text_tertiary');
+      case DownloadStatus.DOWNLOADING:
+        return $r('app.color.green_500');
+      case DownloadStatus.PAUSED:
+        return $r('app.color.amber_500');
+      case DownloadStatus.DONE:
+        return $r('app.color.blue_500');
+      case DownloadStatus.ERROR:
+        return $r('app.color.og');
+      default:
+        return $r('app.color.lgy');
     }
   }
 
   /** 状态标签的淡色背景 */
   getStatusBgColor(status: DownloadStatus): Resource {
     switch (status) {
-      case DownloadStatus.DOWNLOADING: return $r('app.color.status_done_bg');
-      case DownloadStatus.PAUSED: return $r('app.color.status_wait_bg');
-      case DownloadStatus.DONE: return $r('app.color.status_downloading_bg');
-      case DownloadStatus.ERROR: return $r('app.color.brand_bg');
-      default: return $r('app.color.bg_secondary');
+      case DownloadStatus.DOWNLOADING:
+        return $r('app.color.green_100');
+      case DownloadStatus.PAUSED:
+        return $r('app.color.yellow_100');
+      case DownloadStatus.DONE:
+        return $r('app.color.blue_50');
+      case DownloadStatus.ERROR:
+        return $r('app.color.warm_100');
+      default:
+        return $r('app.color.page_alt');
     }
   }
 
@@ -730,7 +750,7 @@ struct ChapterRow {
         Text(this.task.chapterName)
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
+          .fontColor($r('app.color.fg'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
@@ -740,7 +760,7 @@ struct ChapterRow {
             Row() {
               Text(`${this.task.completedImages}/${this.task.totalImages}`)
                 .fontSize(11)
-                .fontColor($r('app.color.text_tertiary'))
+                .fontColor($r('app.color.lgy'))
 
               Text(`${this.task.getProgress()}%`)
                 .fontSize(11)
@@ -757,18 +777,18 @@ struct ChapterRow {
               .width('100%')
               .height(4)
               .color(this.getProgressColor(this.task.status))
-              .backgroundColor($r('app.color.bg_placeholder'))
+              .backgroundColor($r('app.color.placeholder'))
           }
           .width('100%')
         } else if (this.task.status === DownloadStatus.DONE) {
           Text(`共 ${this.task.totalImages} 张图片`)
             .fontSize(11)
-            .fontColor($r('app.color.status_done'))
+            .fontColor($r('app.color.green_500'))
             .margin({ top: 4 })
         } else if (this.task.status === DownloadStatus.ERROR) {
           Text(ErrorCenter.describe(this.task.errorMsg, '下载失败，请重试').userMessage)
             .fontSize(11)
-            .fontColor($r('app.color.brand'))
+            .fontColor($r('app.color.og'))
             .margin({ top: 4 })
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -794,9 +814,9 @@ struct ChapterRow {
           Button({ type: ButtonType.Normal }) {
             Text('暂停')
               .fontSize(11)
-              .fontColor($r('app.color.status_wait'))
+              .fontColor($r('app.color.amber_500'))
           }
-          .backgroundColor($r('app.color.status_wait_bg'))
+          .backgroundColor($r('app.color.yellow_100'))
           .borderRadius(4)
           .height(28)
           .padding({ left: 10, right: 10 })
@@ -806,9 +826,9 @@ struct ChapterRow {
           Button({ type: ButtonType.Normal }) {
             Text('继续')
               .fontSize(11)
-              .fontColor($r('app.color.status_done'))
+              .fontColor($r('app.color.green_500'))
           }
-          .backgroundColor($r('app.color.status_done_bg'))
+          .backgroundColor($r('app.color.green_100'))
           .borderRadius(4)
           .height(28)
           .padding({ left: 10, right: 10 })
@@ -819,9 +839,9 @@ struct ChapterRow {
         Button({ type: ButtonType.Normal }) {
           Text('删除')
             .fontSize(11)
-            .fontColor($r('app.color.brand'))
+            .fontColor($r('app.color.og'))
         }
-        .backgroundColor($r('app.color.brand_bg'))
+        .backgroundColor($r('app.color.warm_100'))
         .borderRadius(4)
         .height(28)
         .padding({ left: 10, right: 10 })

@@ -64,15 +64,15 @@ export struct SmartSideBar {
   autoWidth: boolean = false;
   autoHeight: boolean = false;
   /** 胶囊背景色 */
-  capsuleColor: ResourceColor = $r('app.color.overlay_bg');
+  capsuleColor: ResourceColor = $r('app.color.white_90');
   /** 胶囊圆角 */
   capsuleRadius: number = 30;
   /** 胶囊描边 */
   capsuleBorder: BorderOptions = HAIRLINE_BORDER;
   /** 文字 / 图标 / 禁用态颜色 */
-  itemLabelColor: ResourceColor = $r('app.color.text_secondary');
-  itemIconColor: ResourceColor = $r('app.color.text_primary');
-  itemDisabledColor: ResourceColor = $r('app.color.text_disabled');
+  itemLabelColor: ResourceColor = $r('app.color.gy');
+  itemIconColor: ResourceColor = $r('app.color.fg');
+  itemDisabledColor: ResourceColor = $r('app.color.fg_disabled');
   /** 首次进入时的停靠边：0 左、1 右、2 底 */
   defaultDock: number = DOCK_RIGHT;
   /** 位置持久化 key 前缀，多个胶囊需要各自不同 */
@@ -389,9 +389,9 @@ export struct SideBarItem {
   /** 宽高自适应内容；false 时用 itemWidth / itemHeight 固定 */
   autoWidth: boolean = false;
   autoHeight: boolean = false;
-  labelColor: ResourceColor = $r('app.color.text_secondary');
-  iconColor: ResourceColor = $r('app.color.text_primary');
-  disabledColor: ResourceColor = $r('app.color.text_disabled');
+  labelColor: ResourceColor = $r('app.color.gy');
+  iconColor: ResourceColor = $r('app.color.fg');
+  disabledColor: ResourceColor = $r('app.color.fg_disabled');
   onItemClick: () => void = () => {
   };
 

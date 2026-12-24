@@ -60,17 +60,18 @@ export struct CoverInfoView {
       }
       .width(this.viewWidth)
       .height(this.viewHeight)
-      .borderRadius(8)
+      .margin({ top: 12 }) // 官方 ComicList 封面容器 mt-3
+      .borderRadius(6) // 官方 rounded-md
       .clip(true)
-      .backgroundColor($r('app.color.bg_secondary'))
+      .backgroundColor($r('app.color.page_alt'))
 
       Text(this.title)
         .fontSize(16)
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .maxLines(1)
-        .lineHeight(20)
-        .padding({ top: 8, bottom: 8 })
+        .lineHeight(24)                    // 官方 text-base 行高 24
+        .padding({ top: 8, bottom: 8 })    // 官方 py-2
         .width('100%')
         .onClick(() => {
           if (this.onTitleClick !== undefined) {
@@ -80,7 +81,7 @@ export struct CoverInfoView {
 
       Text(this.author)
         .fontSize(12.8)
-        .fontColor($r('app.color.text_tertiary'))
+        .fontColor($r('app.color.lgy'))
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .maxLines(1)
         .lineHeight(19.2)

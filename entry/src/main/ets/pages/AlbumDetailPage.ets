@@ -27,7 +27,8 @@ import {
   normalizeFavoriteFolders
 } from '../components/FavoriteFolderDialog';
 import { DataPolicy, DataRepository } from '../repository/DataRepository';
-import { AlbumDetailSnapshot } from '../repository/AlbumDetailProvider';
+import { AlbumDetailSnapshot } from '../repository/ResourceProvider';
+import { DataResource } from '../repository/Resource';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 interface SeriesItem {
@@ -129,10 +130,10 @@ struct AlbumDetailPage {
   }
 
   async loadDetail(force: boolean = false): Promise<void> {
-    let key = `album:${this.albumId}`;
+    let key = DataResource.album(this.albumId);
     try {
       // 1. 本地优先：有章节目录就先渲染，过期才刷新
-      let local = await this.repo.get<AlbumDetailSnapshot>('albumDetail', key, DataPolicy.LocalOnly);
+      let local = await this.repo.get<AlbumDetailSnapshot>(key, DataPolicy.LocalOnly);
       let album = local !== null ? local.album : null;
       let hasLocal = album !== null && album.chapters.length > 0;
       if (album !== null) {
@@ -147,7 +148,7 @@ struct AlbumDetailPage {
         return;
       }
       // 2. 需要刷新：repository 负责下载并落库，这里只读回渲染
-      let snap = await this.repo.get<AlbumDetailSnapshot>('albumDetail', key, DataPolicy.RefreshBlocking);
+      let snap = await this.repo.get<AlbumDetailSnapshot>(key, DataPolicy.RefreshBlocking);
       if (snap !== null) {
         this.renderAlbum(snap.album);
       }
@@ -373,7 +374,6 @@ struct AlbumDetailPage {
       if (ApiService.isFavoriteActionOk(result)) {
         this.isFavorited = false;
         await AlbumDao.setFavorite(this.albumId, false);
-        await AlbumDao.clearFeedPrefix('fav:');
         let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
         AppStorage.setOrCreate('feedRefreshTick', tick + 1);
         this.showToast('已取消收藏');
@@ -397,7 +397,6 @@ struct AlbumDetailPage {
         this.showToast(moveRes?.msg || '移动收藏夹失败');
         return;
       }
-      await AlbumDao.clearFeedPrefix('fav:');
       let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
       AppStorage.setOrCreate('feedRefreshTick', tick + 1);
       this.showToast(folderId === '0' ? '已移动至「默认收藏夹」' : `已移动至「${folderName}」`);
@@ -448,8 +447,6 @@ struct AlbumDetailPage {
       }
       // 收藏态写回库（详情页读库渲染，内存改了库不改会被旧值覆盖）
       await AlbumDao.setFavorite(this.albumId, true);
-      // 收藏列表的本地分页随之作废，下次进入重新联网
-      await AlbumDao.clearFeedPrefix('fav:');
       let tick: number = AppStorage.get<number>('feedRefreshTick') ?? 0;
       AppStorage.setOrCreate('feedRefreshTick', tick + 1);
       if (folderId !== '0' && !moveOk) {
@@ -574,12 +571,12 @@ struct AlbumDetailPage {
       Circle()
         .width(5)
         .height(5)
-        .fill($r('app.color.brand'))
+        .fill($r('app.color.og'))
         .margin({ top: 9 })
 
       Text(text)
         .fontSize(14)
-        .fontColor($r('app.color.text_secondary'))
+        .fontColor($r('app.color.gy'))
         .lineHeight(22)
         .margin({ left: 10 })
         .layoutWeight(1)
@@ -596,7 +593,7 @@ struct AlbumDetailPage {
       Text('下载说明')
         .fontSize(18)
         .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
 
       Column() {
         this.GuideRow('章节已加入后台下载队列，可继续浏览其他漫画，进度在通知栏与下载管理页展示')
@@ -611,8 +608,8 @@ struct AlbumDetailPage {
         Button('知道了')
           .height(40)
           .fontSize(14)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.bg_secondary'))
+          .fontColor($r('app.color.gy'))
+          .backgroundColor($r('app.color.page_alt'))
           .borderRadius(20)
           .padding({ left: 20, right: 20 })
           .onClick(() => {
@@ -623,8 +620,8 @@ struct AlbumDetailPage {
           .height(40)
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_on_accent'))
-          .backgroundColor($r('app.color.brand'))
+          .fontColor($r('app.color.on_og'))
+          .backgroundColor($r('app.color.og'))
           .borderRadius(20)
           .padding({ left: 20, right: 20 })
           .margin({ left: 12 })
@@ -647,10 +644,10 @@ struct AlbumDetailPage {
     Row({ space: 4 }) {
       SymbolGlyph(symbol)
         .fontSize(13)
-        .fontColor([$r('app.color.text_tertiary')])
+        .fontColor([$r('app.color.lgy')])
       Text(text)
         .fontSize(12)
-        .fontColor($r('app.color.text_tertiary'))
+        .fontColor($r('app.color.lgy'))
     }
     .alignItems(VerticalAlign.Center)
     .margin({ right: hasRightMargin ? 16 : 0 })
@@ -665,10 +662,10 @@ struct AlbumDetailPage {
           LoadingProgress()
             .width(40)
             .height(40)
-            .color($r('app.color.brand'))
+            .color($r('app.color.og'))
           Text('加载中...')
             .fontSize(14)
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor($r('app.color.lgy'))
             .margin({ top: 12 })
         }
         .width('100%')
@@ -689,13 +686,13 @@ struct AlbumDetailPage {
                 .height(165)
                 .objectFit(ImageFit.Cover)
                 .borderRadius(8)
-                .backgroundColor($r('app.color.bg_secondary'))
+                .backgroundColor($r('app.color.page_alt'))
 
               Column() {
                 Text(this.album.name)
                   .fontSize(18)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.fg'))
                   .maxLines(3)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .lineHeight(24)
@@ -704,9 +701,9 @@ struct AlbumDetailPage {
                   if (this.album.category && typeof this.album.category === 'object') {
                     Text((this.album.category as CategoryBean).title || '')
                       .fontSize(12)
-                      .fontColor($r('app.color.brand'))
+                      .fontColor($r('app.color.og'))
                       .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                      .backgroundColor($r('app.color.brand_bg'))
+                      .backgroundColor($r('app.color.warm_100'))
                       .borderRadius(4)
                       .margin({ right: 8 })
                   }
@@ -725,24 +722,24 @@ struct AlbumDetailPage {
 
                 Text('禁漫车')
                   .fontSize(14)
-                  .fontColor($r('app.color.text_tertiary'))
+                  .fontColor($r('app.color.lgy'))
                 Text(`JM${this.album.id}`)
                   .fontSize(14)
-                  .fontColor($r('app.color.text_secondary'))
+                  .fontColor($r('app.color.gy'))
 
                 // 收藏按钮
                 Button({ type: ButtonType.Normal }) {
                   Row() {
                     SymbolGlyph($r('sys.symbol.heart'))
                       .fontSize(16)
-                      .fontColor([$r('app.color.brand')])
+                      .fontColor([$r('app.color.og')])
                     Text(this.isFavorited ? '已收藏' : '收藏')
                       .fontSize(13)
-                      .fontColor($r('app.color.brand'))
+                      .fontColor($r('app.color.og'))
                       .margin({ left: 4 })
                   }
                 }
-                .backgroundColor(this.isFavorited ? $r('app.color.brand_checked') : $r('app.color.brand_bg'))
+                .backgroundColor(this.isFavorited ? $r('app.color.warm_200') : $r('app.color.warm_100'))
                 .borderRadius(16)
                 .height(32)
                 .padding({ left: 16, right: 16 })
@@ -766,12 +763,12 @@ struct AlbumDetailPage {
                 Text('简介')
                   .fontSize(15)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.fg'))
                   .margin({ bottom: 8 })
 
                 Text(this.album.description)
                   .fontSize(14)
-                  .fontColor($r('app.color.text_secondary'))
+                  .fontColor($r('app.color.gy'))
                   .lineHeight(22)
                   .maxLines(6)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -787,11 +784,11 @@ struct AlbumDetailPage {
                 ForEach(this.album.tags, (tag: string) => {
                   Text(tag)
                     .fontSize(12)
-                    .fontColor($r('app.color.brand'))
+                    .fontColor($r('app.color.og'))
                     .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                    .backgroundColor($r('app.color.brand_bg_strong'))
+                    .backgroundColor($r('app.color.warm_200'))
                     .borderRadius(4)
-                    .border({ width: 0.5, color: $r('app.color.brand_border') })
+                    .border({ width: 0.5, color: $r('app.color.warm_300') })
                     .margin({ right: 8, bottom: 8 })
                     .onClick(() => {
                       if (tag) {
@@ -810,7 +807,7 @@ struct AlbumDetailPage {
                 Text('作者')
                   .fontSize(15)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.fg'))
                   .width('100%')
                   .margin({ bottom: 6 })
 
@@ -818,11 +815,11 @@ struct AlbumDetailPage {
                   ForEach(this.parseAuthorList(this.album?.author ?? ''), (name: string) => {
                     Text(name)
                       .fontSize(12)
-                      .fontColor($r('app.color.brand'))
+                      .fontColor($r('app.color.og'))
                       .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                      .backgroundColor($r('app.color.brand_bg_strong'))
+                      .backgroundColor($r('app.color.warm_200'))
                       .borderRadius(4)
-                      .border({ width: 0.5, color: $r('app.color.brand_border') })
+                      .border({ width: 0.5, color: $r('app.color.warm_300') })
                       .margin({ right: 8, bottom: 8 })
                       .onClick(() => {
                         if (name) {
@@ -843,7 +840,7 @@ struct AlbumDetailPage {
                 Text('登场人物')
                   .fontSize(15)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.fg'))
                   .width('100%')
                   .margin({ bottom: 6 })
 
@@ -851,11 +848,11 @@ struct AlbumDetailPage {
                   ForEach(this.album.actors, (actor: string) => {
                     Text(actor)
                       .fontSize(12)
-                      .fontColor($r('app.color.brand'))
+                      .fontColor($r('app.color.og'))
                       .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                      .backgroundColor($r('app.color.brand_bg_strong'))
+                      .backgroundColor($r('app.color.warm_200'))
                       .borderRadius(4)
-                      .border({ width: 0.5, color: $r('app.color.brand_border') })
+                      .border({ width: 0.5, color: $r('app.color.warm_300') })
                       .margin({ right: 8, bottom: 8 })
                       .onClick(() => {
                         if (actor) {
@@ -876,7 +873,7 @@ struct AlbumDetailPage {
                 Text('作品')
                   .fontSize(15)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.fg'))
                   .width('100%')
                   .margin({ bottom: 6 })
 
@@ -884,11 +881,11 @@ struct AlbumDetailPage {
                   ForEach(this.album.works, (work: string) => {
                     Text(work)
                       .fontSize(12)
-                      .fontColor($r('app.color.brand'))
+                      .fontColor($r('app.color.og'))
                       .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                      .backgroundColor($r('app.color.brand_bg_strong'))
+                      .backgroundColor($r('app.color.warm_200'))
                       .borderRadius(4)
-                      .border({ width: 0.5, color: $r('app.color.brand_border') })
+                      .border({ width: 0.5, color: $r('app.color.warm_300') })
                       .margin({ right: 8, bottom: 8 })
                       .onClick(() => {
                         if (work) {
@@ -911,8 +908,8 @@ struct AlbumDetailPage {
                   .height(48)
                   .fontSize(16)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.text_on_accent'))
-                  .backgroundColor($r('app.color.brand'))
+                  .fontColor($r('app.color.on_og'))
+                  .backgroundColor($r('app.color.og'))
                   .borderRadius(24)
                   .onClick(() => this.readCurrentChapter())
 
@@ -920,10 +917,10 @@ struct AlbumDetailPage {
                   .height(48)
                   .fontSize(16)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.brand'))
-                  .backgroundColor($r('app.color.bg_card'))
+                  .fontColor($r('app.color.og'))
+                  .backgroundColor($r('app.color.white'))
                   .borderRadius(24)
-                  .border({ width: 1, color: $r('app.color.brand') })
+                  .border({ width: 1, color: $r('app.color.og') })
                   .padding({ left: 24, right: 24 })
                   .margin({ left: 12 })
                   .onClick(() => {
@@ -935,10 +932,10 @@ struct AlbumDetailPage {
                   .height(48)
                   .fontSize(16)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.brand'))
-                  .backgroundColor($r('app.color.bg_card'))
+                  .fontColor($r('app.color.og'))
+                  .backgroundColor($r('app.color.white'))
                   .borderRadius(24)
-                  .border({ width: 1, color: $r('app.color.brand') })
+                  .border({ width: 1, color: $r('app.color.og') })
                   .padding({ left: 24, right: 24 })
                   .margin({ left: 12 })
                   .onClick(() => this.onDownload())
@@ -952,23 +949,23 @@ struct AlbumDetailPage {
               Text('章节列表')
                 .fontSize(16)
                 .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.text_primary'))
+                .fontColor($r('app.color.fg'))
 
               Blank()
 
               Text(`${this.chapters.length} 章`)
                 .fontSize(13)
-                .fontColor($r('app.color.text_tertiary'))
+                .fontColor($r('app.color.lgy'))
                 .margin({ right: 8 })
 
               SymbolGlyph($r('sys.symbol.chevron_down'))
                 .fontSize(16)
-                .fontColor([$r('app.color.text_tertiary')])
+                .fontColor([$r('app.color.lgy')])
                 .rotate({ angle: this.isChapterExpanded ? 180 : 0 })
             }
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 8 })
-            .backgroundColor($r('app.color.bg_card_alt'))
+            .backgroundColor($r('app.color.card_alt'))
             .onClick(() => { this.isChapterExpanded = !this.isChapterExpanded; })
 
             // ── 章节列表 ──
@@ -977,13 +974,13 @@ struct AlbumDetailPage {
                 Row() {
                   Text(`${index + 1}`)
                     .fontSize(14)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .width(30)
                     .textAlign(TextAlign.Center)
 
                   Text(photo.name)
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                     .layoutWeight(1)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -992,21 +989,21 @@ struct AlbumDetailPage {
                   if (photo.isRead) {
                     Text('看过')
                       .fontSize(11)
-                      .fontColor($r('app.color.brand'))
+                      .fontColor($r('app.color.og'))
                       .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                      .backgroundColor($r('app.color.brand_bg'))
+                      .backgroundColor($r('app.color.warm_100'))
                       .borderRadius(4)
                       .margin({ right: 6 })
                   }
 
                   SymbolGlyph($r('sys.symbol.chevron_right'))
                     .fontSize(16)
-                    .fontColor([$r('app.color.text_disabled')])
+                    .fontColor([$r('app.color.fg_disabled')])
                 }
                 .width('100%')
                 .height(52)
                 .padding({ left: 16, right: 16 })
-                .backgroundColor(photo.isRead ? $r('app.color.brand_bg') : $r('app.color.bg_card'))
+                .backgroundColor(photo.isRead ? $r('app.color.warm_100') : $r('app.color.white'))
                 .onClick(() => this.onChapterClick(photo))
               }, (item: PhotoViewModel) => `${item.id}_${item.isRead}`)
             }
@@ -1017,10 +1014,10 @@ struct AlbumDetailPage {
                 Text('相关作品')
                   .fontSize(16)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.fg'))
                   .width('100%')
                   .padding({ left: 16, top: 16, bottom: 8 })
-                  .backgroundColor($r('app.color.bg_card_alt'))
+                  .backgroundColor($r('app.color.card_alt'))
 
                 ForEach(this.album.related_list, (work: JmRelatedWork) => {
                   Row() {
@@ -1029,18 +1026,18 @@ struct AlbumDetailPage {
                       .height(80)
                       .objectFit(ImageFit.Cover)
                       .borderRadius(4)
-                      .backgroundColor($r('app.color.bg_secondary'))
+                      .backgroundColor($r('app.color.page_alt'))
 
                     Column() {
                       Text(work.name)
                         .fontSize(14)
-                        .fontColor($r('app.color.text_primary'))
+                        .fontColor($r('app.color.fg'))
                         .maxLines(2)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                       Text(work.author)
                         .fontSize(12)
-                        .fontColor($r('app.color.text_tertiary'))
+                        .fontColor($r('app.color.lgy'))
                         .margin({ top: 4 })
                     }
                     .layoutWeight(1)
@@ -1049,7 +1046,7 @@ struct AlbumDetailPage {
                   }
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-                  .backgroundColor($r('app.color.bg_card'))
+                  .backgroundColor($r('app.color.white'))
                   .onClick(() => {
                     // 推荐作品压栈而非替换，返回时回到上一个漫画详情页
                     navPush('AlbumDetailPage', { albumId: work.id, albumName: work.name } as AlbumDetailParams);
@@ -1080,11 +1077,11 @@ struct AlbumDetailPage {
         Column() {
           Text('加载失败')
             .fontSize(16)
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor($r('app.color.lgy'))
           Button('重新加载')
             .fontSize(14)
-            .fontColor($r('app.color.text_on_accent'))
-            .backgroundColor($r('app.color.brand'))
+            .fontColor($r('app.color.on_og'))
+            .backgroundColor($r('app.color.og'))
             .borderRadius(18)
             .padding({ left: 24, right: 24 })
             .height(36)
@@ -1103,12 +1100,12 @@ struct AlbumDetailPage {
         Stack() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
             .fontSize(24)
-            .fontColor([$r('app.color.text_primary')])
+            .fontColor([$r('app.color.fg')])
         }
         .width(40)
         .height(40)
         .borderRadius(20)
-        .backgroundColor($r('app.color.overlay_bg'))
+        .backgroundColor($r('app.color.white_90'))
         .border(HAIRLINE_BORDER)
         .onClick(() => this.onBack())
 
@@ -1118,25 +1115,25 @@ struct AlbumDetailPage {
         Stack() {
           SymbolGlyph($r('sys.symbol.share'))
             .fontSize(24)
-            .fontColor([$r('app.color.text_primary')])
+            .fontColor([$r('app.color.fg')])
         }
         .width(40)
         .height(40)
         .borderRadius(20)
-        .backgroundColor($r('app.color.overlay_bg'))
+        .backgroundColor($r('app.color.white_90'))
         .border(HAIRLINE_BORDER)
         .onClick(() => this.onShare())
       }
       .position({ x: 0, y: 0 })
       .width('100%')
       .padding({ left: 12, right: 12, top: this.topSafeHeight + 4, bottom: 4 })
-      .backgroundColor($r('app.color.header_bg'))
+      .backgroundColor($r('app.color.bbk'))
       .backdropBlur(20)
       .zIndex(10)
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .bindSheet(this.showDownloadGuideSheet!!, this.DownloadGuideSheetBuilder(), {
       height: SheetSize.FIT_CONTENT,
       dragBar: false,

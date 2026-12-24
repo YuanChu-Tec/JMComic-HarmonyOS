@@ -175,7 +175,7 @@ export struct PagedGridList {
     if (item.ellipsis) {
       Text('…')
         .fontSize(14)
-        .fontColor($r('app.color.text_secondary'))
+        .fontColor($r('app.color.gy'))
         .width(30)
         .height(30)
         .textAlign(TextAlign.Center)
@@ -183,13 +183,13 @@ export struct PagedGridList {
       Text(`${item.page}`)
         .fontSize(13)
         .fontColor(item.page === this.displayPage
-          ? $r('app.color.text_on_accent') : $r('app.color.text_primary'))
+          ? $r('app.color.on_og') : $r('app.color.fg'))
         .width(30)
         .height(30)
         .borderRadius(15)
         .textAlign(TextAlign.Center)
         .backgroundColor(item.page === this.displayPage
-          ? $r('app.color.brand') : Color.Transparent)
+          ? $r('app.color.og') : Color.Transparent)
         .onClick(() => this.goPage(item.page))
     }
   }
@@ -201,12 +201,12 @@ export struct PagedGridList {
         Stack() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
             .fontSize(16)
-            .fontColor([$r('app.color.text_primary')])
+            .fontColor([$r('app.color.fg')])
         }
         .width(30)
         .height(30)
         .borderRadius(15)
-        .backgroundColor($r('app.color.bg_secondary'))
+        .backgroundColor($r('app.color.page_alt'))
         .opacity(this.displayPage > 1 ? 1 : 0.4)
         .onClick(() => {
           if (this.displayPage > 1) {
@@ -221,12 +221,12 @@ export struct PagedGridList {
         Stack() {
           SymbolGlyph($r('sys.symbol.chevron_right'))
             .fontSize(16)
-            .fontColor([$r('app.color.text_primary')])
+            .fontColor([$r('app.color.fg')])
         }
         .width(30)
         .height(30)
         .borderRadius(15)
-        .backgroundColor($r('app.color.bg_secondary'))
+        .backgroundColor($r('app.color.page_alt'))
         .opacity(this.displayPage < Math.max(1, this.totalPages) ? 1 : 0.4)
         .onClick(() => {
           if (this.displayPage < Math.max(1, this.totalPages)) {
@@ -244,7 +244,7 @@ export struct PagedGridList {
           .height(32)
           .fontSize(13)
           .textAlign(TextAlign.Center)
-          .backgroundColor($r('app.color.bg_secondary'))
+          .backgroundColor($r('app.color.page_alt'))
           .borderRadius(6)
           .onChange((value: string) => {
             this.jumpInput = value;
@@ -256,8 +256,8 @@ export struct PagedGridList {
           .fontSize(13)
           .height(32)
           .width(64)
-          .backgroundColor($r('app.color.brand'))
-          .fontColor($r('app.color.text_on_accent'))
+          .backgroundColor($r('app.color.og'))
+          .fontColor($r('app.color.on_og'))
           .borderRadius(6)
           .onClick(() => this.submitJump())
       }

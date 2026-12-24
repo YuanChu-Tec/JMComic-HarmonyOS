@@ -11,8 +11,8 @@ import { AlbumViewModel } from '../models/Album';
 import { FavoriteFolderItem } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
 import { DataPolicy, DataRepository } from '../repository/DataRepository';
-import { MoreFeedSnapshot } from '../repository/FeedUtil';
-import { PagedFeedKey } from '../repository/PagedFeedProvider';
+import { AlbumPage } from '../repository/ResourceProvider';
+import { DataResource } from '../repository/Resource';
 import { PAGE_SIZE_FAVORITE } from '../common/Constants';
 import { AlbumDao } from '../storage/AlbumDao';
 import { navPush } from '../common/NavHelper';
@@ -31,9 +31,6 @@ export struct ProfileView {
   @StorageProp('activeUsername') @Watch('onActiveUserChanged') activeUsername: string = '';
   /** 切回个人中心时递增，按新的 TTL 重新判断 */
   @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
-  /** 收藏 / 历史各自最近一次落库时间 */
-  private favLocalUpdatedAt: number = 0;
-  private watchLocalUpdatedAt: number = 0;
   @State favAlbums: AlbumViewModel[] = [];
   @State favFolders: FavoriteFolderItem[] = [];
   @State favCurrentFolderId: string = '0';
@@ -157,19 +154,7 @@ export struct ProfileView {
   }
 
   async loadWatchCount(): Promise<void> {
-    // 本地优先：已落库的历史页足够给出条数
-    let snapshots = await AlbumDao.loadFeedPages(this.watchPrefix());
-    let count = 0;
-    for (let snapshot of snapshots) {
-      if (snapshot.sections.length > 0) {
-        count += snapshot.sections[0].albums.length;
-      }
-    }
-    if (count > 0) {
-      this.watchTotal = count;
-      return;
-    }
-    // 本地缺失才走网络
+    // 历史列表不再落库，条数直接取网络第一页
     try {
       let resp = await this.apiService.getWatchList(1);
       if (resp.code === 200 && resp.data) {
@@ -204,49 +189,38 @@ export struct ProfileView {
     navPush('DownloadPage');
   }
 
+  /** 收藏列表：每次进网络拉取（列表顺序不落库），摘要写入 album 表 */
   async loadFavorites(force: boolean = false): Promise<void> {
     if (!force && this.favIsFetching) return;
     let seq = ++this.favRequestSeq;
     this.favIsFetching = true;
     this.favLoadFailed = false;
-    let prefix = this.favPrefix();
     let page = this.favCurrentPage;
-    // 首屏无内容 → 全屏加载态；翻页 → 底部加载条；
-    // 刷新（第一页且已有内容，含切收藏夹 / 过期重拉）→ 静默替换，旧列表留到新数据落库
     this.favIsLoading = this.favAlbums.length === 0 || page > 1;
     try {
-      // 1. 本地优先：首页回放全部已落库页，翻页只看这一页在不在
-      if (page === 1) {
-        let hasLocal = await this.renderFavoritesFromStore();
-        if (seq !== this.favRequestSeq) return;
-        if (hasLocal && !this.isFavStale()) {
-          let pages = await AlbumDao.feedPageNumbers(prefix);
-          if (seq !== this.favRequestSeq) return;
-          this.favCurrentPage = pages.length > 0 ? pages[pages.length - 1] : 1;
-          this.favNeedLoad = false;
-          return;
-        }
-        if (hasLocal) {
-          // 过期：旧分页作废回第一页重拉，不清 favAlbums，避免整页闪成加载态
-          await AlbumDao.clearFeedPrefix(prefix);
-          if (seq !== this.favRequestSeq) return;
-          this.favCurrentPage = 1;
-          page = 1;
-        }
-      }
-      // 2. repository 决定读本地还是联网：本地有就直接返回，没有才下载落库
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
-        `${prefix}${page}`, DataPolicy.LoadIfMissing);
-      if (seq !== this.favRequestSeq) return;
-      if (snapshot === null) {
+      let key = DataResource.feedFavorite(this.favCurrentFolderId, this.favOrder, page);
+      let result = await this.repo.get<AlbumPage>(key,
+        force ? DataPolicy.RefreshBlocking : DataPolicy.LoadIfMissing);
+      if (result === null || seq !== this.favRequestSeq) {
         return;
       }
-      this.favTotal = snapshot.total;
-      await this.renderFavoritesFromStore();
-      this.favHasMore = snapshot.albums.length >= PAGE_SIZE_FAVORITE;
-      // 第一页确认空（该收藏夹本来就没内容）→ 清屏显空态
-      if (page === 1 && snapshot.albums.length === 0) {
-        this.favAlbums = [];
+      this.favTotal = result.total;
+      let albums: AlbumViewModel[] = [];
+      for (let raw of result.list) {
+        albums.push(AlbumViewModel.fromApiInfo(raw,
+          this.apiService.coverSource(raw.id, '_3x4', raw.image ?? '')));
+      }
+      if (page === 1) {
+        this.favAlbums = albums;
+      } else {
+        this.favAlbums = this.favAlbums.concat(albums);
+      }
+      this.favHasMore = albums.length >= PAGE_SIZE_FAVORITE;
+      if (this.cache) {
+        let folders = normalizeFavoriteFolders(this.cache.loadFavoriteFolders(this.loadedUsername));
+        if (folders.length > 0) {
+          this.favFolders = folders;
+        }
       }
     } catch (err) {
       if (seq !== this.favRequestSeq) return;
@@ -260,76 +234,36 @@ export struct ProfileView {
     }
   }
 
-  /** 从库里读出该收藏夹的全部已落库页并渲染 */
-  private async renderFavoritesFromStore(): Promise<boolean> {
-    let snapshots = await AlbumDao.loadFeedPages(this.favPrefix());
-    let albums: AlbumViewModel[] = [];
-    this.favLocalUpdatedAt = 0;
-    for (let snapshot of snapshots) {
-      this.favLocalUpdatedAt = Math.max(this.favLocalUpdatedAt, snapshot.updatedAt);
-      if (snapshot.sections.length === 0) continue;
-      for (let album of snapshot.sections[0].albums) {
-        albums.push(AlbumViewModel.fromAlbum(album,
-          this.apiService.coverSource(album.id, '_3x4', album.imageName)));
-      }
-    }
-    // 本地这个收藏夹读不到内容时保留屏上列表，旧内容留到新数据落库
-    if (albums.length > 0) {
-      this.favAlbums = albums;
-    }
-    if (this.cache) {
-      let folders = normalizeFavoriteFolders(this.cache.loadFavoriteFolders(this.loadedUsername));
-      if (folders.length > 0) {
-        this.favFolders = folders;
-      }
-    }
-    return albums.length > 0;
-  }
-
+  /** 观看历史：每次进网络拉取（列表顺序不落库） */
   async loadWatchHistory(): Promise<void> {
     if (this.watchIsFetching) return;
     this.watchIsFetching = true;
     this.watchLoadFailed = false;
-    let prefix = this.watchPrefix();
     let page = this.watchCurrentPage;
-    // 首屏无内容 → 全屏加载态；翻页 → 底部加载条；过期重拉 → 静默替换
     this.watchIsLoading = this.watchAlbums.length === 0 || page > 1;
     try {
-      // 1. 本地优先
-      if (page === 1) {
-        let hasLocal = await this.renderWatchFromStore();
-        if (hasLocal && !this.isWatchStale()) {
-          let pages = await AlbumDao.feedPageNumbers(prefix);
-          this.watchCurrentPage = pages.length > 0 ? pages[pages.length - 1] : 1;
-          return;
-        }
-        if (hasLocal) {
-          // 过期：旧分页作废回第一页重拉，不清 watchAlbums，避免整页闪成加载态
-          await AlbumDao.clearFeedPrefix(prefix);
-          this.watchCurrentPage = 1;
-          page = 1;
-        }
-      }
-      // 2. repository 决定读本地还是联网：本地有就直接返回，没有才下载落库
-      let snapshot = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
-        `${prefix}${page}`, DataPolicy.LoadIfMissing);
-      if (snapshot === null) {
+      let result = await this.repo.get<AlbumPage>(DataResource.feedWatch(page),
+        DataPolicy.LoadIfMissing);
+      if (result === null) {
         return;
       }
-      await this.renderWatchFromStore();
-      // 无新数据时停止加载
-      this.watchHasMore = snapshot.albums.length > 0;
-      // 第一页确认空（没有任何历史）→ 清屏显空态
-      if (page === 1 && snapshot.albums.length === 0) {
-        this.watchAlbums = [];
+      let albums: AlbumViewModel[] = [];
+      for (let raw of result.list) {
+        albums.push(AlbumViewModel.fromApiInfo(raw,
+          this.apiService.coverSource(raw.id, '_3x4', raw.image ?? '')));
       }
+      if (page === 1) {
+        this.watchAlbums = albums;
+      } else {
+        this.watchAlbums = this.watchAlbums.concat(albums);
+      }
+      this.watchHasMore = albums.length > 0;
     } catch (err) {
       console.error('[ProfileView] loadWatchHistory error:', JSON.stringify(err));
       this.watchLoadFailed = true;
     } finally {
       this.watchIsFetching = false;
       this.watchIsLoading = false;
-      // 本地计算历史总数
       this.watchTotal = this.watchAlbums.length;
     }
   }
@@ -357,35 +291,49 @@ export struct ProfileView {
     this.loadFavorites(true);
   }
 
-  /** 打开收藏夹管理弹窗（新建 / 重命名 / 删除自定义文件夹） */
-  private async openFolderManageDialog(): Promise<void> {
-    if (!this.cache) {
-      this.cache = await CacheManager.getInstance();
+  /** 收藏管理态胶囊层：移动文件夹 / 取消收藏 / 取消 */
+  @Builder
+  favGripCapsuleLayer() {
+    Stack() {
+      Row() {
+        this.watchCapsuleButton($r('sys.symbol.square_grid_2x2'), '移动', $r('app.color.fg'),
+          (): void => { this.onFavBatchMoveClick(); })
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .height(30)
+          .color($r('sys.color.comp_divider'))
+        this.watchCapsuleButton($r('sys.symbol.trash'), '移出', '#FF5A5F',
+          (): void => { this.onFavBatchRemoveClick(); })
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .height(30)
+          .color($r('sys.color.comp_divider'))
+        this.watchCapsuleButton($r('sys.symbol.xmark'), '取消', $r('app.color.fg'),
+          (): void => { this.exitFavSelectMode(); })
+      }
+      .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+      .borderRadius(34)
+      .backgroundBlurStyle(BlurStyle.Thin)
+      .backgroundColor('#33000000')
+      .enabled(!this.favBatchBusy)
+      .opacity(this.favBatchBusy ? 0.5 : 1)
+      .onClick(() => {})
+      .linearGradient({
+        angle: 180,
+        colors: [['#1FFFFFFF', 0], ['#00FFFFFF', 0.4]]
+      })
+      .border({ width: 0.5, color: '#1AFFFFFF' })
+      .offset({ y: -92 })
+      .transition(TransitionEffect.OPACITY
+        .combine(TransitionEffect.translate({ y: 60 }))
+        .animation({ duration: 250, curve: Curve.EaseInOut }))
     }
-    let folders = await loadLatestFavoriteFolders(this.apiService, this.cache);
-    this.favFolders = folders;
-    this.favManageDialog = new CustomDialogController({
-      builder: FavoriteFolderManageDialog({
-        folders: folders,
-        onFoldersChanged: (updated: FavoriteFolderItem[]) => {
-          this.favFolders = updated;
-          if (this.favCurrentFolderId !== '0'
-            && !updated.some((f: FavoriteFolderItem) => f.FID === this.favCurrentFolderId)) {
-            this.favCurrentFolderId = '0';
-          }
-          AlbumDao.clearFeedPrefix(`fav:${this.loadedUsername}:`).then(() => {
-            this.favCurrentPage = 1;
-            this.favHasMore = true;
-            this.favAlbums = [];
-            this.loadFavorites(true);
-          });
-        }
-      }),
-      autoCancel: true,
-      alignment: DialogAlignment.Center,
-      customStyle: true
-    });
-    this.favManageDialog.open();
+    .width('100%')
+    .height('100%')
+    .alignContent(Alignment.Bottom)
+    .hitTestBehavior(HitTestMode.Transparent)
   }
 
   // ─── 收藏管理态（长按多选批量移动/取消收藏） ───
@@ -413,49 +361,14 @@ export struct ProfileView {
     this.favSelectedIds = next;
   }
 
-  /** 收藏管理态胶囊层：移动文件夹 / 取消收藏 / 取消 */
-  @Builder
-  favGripCapsuleLayer() {
-    Stack() {
-      Row() {
-        this.watchCapsuleButton($r('sys.symbol.square_grid_2x2'), '移动', $r('app.color.text_primary'),
-          (): void => { this.onFavBatchMoveClick(); })
-        Divider()
-          .vertical(true)
-          .strokeWidth(0.5)
-          .height(30)
-          .color($r('sys.color.comp_divider'))
-        this.watchCapsuleButton($r('sys.symbol.trash'), '移出', '#FF5A5F',
-          (): void => { this.onFavBatchRemoveClick(); })
-        Divider()
-          .vertical(true)
-          .strokeWidth(0.5)
-          .height(30)
-          .color($r('sys.color.comp_divider'))
-        this.watchCapsuleButton($r('sys.symbol.xmark'), '取消', $r('app.color.text_primary'),
-          (): void => { this.exitFavSelectMode(); })
-      }
-      .padding({ left: 6, right: 6, top: 8, bottom: 8 })
-      .borderRadius(34)
-      .backgroundBlurStyle(BlurStyle.Thin)
-      .backgroundColor('#33000000')
-      .enabled(!this.favBatchBusy)
-      .opacity(this.favBatchBusy ? 0.5 : 1)
-      .onClick(() => {})
-      .linearGradient({
-        angle: 180,
-        colors: [['#1FFFFFFF', 0], ['#00FFFFFF', 0.4]]
-      })
-      .border({ width: 0.5, color: '#1AFFFFFF' })
-      .offset({ y: -92 })
-      .transition(TransitionEffect.OPACITY
-        .combine(TransitionEffect.translate({ y: 60 }))
-        .animation({ duration: 250, curve: Curve.EaseInOut }))
-    }
-    .width('100%')
-    .height('100%')
-    .alignContent(Alignment.Bottom)
-    .hitTestBehavior(HitTestMode.Transparent)
+  /** 收藏 / 取消收藏后由详情页触发：只失效收藏缓存并重拉，不由切 Tab 触发 */
+  async onFeedRefreshTick(): Promise<void> {
+    if (!this.isLoggedIn) return;
+    this.favCurrentPage = 1;
+    this.favHasMore = true;
+    await this.repo.clearPrefix('feed:fav:');
+    this.loadFavorites(true);
+    this.loadWatchHistory();
   }
 
   private async onFavBatchMoveClick(): Promise<void> {
@@ -504,7 +417,6 @@ export struct ProfileView {
       }
     }
     this.favBatchBusy = false;
-    await AlbumDao.clearFeedPrefix(`fav:${this.loadedUsername}:`);
     this.exitFavSelectMode();
     this.favCurrentPage = 1;
     this.favHasMore = true;
@@ -555,7 +467,6 @@ export struct ProfileView {
       let key = String(a.id);
       return targets.indexOf(key) === -1 || failed.has(key);
     });
-    await AlbumDao.clearFeedPrefix(`fav:${this.loadedUsername}:`);
     this.favCurrentPage = 1;
     if (failed.size === 0) {
       this.getUIContext().getPromptAction().showToast({ message: `已移出 ${count} 部收藏`, duration: 2000 });
@@ -569,102 +480,94 @@ export struct ProfileView {
     }
   }
 
-  /** 当前收藏夹在库里的分页前缀（按账号 + 文件夹 + 排序隔离） */
-  private favPrefix(): string {
-    return PagedFeedKey.favoritePrefix(this.loadedUsername, this.favCurrentFolderId, this.favOrder);
-  }
-
-  /** 从库里读出全部已落库的历史页并渲染 */
-  private async renderWatchFromStore(): Promise<boolean> {
-    let snapshots = await AlbumDao.loadFeedPages(this.watchPrefix());
-    let albums: AlbumViewModel[] = [];
-    this.watchLocalUpdatedAt = 0;
-    for (let snapshot of snapshots) {
-      this.watchLocalUpdatedAt = Math.max(this.watchLocalUpdatedAt, snapshot.updatedAt);
-      if (snapshot.sections.length === 0) continue;
-      for (let album of snapshot.sections[0].albums) {
-        albums.push(AlbumViewModel.fromAlbum(album,
-          this.apiService.coverSource(album.id, '_3x4', album.imageName)));
+  /** 管理态胶囊层：全屏包装（Transparent 不拦空白区点击），胶囊悬浮于 HdsTabs 上方居中 */
+  @Builder
+  watchGripCapsuleLayer() {
+    Stack() {
+      Row() {
+        this.watchCapsuleButton($r('sys.symbol.trash'), '删除', '#FF5A5F',
+          (): void => { this.onWatchDeleteClick(); })
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .height(30)
+          .color($r('sys.color.comp_divider'))
+        this.watchCapsuleButton($r('sys.symbol.xmark'), '取消', $r('app.color.fg'),
+          (): void => { this.exitWatchSelectMode(); })
       }
+      .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+      .borderRadius(34)
+      .backgroundBlurStyle(BlurStyle.Thin)
+      .backgroundColor('#33000000')
+      // 删除请求进行中禁用整颗胶囊，防并发第二轮删除/中途退出
+      .enabled(!this.isDeleting)
+      .opacity(this.isDeleting ? 0.5 : 1)
+      // 吸收胶囊缝隙（分隔线/内边距）点击，防穿透误触下层列表
+      .onClick(() => {})
+      // 「光在胶囊内」：顶缘白光泽渐隐 + 发丝描边，静态属性
+      .linearGradient({
+        angle: 180,
+        colors: [['#1FFFFFFF', 0], ['#00FFFFFF', 0.4]]
+      })
+      .border({ width: 0.5, color: '#1AFFFFFF' })
+      // 居中（Stack Bottom 对齐默认水平居中），上抬 HdsTabs 悬浮栏总占用 + 8vp 间隔
+      .offset({ y: -92 })
+      // 出现/退出转场：淡入并自底部上滑
+      .transition(TransitionEffect.OPACITY
+        .combine(TransitionEffect.translate({ y: 60 }))
+        .animation({ duration: 250, curve: Curve.EaseInOut }))
     }
-    // 本地读不到历史时保留屏上列表，旧内容留到新数据落库
-    if (albums.length > 0) {
-      this.watchAlbums = albums;
-      this.watchTotal = albums.length;
-    }
-    return albums.length > 0;
+    .width('100%')
+    .height('100%')
+    .alignContent(Alignment.Bottom)
+    .hitTestBehavior(HitTestMode.Transparent)
   }
 
-  /** 收藏 / 历史本地数据是否过期（间隔与开关都由设置页控制） */
-  private isFavStale(): boolean {
-    return Date.now() - this.favLocalUpdatedAt > CacheManager.feedTtlMs();
-  }
-
-  private isWatchStale(): boolean {
-    return Date.now() - this.watchLocalUpdatedAt > CacheManager.feedTtlMs();
-  }
-
-  onFeedRefreshTick(): void {
-    if (!this.isLoggedIn) return;
-    this.favCurrentPage = 1;
-    this.favHasMore = true;
-    this.loadFavorites(true);
-    this.loadWatchHistory();
-  }
-
-  /** 观看历史在库里的分页前缀（按账号隔离） */
-  private watchPrefix(): string {
-    return PagedFeedKey.watchPrefix(this.loadedUsername);
-  }
-
-  /**
-   * 下拉刷新：收藏与历史都从第一页重拉。
-   * 未登录时没有可刷新的数据，直接收掉指示器，不发请求。
-   * 与首页同款：不清 favAlbums / watchAlbums，也不置 favIsLoading / watchIsLoading，
-   * 旧内容留在屏上，落库后由 renderXxxFromStore 整体替换。
-   */
-  private async pullRefresh(): Promise<void> {
-    if (!this.isLoggedIn || this.isPulling) {
-      this.isRefreshing = false;
+  /** 胶囊删除钮：确认后逐条调删除接口；部分失败时保留管理态与剩余选中 */
+  async onWatchDeleteClick(): Promise<void> {
+    if (this.isDeleting) return;
+    if (this.watchSelectedIds.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: '请先选择要删除的记录', duration: 2000 });
       return;
     }
-    this.isPulling = true;
-    let failed = true;
-    try {
-      let favPrefix = this.favPrefix();
-      // 旧分页不再对应这份收藏夹，整批作废后只重拉第一页
-      await AlbumDao.clearFeedPrefix(favPrefix);
-      this.repo.clearPrefix('pagedFeed', favPrefix);
-      let favSnap = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
-        `${favPrefix}1`, DataPolicy.RefreshBlocking);
-      if (favSnap !== null) {
-        this.favTotal = favSnap.total;
-        this.favCurrentPage = 1;
-        this.favHasMore = favSnap.albums.length >= PAGE_SIZE_FAVORITE;
-        await this.renderFavoritesFromStore();
-        failed = false;
-      }
+    let count = this.watchSelectedIds.size;
+    let ok = await this.confirmDialog('删除观看记录', `确定删除选中的 ${count} 条观看记录吗？删除后不可恢复。`, '删除');
+    if (!ok) return;
 
-      let watchPrefix = this.watchPrefix();
-      await AlbumDao.clearFeedPrefix(watchPrefix);
-      this.repo.clearPrefix('pagedFeed', watchPrefix);
-      let watchSnap = await this.repo.get<MoreFeedSnapshot>('pagedFeed',
-        `${watchPrefix}1`, DataPolicy.RefreshBlocking);
-      if (watchSnap !== null) {
-        this.watchCurrentPage = 1;
-        this.watchHasMore = watchSnap.albums.length > 0;
-        await this.renderWatchFromStore();
-        failed = false;
+    // 快照待删集合：循环/过滤全程基于快照，不读实时选中态（防循环中被取消导致失真）
+    let targets: string[] = Array.from(this.watchSelectedIds);
+    this.isDeleting = true;
+    let failed = new Set<string>();
+    for (let id of targets) {
+      try {
+        await this.apiService.watchListUpdate(id);
+      } catch (err) {
+        console.error('[ProfileView] deleteWatchRecord error:', JSON.stringify(err));
+        failed.add(id);
       }
-      if (failed) {
-        ErrorCenter.toast('刷新失败，已保留本地内容');
-      }
-    } catch (err) {
-      console.error('[ProfileView] pull refresh error:', JSON.stringify(err));
-      ErrorCenter.toast('刷新失败，已保留本地内容');
-    } finally {
-      this.isPulling = false;
-      this.isRefreshing = false;
+    }
+    this.isDeleting = false;
+
+    // 从列表移除删除成功的项，删除失败的保留（判断基于 targets 快照）
+    this.watchAlbums = this.watchAlbums.filter((a: AlbumViewModel) => {
+      let key = String(a.id);
+      return targets.indexOf(key) === -1 || failed.has(key);
+    });
+    this.watchTotal = this.watchAlbums.length;
+
+    // 服务端已变更：下次读取重新联网拉取
+    this.watchCurrentPage = 1;
+
+    if (failed.size === 0) {
+      this.getUIContext().getPromptAction().showToast({ message: `已删除 ${count} 条观看记录`, duration: 2000 });
+      this.exitWatchSelectMode();
+    } else {
+      this.getUIContext().getPromptAction().showToast({
+        message: `${count - failed.size} 条已删除，${failed.size} 条删除失败`,
+        duration: 2000
+      });
+      // 仅保留失败项的选中态，可重试
+      this.watchSelectedIds = new Set<string>(failed);
     }
   }
 
@@ -702,144 +605,6 @@ export struct ProfileView {
     this.watchSelectedIds = next;
   }
 
-  /** 管理态胶囊层：全屏包装（Transparent 不拦空白区点击），胶囊悬浮于 HdsTabs 上方居中 */
-  @Builder
-  watchGripCapsuleLayer() {
-    Stack() {
-      Row() {
-        this.watchCapsuleButton($r('sys.symbol.trash'), '删除', '#FF5A5F',
-          (): void => { this.onWatchDeleteClick(); })
-        Divider()
-          .vertical(true)
-          .strokeWidth(0.5)
-          .height(30)
-          .color($r('sys.color.comp_divider'))
-        this.watchCapsuleButton($r('sys.symbol.xmark'), '取消', $r('app.color.text_primary'),
-          (): void => { this.exitWatchSelectMode(); })
-      }
-      .padding({ left: 6, right: 6, top: 8, bottom: 8 })
-      .borderRadius(34)
-      .backgroundBlurStyle(BlurStyle.Thin)
-      .backgroundColor('#33000000')
-      // 删除请求进行中禁用整颗胶囊，防并发第二轮删除/中途退出
-      .enabled(!this.isDeleting)
-      .opacity(this.isDeleting ? 0.5 : 1)
-      // 吸收胶囊缝隙（分隔线/内边距）点击，防穿透误触下层列表
-      .onClick(() => {})
-      // 「光在胶囊内」：顶缘白光泽渐隐 + 发丝描边，静态属性
-      .linearGradient({
-        angle: 180,
-        colors: [['#1FFFFFFF', 0], ['#00FFFFFF', 0.4]]
-      })
-      .border({ width: 0.5, color: '#1AFFFFFF' })
-      // 居中（Stack Bottom 对齐默认水平居中），上抬 HdsTabs 悬浮栏总占用 + 8vp 间隔
-      .offset({ y: -92 })
-      // 出现/退出转场：淡入并自底部上滑
-      .transition(TransitionEffect.OPACITY
-        .combine(TransitionEffect.translate({ y: 60 }))
-        .animation({ duration: 250, curve: Curve.EaseInOut }))
-    }
-    .width('100%')
-    .height('100%')
-    .alignContent(Alignment.Bottom)
-    .hitTestBehavior(HitTestMode.Transparent)
-  }
-
-  @Builder
-  watchCapsuleButton(icon: Resource, label: string, color: ResourceColor, action: () => void) {
-    Column() {
-      SymbolGlyph(icon)
-        .fontSize(20)
-        .fontColor([color])
-      Text(label)
-        .fontSize(11)
-        .fontColor(color)
-        .margin({ top: 2 })
-    }
-    .width(60)
-    .height(48)
-    .justifyContent(FlexAlign.Center)
-    .onClick(() => action())
-  }
-
-  /** 确认弹窗（统一走 UIContext 形态）：返回是否点击了确认键 */
-  private async confirmDialog(title: string, message: string, confirmText: string): Promise<boolean> {
-    try {
-      let result = await this.getUIContext().getPromptAction().showDialog({
-        title: title,
-        message: message,
-        buttons: [
-          { text: '取消', color: '#999999' },
-          { text: confirmText, color: '#FF5A5F' }
-        ]
-      });
-      return result.index === 1;
-    } catch (err) {
-      console.warn('[ProfileView] dialog dismissed:', JSON.stringify(err));
-      return false;
-    }
-  }
-
-  /** 胶囊删除钮：确认后逐条调删除接口；部分失败时保留管理态与剩余选中 */
-  async onWatchDeleteClick(): Promise<void> {
-    if (this.isDeleting) return;
-    if (this.watchSelectedIds.size === 0) {
-      this.getUIContext().getPromptAction().showToast({ message: '请先选择要删除的记录', duration: 2000 });
-      return;
-    }
-    let count = this.watchSelectedIds.size;
-    let ok = await this.confirmDialog('删除观看记录', `确定删除选中的 ${count} 条观看记录吗？删除后不可恢复。`, '删除');
-    if (!ok) return;
-
-    // 快照待删集合：循环/过滤全程基于快照，不读实时选中态（防循环中被取消导致失真）
-    let targets: string[] = Array.from(this.watchSelectedIds);
-    this.isDeleting = true;
-    let failed = new Set<string>();
-    for (let id of targets) {
-      try {
-        await this.apiService.watchListUpdate(id);
-      } catch (err) {
-        console.error('[ProfileView] deleteWatchRecord error:', JSON.stringify(err));
-        failed.add(id);
-      }
-    }
-    this.isDeleting = false;
-
-    // 从列表移除删除成功的项，删除失败的保留（判断基于 targets 快照）
-    this.watchAlbums = this.watchAlbums.filter((a: AlbumViewModel) => {
-      let key = String(a.id);
-      return targets.indexOf(key) === -1 || failed.has(key);
-    });
-    this.watchTotal = this.watchAlbums.length;
-
-    // 服务端已变更：作废本地历史分页，下次读取重新联网拉取
-    await AlbumDao.clearFeedPrefix(this.watchPrefix());
-    this.watchCurrentPage = 1;
-
-    if (failed.size === 0) {
-      this.getUIContext().getPromptAction().showToast({ message: `已删除 ${count} 条观看记录`, duration: 2000 });
-      this.exitWatchSelectMode();
-    } else {
-      this.getUIContext().getPromptAction().showToast({
-        message: `${count - failed.size} 条已删除，${failed.size} 条删除失败`,
-        duration: 2000
-      });
-      // 仅保留失败项的选中态，可重试
-      this.watchSelectedIds = new Set<string>(failed);
-    }
-  }
-
-  buildAvatarUrl(): string {
-    let photo = this.apiService.getUserSession().photo;
-    if (!photo) return '';
-    let domain = this.apiService.getImageDomain();
-    return `https://${domain}/media/users/${photo}`;
-  }
-
-  onAlbumClick(album: AlbumViewModel): void {
-    navPush('AlbumDetailPage', { albumId: album.id, albumName: album.name } as AlbumDetailParams);
-  }
-
   build() {
     Refresh({ refreshing: $$this.isRefreshing }) {
     Scroll(this.outerScroller) {
@@ -855,27 +620,27 @@ export struct ProfileView {
                 .height(52)
                 .borderRadius(26)
                 .objectFit(ImageFit.Cover)
-                .backgroundColor($r('app.color.bg_secondary'))
+                .backgroundColor($r('app.color.page_alt'))
             } else {
               Image($r('app.media.ic_head'))
                 .width(52)
                 .height(52)
                 .borderRadius(26)
                 .objectFit(ImageFit.Cover)
-                .backgroundColor($r('app.color.bg_secondary'))
+                .backgroundColor($r('app.color.page_alt'))
             }
 
             Column() {
               Text(this.apiService.getUserSession().username)
                 .fontSize(17)
                 .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.text_primary'))
+                .fontColor($r('app.color.fg'))
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
 
               Text(`Lv.${this.apiService.getUserSession().level} · ${this.apiService.getUserSession().levelName}`)
                 .fontSize(12)
-                .fontColor($r('app.color.text_tertiary'))
+                .fontColor($r('app.color.lgy'))
                 .margin({ top: 3 })
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -886,12 +651,12 @@ export struct ProfileView {
 
             SymbolGlyph($r('sys.symbol.chevron_right'))
               .fontSize(18)
-              .fontColor([$r('app.color.text_disabled')])
+              .fontColor([$r('app.color.fg_disabled')])
           }
           .width('100%')
           .alignItems(VerticalAlign.Center)
           .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-          .backgroundColor($r('app.color.bg_card'))
+          .backgroundColor($r('app.color.white'))
           .borderRadius(12)
           .margin({ top: 16 })
           .onClick(() => this.onOpenAccountManage())
@@ -916,9 +681,10 @@ export struct ProfileView {
                         Row() {
                           Text('全部')
                             .fontSize(13)
-                            .fontColor(this.favCurrentFolderId === '0' ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+                            .fontColor(this.favCurrentFolderId === '0' ? $r('app.color.on_og') : $r('app.color.gy'))
                             .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                            .backgroundColor(this.favCurrentFolderId === '0' ? $r('app.color.brand') : $r('app.color.bg_page'))
+                            .backgroundColor(
+                              this.favCurrentFolderId === '0' ? $r('app.color.og') : $r('app.color.default_bg'))
                             .borderRadius(14)
                             .margin({ right: 8 })
                             .onClick(() => this.onFolderChange('0'))
@@ -926,9 +692,11 @@ export struct ProfileView {
                           ForEach(this.favFolders, (folder: FavoriteFolderItem) => {
                             Text(folder.name)
                               .fontSize(13)
-                              .fontColor(this.favCurrentFolderId === folder.FID ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+                              .fontColor(
+                                this.favCurrentFolderId === folder.FID ? $r('app.color.on_og') : $r('app.color.gy'))
                               .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                              .backgroundColor(this.favCurrentFolderId === folder.FID ? $r('app.color.brand') : $r('app.color.bg_page'))
+                              .backgroundColor(this.favCurrentFolderId === folder.FID ? $r('app.color.og') :
+                                $r('app.color.default_bg'))
                               .borderRadius(14)
                               .margin({ right: 8 })
                               .onClick(() => this.onFolderChange(folder.FID))
@@ -945,32 +713,32 @@ export struct ProfileView {
                     Row({ space: 8 }) {
                       Text(this.favTotal > 0 ? `共 ${this.favTotal} 部` : '我的收藏')
                         .fontSize(12)
-                        .fontColor($r('app.color.text_tertiary'))
+                        .fontColor($r('app.color.lgy'))
                         .layoutWeight(1)
 
                       Row({ space: 4 }) {
                         Text(this.favOrder === 'mr' ? '按收藏时间' : '按更新时间')
                           .fontSize(12)
-                          .fontColor($r('app.color.text_secondary'))
+                          .fontColor($r('app.color.gy'))
                         SymbolGlyph($r('sys.symbol.chevron_down'))
                           .fontSize(12)
-                          .fontColor([$r('app.color.text_tertiary')])
+                          .fontColor([$r('app.color.lgy')])
                       }
                       .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                      .backgroundColor($r('app.color.bg_card'))
+                      .backgroundColor($r('app.color.white'))
                       .borderRadius(12)
                       .onClick(() => this.onFavOrderToggle())
 
                       Row({ space: 4 }) {
                         SymbolGlyph($r('sys.symbol.gearshape'))
                           .fontSize(12)
-                          .fontColor([$r('app.color.text_secondary')])
+                          .fontColor([$r('app.color.gy')])
                         Text('文件夹')
                           .fontSize(12)
-                          .fontColor($r('app.color.text_secondary'))
+                          .fontColor($r('app.color.gy'))
                       }
                       .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                      .backgroundColor($r('app.color.bg_card'))
+                      .backgroundColor($r('app.color.white'))
                       .borderRadius(12)
                       .onClick(() => this.openFolderManageDialog())
                     }
@@ -980,19 +748,19 @@ export struct ProfileView {
                     // 收藏列表
                     if (this.favAlbums.length === 0 && this.favIsLoading) {
                       Column() {
-                        LoadingProgress().width(40).height(40).color($r('app.color.brand'))
-                        Text('加载中...').fontSize(14).fontColor($r('app.color.text_tertiary')).margin({ top: 12 })
+                        LoadingProgress().width(40).height(40).color($r('app.color.og'))
+                        Text('加载中...').fontSize(14).fontColor($r('app.color.lgy')).margin({ top: 12 })
                       }
                       .width('100%')
                       .height(300)
                       .justifyContent(FlexAlign.Center)
                     } else if (this.favAlbums.length === 0 && this.favLoadFailed) {
                       Column() {
-                        Text('加载失败').fontSize(16).fontColor($r('app.color.text_tertiary'))
+                        Text('加载失败').fontSize(16).fontColor($r('app.color.lgy'))
                         Button('重新加载')
                           .fontSize(14)
-                          .fontColor($r('app.color.text_on_accent'))
-                          .backgroundColor($r('app.color.brand'))
+                          .fontColor($r('app.color.on_og'))
+                          .backgroundColor($r('app.color.og'))
                           .borderRadius(18)
                           .padding({ left: 24, right: 24 })
                           .height(36)
@@ -1004,7 +772,7 @@ export struct ProfileView {
                       .justifyContent(FlexAlign.Center)
                     } else if (this.favAlbums.length === 0) {
                       Column() {
-                        Text('暂无收藏').fontSize(16).fontColor($r('app.color.text_tertiary'))
+                        Text('暂无收藏').fontSize(16).fontColor($r('app.color.lgy'))
                       }
                       .width('100%')
                       .height(200)
@@ -1036,23 +804,25 @@ export struct ProfileView {
                     // 收藏加载更多（自动加载）
                     if (this.favIsLoading && this.favAlbums.length > 0) {
                       Row() {
-                        LoadingProgress().width(20).height(20).color($r('app.color.brand'))
-                        Text('加载中...').fontSize(12).fontColor($r('app.color.text_tertiary')).margin({ left: 6 })
+                        LoadingProgress().width(20).height(20).color($r('app.color.og'))
+                        Text('加载中...').fontSize(12).fontColor($r('app.color.lgy')).margin({ left: 6 })
                       }
                       .width('100%').justifyContent(FlexAlign.Center)
                       .padding({ top: 12, bottom: 20 })
                     }
                     if (this.favLoadFailed && this.favAlbums.length > 0) {
                       Row() {
-                        Text('加载失败').fontSize(12).fontColor($r('app.color.text_tertiary'))
-                        Text('重新加载').fontSize(12).fontColor($r('app.color.brand')).margin({ left: 12 })
+                        Text('加载失败').fontSize(12).fontColor($r('app.color.lgy'))
+                        Text('重新加载').fontSize(12).fontColor($r('app.color.og')).margin({ left: 12 })
                       }
                       .width('100%').justifyContent(FlexAlign.Center)
                       .padding({ top: 12, bottom: 20 })
                       .onClick(() => this.loadFavorites())
                     }
                     if (!this.favHasMore && this.favAlbums.length > 0) {
-                      Text('没有更多了').fontSize(12).fontColor($r('app.color.text_disabled'))
+                      Text('没有更多了')
+                        .fontSize(12)
+                        .fontColor($r('app.color.fg_disabled'))
                         .width('100%').textAlign(TextAlign.Center)
                         .padding({ top: 8, bottom: 20 })
                     }
@@ -1099,19 +869,19 @@ export struct ProfileView {
                     // 历史列表
                     if (this.watchAlbums.length === 0 && this.watchIsLoading) {
                       Column() {
-                        LoadingProgress().width(40).height(40).color($r('app.color.brand'))
-                        Text('加载中...').fontSize(14).fontColor($r('app.color.text_tertiary')).margin({ top: 12 })
+                        LoadingProgress().width(40).height(40).color($r('app.color.og'))
+                        Text('加载中...').fontSize(14).fontColor($r('app.color.lgy')).margin({ top: 12 })
                       }
                       .width('100%')
                       .height(300)
                       .justifyContent(FlexAlign.Center)
                     } else if (this.watchAlbums.length === 0 && this.watchLoadFailed) {
                       Column() {
-                        Text('加载失败').fontSize(16).fontColor($r('app.color.text_tertiary'))
+                        Text('加载失败').fontSize(16).fontColor($r('app.color.lgy'))
                         Button('重新加载')
                           .fontSize(14)
-                          .fontColor($r('app.color.text_on_accent'))
-                          .backgroundColor($r('app.color.brand'))
+                          .fontColor($r('app.color.on_og'))
+                          .backgroundColor($r('app.color.og'))
                           .borderRadius(18)
                           .padding({ left: 24, right: 24 })
                           .height(36)
@@ -1123,7 +893,7 @@ export struct ProfileView {
                       .justifyContent(FlexAlign.Center)
                     } else if (this.watchAlbums.length === 0) {
                       Column() {
-                        Text('暂无观看记录').fontSize(16).fontColor($r('app.color.text_tertiary'))
+                        Text('暂无观看记录').fontSize(16).fontColor($r('app.color.lgy'))
                       }
                       .width('100%')
                       .height(200)
@@ -1158,23 +928,25 @@ export struct ProfileView {
                     // 历史加载更多（自动加载）
                     if (this.watchIsLoading && this.watchAlbums.length > 0) {
                       Row() {
-                        LoadingProgress().width(20).height(20).color($r('app.color.brand'))
-                        Text('加载中...').fontSize(12).fontColor($r('app.color.text_tertiary')).margin({ left: 6 })
+                        LoadingProgress().width(20).height(20).color($r('app.color.og'))
+                        Text('加载中...').fontSize(12).fontColor($r('app.color.lgy')).margin({ left: 6 })
                       }
                       .width('100%').justifyContent(FlexAlign.Center)
                       .padding({ top: 12, bottom: 20 })
                     }
                     if (this.watchLoadFailed && this.watchAlbums.length > 0) {
                       Row() {
-                        Text('加载失败').fontSize(12).fontColor($r('app.color.text_tertiary'))
-                        Text('重新加载').fontSize(12).fontColor($r('app.color.brand')).margin({ left: 12 })
+                        Text('加载失败').fontSize(12).fontColor($r('app.color.lgy'))
+                        Text('重新加载').fontSize(12).fontColor($r('app.color.og')).margin({ left: 12 })
                       }
                       .width('100%').justifyContent(FlexAlign.Center)
                       .padding({ top: 12, bottom: 20 })
                       .onClick(() => this.loadWatchHistory())
                     }
                     if (!this.watchHasMore && this.watchAlbums.length > 0) {
-                      Text('没有更多了').fontSize(12).fontColor($r('app.color.text_disabled'))
+                      Text('没有更多了')
+                        .fontSize(12)
+                        .fontColor($r('app.color.fg_disabled'))
                         .width('100%').textAlign(TextAlign.Center)
                         .padding({ top: 8, bottom: 20 })
                     }
@@ -1235,16 +1007,16 @@ export struct ProfileView {
           Row() {
             SymbolGlyph($r('sys.symbol.person'))
               .fontSize(48)
-              .fontColor([$r('app.color.text_disabled')])
+              .fontColor([$r('app.color.fg_disabled')])
 
             Column() {
               Text('未登录')
                 .fontSize(17)
                 .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text_primary'))
+                .fontColor($r('app.color.fg'))
               Text('点击登录以同步收藏')
                 .fontSize(13)
-                .fontColor($r('app.color.text_tertiary'))
+                .fontColor($r('app.color.lgy'))
                 .margin({ top: 2 })
             }
             .alignItems(HorizontalAlign.Start)
@@ -1253,11 +1025,11 @@ export struct ProfileView {
 
             SymbolGlyph($r('sys.symbol.chevron_right'))
               .fontSize(20)
-              .fontColor([$r('app.color.text_disabled')])
+              .fontColor([$r('app.color.fg_disabled')])
           }
           .width('100%')
           .padding({ left: 20, right: 20, top: 24, bottom: 20 })
-          .backgroundColor($r('app.color.bg_card'))
+          .backgroundColor($r('app.color.white'))
           .borderRadius(12)
           .margin({ top: 16 })
           .onClick(() => this.onLogin())
@@ -1277,7 +1049,7 @@ export struct ProfileView {
     // 未登录时内容不足一屏，Scroll 默认会垂直居中，这里显式顶部对齐
     .align(Alignment.Top)
     .scrollBar(BarState.Off)
-    .backgroundColor($r('app.color.bg_page'))
+    .backgroundColor($r('app.color.default_bg'))
     }
     .onRefreshing(() => {
       this.pullRefresh();
@@ -1286,31 +1058,77 @@ export struct ProfileView {
     .height('100%')
   }
 
+  @Builder
+  watchCapsuleButton(icon: Resource, label: string, color: ResourceColor, action: () => void) {
+    Column() {
+      SymbolGlyph(icon)
+        .fontSize(20)
+        .fontColor([color])
+      Text(label)
+        .fontSize(11)
+        .fontColor(color)
+        .margin({ top: 2 })
+    }
+    .width(60)
+    .height(48)
+    .justifyContent(FlexAlign.Center)
+    .onClick(() => action())
+  }
+
+  /** 确认弹窗（统一走 UIContext 形态）：返回是否点击了确认键 */
+  private async confirmDialog(title: string, message: string, confirmText: string): Promise<boolean> {
+    try {
+      let result = await this.getUIContext().getPromptAction().showDialog({
+        title: title,
+        message: message,
+        buttons: [
+          { text: '取消', color: '#999999' },
+          { text: confirmText, color: '#FF5A5F' }
+        ]
+      });
+      return result.index === 1;
+    } catch (err) {
+      console.warn('[ProfileView] dialog dismissed:', JSON.stringify(err));
+      return false;
+    }
+  }
+
   /** 下载管理入口卡片：与设置入口同款式，置于设置上方（下载功能无需登录） */
   @Builder
   DownloadEntryCard() {
     Row() {
       SymbolGlyph($r('sys.symbol.download'))
         .fontSize(20)
-        .fontColor([$r('app.color.text_secondary')])
+        .fontColor([$r('app.color.gy')])
 
       Text('下载管理')
         .fontSize(15)
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
         .margin({ left: 10 })
         .layoutWeight(1)
 
       SymbolGlyph($r('sys.symbol.chevron_right'))
         .fontSize(18)
-        .fontColor([$r('app.color.text_disabled')])
+        .fontColor([$r('app.color.fg_disabled')])
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(12)
     .margin({ top: 12 })
     .onClick(() => this.onOpenDownloads())
+  }
+
+  buildAvatarUrl(): string {
+    let photo = this.apiService.getUserSession().photo;
+    if (!photo) return '';
+    let domain = this.apiService.getImageDomain();
+    return `https://${domain}/media/users/${photo}`;
+  }
+
+  onAlbumClick(album: AlbumViewModel): void {
+    navPush('AlbumDetailPage', { albumId: album.id, albumName: album.name } as AlbumDetailParams);
   }
 
   /** 设置入口卡片：黑白模式、清理缓存等设置项已统一迁入设置页 */
@@ -1319,22 +1137,22 @@ export struct ProfileView {
     Row() {
       SymbolGlyph($r('sys.symbol.gearshape'))
         .fontSize(20)
-        .fontColor([$r('app.color.text_secondary')])
+        .fontColor([$r('app.color.gy')])
 
       Text('设置')
         .fontSize(15)
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
         .margin({ left: 10 })
         .layoutWeight(1)
 
       SymbolGlyph($r('sys.symbol.chevron_right'))
         .fontSize(18)
-        .fontColor([$r('app.color.text_disabled')])
+        .fontColor([$r('app.color.fg_disabled')])
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(12)
     .margin({ top: 12 })
     .onClick(() => this.onOpenSettings())
@@ -1356,14 +1174,14 @@ export struct ProfileView {
           .aspectRatio(0.72)
           .objectFit(ImageFit.Cover)
           .borderRadius({ topLeft: 8, topRight: 8 })
-          .backgroundColor($r('app.color.bg_secondary'))
+          .backgroundColor($r('app.color.page_alt'))
 
         if (inSelectMode && selected) {
           // 选中态：整封面遮罩 + 居中白勾（下载管理页同款）
           Column() {
             SymbolGlyph($r('sys.symbol.checkmark_circle'))
               .fontSize(26)
-              .fontColor([$r('app.color.text_on_accent')])
+              .fontColor([$r('app.color.on_og')])
           }
           .width('100%')
           .height('100%')
@@ -1376,15 +1194,15 @@ export struct ProfileView {
           Row() {
             SymbolGlyph($r('sys.symbol.checkmark'))
               .fontSize(12)
-              .fontColor([$r('app.color.text_on_accent')])
+              .fontColor([$r('app.color.on_og')])
               .opacity(selected ? 1 : 0)
           }
           .width(22)
           .height(22)
           .justifyContent(FlexAlign.Center)
           .borderRadius(11)
-          .backgroundColor(selected ? $r('app.color.brand') : '#80000000')
-          .border({ width: 1.5, color: selected ? $r('app.color.brand') : '#E6FFFFFF' })
+          .backgroundColor(selected ? $r('app.color.og') : '#80000000')
+          .border({ width: 1.5, color: selected ? $r('app.color.og') : '#E6FFFFFF' })
           .margin({ left: 6, top: 6 })
         }
       }
@@ -1395,7 +1213,7 @@ export struct ProfileView {
         Text(album.name)
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
+          .fontColor($r('app.color.fg'))
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .lineHeight(18)
@@ -1405,7 +1223,7 @@ export struct ProfileView {
         Row() {
           Text(album.author)
             .fontSize(11)
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor($r('app.color.lgy'))
             .layoutWeight(1)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1418,15 +1236,67 @@ export struct ProfileView {
       .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(8)
-    .border({ width: 2, color: selected ? $r('app.color.brand') : Color.Transparent })
+    .border({ width: 2, color: selected ? $r('app.color.og') : Color.Transparent })
     .shadow({
       radius: 4,
       color: $r('app.color.scrim'),
       offsetX: 0,
       offsetY: 2
     })
+  }
+
+  /** 打开收藏夹管理弹窗（新建 / 重命名 / 删除自定义文件夹） */
+  private async openFolderManageDialog(): Promise<void> {
+    if (!this.cache) {
+      this.cache = await CacheManager.getInstance();
+    }
+    let folders = await loadLatestFavoriteFolders(this.apiService, this.cache);
+    this.favFolders = folders;
+    this.favManageDialog = new CustomDialogController({
+      builder: FavoriteFolderManageDialog({
+        folders: folders,
+        onFoldersChanged: (updated: FavoriteFolderItem[]) => {
+          this.favFolders = updated;
+          if (this.favCurrentFolderId !== '0'
+            && !updated.some((f: FavoriteFolderItem) => f.FID === this.favCurrentFolderId)) {
+            this.favCurrentFolderId = '0';
+          }
+          this.favCurrentPage = 1;
+          this.favHasMore = true;
+          this.favAlbums = [];
+          this.loadFavorites(true);
+        }
+      }),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      customStyle: true
+    });
+    this.favManageDialog.open();
+  }
+
+  /** 下拉刷新：收藏与历史都从第一页重拉（列表不落库） */
+  private async pullRefresh(): Promise<void> {
+    if (!this.isLoggedIn || this.isPulling) {
+      this.isRefreshing = false;
+      return;
+    }
+    this.isPulling = true;
+    try {
+      this.favCurrentPage = 1;
+      this.watchCurrentPage = 1;
+      await this.repo.clearPrefix('feed:fav:');
+      await this.repo.clearPrefix('feed:watch:');
+      await this.loadFavorites(true);
+      await this.loadWatchHistory();
+    } catch (err) {
+      console.error('[ProfileView] pull refresh error:', JSON.stringify(err));
+      ErrorCenter.toast('刷新失败，已保留本地内容');
+    } finally {
+      this.isPulling = false;
+      this.isRefreshing = false;
+    }
   }
 }
 

@@ -50,20 +50,20 @@ export struct CommentItemComponent {
               .height(48)
               .borderRadius(24)
               .objectFit(ImageFit.Cover)
-              .backgroundColor($r('app.color.bg_secondary'))
+              .backgroundColor($r('app.color.page_alt'))
           } else {
             Image($r('app.media.ic_head'))
               .width(48)
               .height(48)
               .borderRadius(24)
               .objectFit(ImageFit.Cover)
-              .backgroundColor($r('app.color.bg_secondary'))
+              .backgroundColor($r('app.color.page_alt'))
           }
 
           // 等级
           Text(this.comment.level ? `Lv${this.comment.level}` : '')
             .fontSize(11)
-            .fontColor($r('app.color.brand'))
+            .fontColor($r('app.color.og'))
             .width(56)
             .textAlign(TextAlign.Center)
             .margin({ top: 4 })
@@ -78,14 +78,14 @@ export struct CommentItemComponent {
             Text(this.comment.name)
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
+              .fontColor($r('app.color.fg'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
 
             if (this.comment.title) {
               Text(`·${this.comment.title}`)
                 .fontSize(14)
-                .fontColor($r('app.color.text_accent_warm'))
+                .fontColor($r('app.color.og'))
             }
 
             Blank()
@@ -93,14 +93,14 @@ export struct CommentItemComponent {
             // 日期显示在右上角
             Text(this.comment.date ? this.comment.date.substring(0, 10) : '')
               .fontSize(10)
-              .fontColor($r('app.color.text_tertiary'))
+              .fontColor($r('app.color.lgy'))
           }
           .width('100%')
 
           // 评论内容
           Text(this.comment.content)
             .fontSize(14)
-            .fontColor($r('app.color.text_primary'))
+            .fontColor($r('app.color.fg'))
             .lineHeight(22)
             .margin({ top: 6 })
             .width('100%')
@@ -110,10 +110,10 @@ export struct CommentItemComponent {
             Row() {
               SymbolGlyph($r('sys.symbol.heart'))
                 .fontSize(14)
-                .fontColor([$r('app.color.text_tertiary')])
+                .fontColor([$r('app.color.lgy')])
               Text(`${this.comment.like}`)
                 .fontSize(12)
-                .fontColor($r('app.color.text_tertiary'))
+                .fontColor($r('app.color.lgy'))
                 .margin({ left: 3 })
             }
 
@@ -123,7 +123,7 @@ export struct CommentItemComponent {
             if (this.comment.linkBookId && this.comment.linkBookName) {
               Text(this.comment.linkBookName)
                 .fontSize(10)
-                .fontColor($r('app.color.brand'))
+                .fontColor($r('app.color.og'))
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .onClick(this.linkClickable ? () => this.onLinkClick() : undefined)
@@ -153,21 +153,21 @@ export struct CommentItemComponent {
                     .height(32)
                     .borderRadius(16)
                     .objectFit(ImageFit.Cover)
-                    .backgroundColor($r('app.color.bg_secondary'))
+                    .backgroundColor($r('app.color.page_alt'))
                 } else {
                   Image($r('app.media.ic_head'))
                     .width(32)
                     .height(32)
                     .borderRadius(16)
                     .objectFit(ImageFit.Cover)
-                    .backgroundColor($r('app.color.bg_secondary'))
+                    .backgroundColor($r('app.color.page_alt'))
                 }
 
                 // 等级
                 if (sub.level) {
                   Text(`Lv${sub.level}`)
                     .fontSize(10)
-                    .fontColor($r('app.color.brand'))
+                    .fontColor($r('app.color.og'))
                     .margin({ top: 2 })
                 }
               }
@@ -181,14 +181,14 @@ export struct CommentItemComponent {
                   Text(sub.name)
                     .fontSize(13)
                     .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.text_secondary'))
+                    .fontColor($r('app.color.gy'))
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                   if (sub.title) {
                     Text(`·${sub.title}`)
                       .fontSize(13)
-                      .fontColor($r('app.color.text_accent_warm'))
+                      .fontColor($r('app.color.og'))
                   }
 
                   Blank()
@@ -196,14 +196,14 @@ export struct CommentItemComponent {
                   // 日期显示在右上角
                   Text(sub.date ? sub.date.substring(0, 10) : '')
                     .fontSize(10)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                 }
                 .width('100%')
 
                 // 评论内容
                 Text(sub.content)
                   .fontSize(13)
-                  .fontColor($r('app.color.text_gray'))
+                  .fontColor($r('app.color.gy'))
                   .lineHeight(20)
                   .margin({ top: 4 })
                   .width('100%')
@@ -216,10 +216,10 @@ export struct CommentItemComponent {
                     Row() {
                       SymbolGlyph($r('sys.symbol.heart'))
                         .fontSize(12)
-                        .fontColor([$r('app.color.text_tertiary')])
+                        .fontColor([$r('app.color.lgy')])
                       Text(`${sub.like}`)
                         .fontSize(11)
-                        .fontColor($r('app.color.text_tertiary'))
+                        .fontColor($r('app.color.lgy'))
                         .margin({ left: 2 })
                     }
                   }
@@ -233,7 +233,7 @@ export struct CommentItemComponent {
             }
             .width('100%')
             .padding(10)
-            .backgroundColor($r('app.color.bg_page_alt'))
+            .backgroundColor($r('app.color.page_alt'))
             .borderRadius(6)
             .margin({ top: 6 })
             .alignItems(VerticalAlign.Top)
@@ -251,7 +251,7 @@ export struct CommentItemComponent {
           .layoutWeight(1)
           .height(36)
           .fontSize(13)
-          .backgroundColor($r('app.color.bg_page'))
+          .backgroundColor($r('app.color.default_bg'))
           .borderRadius(18)
           .padding({ left: 14, right: 14 })
           .onChange((value: string) => { this.replyText = value; })
@@ -259,7 +259,7 @@ export struct CommentItemComponent {
         Stack() {
           Text('发送')
             .fontSize(13)
-            .fontColor($r('app.color.brand'))
+            .fontColor($r('app.color.og'))
         }
         .width(40)
         .height(40)
@@ -272,7 +272,7 @@ export struct CommentItemComponent {
     .width('100%')
     .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .alignItems(HorizontalAlign.Start)
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(8)
   }
 }

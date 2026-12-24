@@ -5,9 +5,6 @@ import { common } from '@kit.AbilityKit';
 export const TABLE_ALBUM: string = 'album';
 export const TABLE_CHAPTER: string = 'chapter';
 export const TABLE_COMMENT: string = 'comment';
-export const TABLE_FEED: string = 'feed';
-export const TABLE_FEED_SECTION: string = 'feed_section';
-export const TABLE_FEED_ITEM: string = 'feed_item';
 export const TABLE_PREF: string = 'pref';
 export const TABLE_PAGE_CACHE: string = 'page_cache';
 export const TABLE_READ_STATE: string = 'read_state';
@@ -27,7 +24,7 @@ const DB_VERSION: number = 1;
  * - 表是唯一数据源：UI 只读表，网络响应只写表，页面写完再读一次
  * - 一部漫画的固有数据落在 album / chapter
  * - 章节图片元数据只有一份：ComicLibrary 的 meta.json（与 PNG 同目录、同生命周期）
- * - 列表顺序（首页、分类、搜索、收藏）落在 feed / feed_section / feed_item
+ * - 列表顺序（首页、分类、搜索、收藏）不再落库，只存在于页面内存
  * - 图片二进制不入库，路径由 ComicLibrary.getImagePath() 用 (albumId, photoId, idx) 现推
  */
 export class AppDatabase {
@@ -36,9 +33,6 @@ export class AppDatabase {
   /** 随「清理缓存」一起清空的表（album 里的统计列单独置空） */
   static readonly CACHE_TABLES: string[] = [
     TABLE_COMMENT,
-    TABLE_FEED_ITEM,
-    TABLE_FEED_SECTION,
-    TABLE_FEED,
     TABLE_PAGE_CACHE,
   ];
 
@@ -130,6 +124,14 @@ export class AppDatabase {
     for (let sql of AppDatabase.DDL) {
       await store.executeSql(sql);
     }
+    await AppDatabase.dropLegacyFeedTables(store);
+  }
+
+  /** 旧版本遗留的列表顺序表：只存顺序、不再使用，开库时删除 */
+  private static async dropLegacyFeedTables(store: relationalStore.RdbStore): Promise<void> {
+    for (let table of ['feed_item', 'feed_section', 'feed']) {
+      await store.executeSql(`DROP TABLE IF EXISTS ${table}`);
+    }
   }
 
   /**
@@ -195,31 +197,8 @@ export class AppDatabase {
       PRIMARY KEY (album_id, cid)
     )`,
 
-    `CREATE TABLE IF NOT EXISTS ${TABLE_FEED} (
-      feed_key   TEXT    PRIMARY KEY,
-      total      INTEGER NOT NULL DEFAULT -1,
-      updated_at INTEGER NOT NULL DEFAULT 0
-    )`,
-
-    `CREATE TABLE IF NOT EXISTS ${TABLE_FEED_SECTION} (
-      feed_key    TEXT    NOT NULL,
-      section_key TEXT    NOT NULL,
-      title       TEXT    NOT NULL DEFAULT '',
-      sort        INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY (feed_key, section_key)
-    )`,
-
-    `CREATE TABLE IF NOT EXISTS ${TABLE_FEED_ITEM} (
-      feed_key    TEXT    NOT NULL,
-      section_key TEXT    NOT NULL,
-      album_id    INTEGER NOT NULL,
-      sort        INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY (feed_key, section_key, album_id)
-    )`,
-
     `CREATE INDEX IF NOT EXISTS idx_chapter_order ON ${TABLE_CHAPTER} (album_id, sort)`,
     `CREATE INDEX IF NOT EXISTS idx_comment_parent ON ${TABLE_COMMENT} (album_id, parent_cid, sort)`,
-    `CREATE INDEX IF NOT EXISTS idx_feed_item_album ON ${TABLE_FEED_ITEM} (album_id)`,
     `CREATE TABLE IF NOT EXISTS ${TABLE_PREF} (
       pref_key   TEXT PRIMARY KEY,
       pref_value TEXT NOT NULL DEFAULT ''

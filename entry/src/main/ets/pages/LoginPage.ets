@@ -130,7 +130,7 @@ struct LoginPage {
         Button({ type: ButtonType.Normal }) {
           Text('←')
             .fontSize(20)
-            .fontColor($r('app.color.text_primary'))
+            .fontColor($r('app.color.fg'))
         }
         .backgroundColor(Color.Transparent)
         .width(40)
@@ -140,7 +140,7 @@ struct LoginPage {
         Text('账号')
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
+          .fontColor($r('app.color.fg'))
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
 
@@ -149,9 +149,9 @@ struct LoginPage {
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: this.topSafeHeight + 4, bottom: 4 })
-      .backgroundColor($r('app.color.bg_card'))
+      .backgroundColor($r('app.color.white'))
 
-      Divider().height(1).color($r('app.color.divider'))
+      Divider().height(1).color($r('app.color.tgy'))
 
       // ── 登录表单 ──
       Column() {
@@ -159,12 +159,12 @@ struct LoginPage {
         Text('JMComic')
           .fontSize(28)
           .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.brand'))
+          .fontColor($r('app.color.og'))
           .margin({ top: 40, bottom: 8 })
 
         Text('登录以使用完整功能')
           .fontSize(14)
-          .fontColor($r('app.color.text_tertiary'))
+          .fontColor($r('app.color.lgy'))
           .margin({ bottom: 32 })
 
         // 用户名输入
@@ -172,7 +172,7 @@ struct LoginPage {
           .width('85%')
           .height(48)
           .fontSize(15)
-          .backgroundColor($r('app.color.bg_page'))
+          .backgroundColor($r('app.color.default_bg'))
           .borderRadius(10)
           .padding({ left: 16, right: 16 })
           .onChange((value: string) => this.username = value)
@@ -182,7 +182,7 @@ struct LoginPage {
           .width('85%')
           .height(48)
           .fontSize(15)
-          .backgroundColor($r('app.color.bg_page'))
+          .backgroundColor($r('app.color.default_bg'))
           .borderRadius(10)
           .padding({ left: 16, right: 16 })
           .type(InputType.Password)
@@ -193,12 +193,12 @@ struct LoginPage {
         // ——实测 Toggle 会吞掉点击不冒泡到行 onClick，直接点开关只翻视觉不写状态）
         Row() {
           Toggle({ type: ToggleType.Switch, isOn: this.savePassword })
-            .selectedColor($r('app.color.brand'))
+            .selectedColor($r('app.color.og'))
             .hitTestBehavior(HitTestMode.None)
 
           Text('记住密码')
             .fontSize(13)
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor($r('app.color.lgy'))
             .margin({ left: 8 })
         }
         .width('85%')
@@ -210,12 +210,12 @@ struct LoginPage {
         // 自动登录：下次冷启动直接用保存的凭据登录（关闭记住密码会连带关掉）
         Row() {
           Toggle({ type: ToggleType.Switch, isOn: this.autoLogin })
-            .selectedColor($r('app.color.brand'))
+            .selectedColor($r('app.color.og'))
             .hitTestBehavior(HitTestMode.None)
 
           Text('自动登录')
             .fontSize(13)
-            .fontColor($r('app.color.text_tertiary'))
+            .fontColor($r('app.color.lgy'))
             .margin({ left: 8 })
         }
         .width('85%')
@@ -227,7 +227,7 @@ struct LoginPage {
         if (this.errorMsg) {
           Text(this.errorMsg)
             .fontSize(13)
-            .fontColor($r('app.color.brand'))
+            .fontColor($r('app.color.og'))
             .margin({ top: 12 })
         }
 
@@ -237,16 +237,16 @@ struct LoginPage {
             LoadingProgress()
               .width(20)
               .height(20)
-              .color($r('app.color.text_on_accent'))
+              .color($r('app.color.on_og'))
           } else {
             Text('登  录')
               .fontSize(16)
-              .fontColor($r('app.color.text_on_accent'))
+              .fontColor($r('app.color.on_og'))
           }
         }
         .width('85%')
         .height(48)
-        .backgroundColor(this.isLoading ? $r('app.color.brand_disabled') : $r('app.color.brand'))
+        .backgroundColor(this.isLoading ? $r('app.color.warm_400') : $r('app.color.og'))
         .borderRadius(24)
         .margin({ top: 24 })
         .onClick(() => this.onLogin())
@@ -258,7 +258,7 @@ struct LoginPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     }
     .hideTitleBar(true)
   }

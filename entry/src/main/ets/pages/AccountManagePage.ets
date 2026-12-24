@@ -118,9 +118,9 @@ struct AccountManagePage {
           Stack() {
             SymbolGlyph($r('sys.symbol.chevron_left'))
               .fontSize(22)
-              .fontColor([$r('app.color.text_primary')])
+              .fontColor([$r('app.color.fg')])
           }
-          .backgroundColor($r('app.color.overlay_bg'))
+          .backgroundColor($r('app.color.white_90'))
           .borderRadius(18)
           .border(HAIRLINE_BORDER)
           .width(36)
@@ -130,14 +130,14 @@ struct AccountManagePage {
           Text('账号管理')
             .fontSize(20)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
+            .fontColor($r('app.color.fg'))
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
             .margin({ right: 36 })
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: this.topSafeHeight + 6, bottom: 6 })
-        .backgroundColor($r('app.color.bg_card'))
+        .backgroundColor($r('app.color.white'))
 
         // ── 内容区 ──
         Scroll() {
@@ -147,14 +147,14 @@ struct AccountManagePage {
               if (this.accounts.length === 0) {
                 Text('暂无已保存账号')
                   .fontSize(13)
-                  .fontColor($r('app.color.text_tertiary'))
+                  .fontColor($r('app.color.lgy'))
                   .padding({ top: 20, bottom: 20 })
               }
               ForEach(this.accounts, (account: SavedAccount, idx: number) => {
                 if (idx > 0) {
                   Divider()
                     .height(1)
-                    .color($r('app.color.divider'))
+                    .color($r('app.color.tgy'))
                 }
                 Row() {
                   if (this.buildAvatarUrl(account.photo)) {
@@ -163,33 +163,33 @@ struct AccountManagePage {
                       .height(44)
                       .borderRadius(22)
                       .objectFit(ImageFit.Cover)
-                      .backgroundColor($r('app.color.bg_secondary'))
+                      .backgroundColor($r('app.color.page_alt'))
                   } else {
                     Image($r('app.media.ic_head'))
                       .width(44)
                       .height(44)
                       .borderRadius(22)
                       .objectFit(ImageFit.Cover)
-                      .backgroundColor($r('app.color.bg_secondary'))
+                      .backgroundColor($r('app.color.page_alt'))
                   }
 
                   Column() {
                     Text(this.displayName(account))
                       .fontSize(15)
                       .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.text_primary'))
+                      .fontColor($r('app.color.fg'))
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                     if (!account.password) {
                       Text('未保存密码，无法快速切换')
                         .fontSize(12)
-                        .fontColor($r('app.color.text_tertiary'))
+                        .fontColor($r('app.color.lgy'))
                         .margin({ top: 2 })
                     } else if (account.level > 0) {
                       Text(`Lv.${account.level} · ${account.levelName}`)
                         .fontSize(12)
-                        .fontColor($r('app.color.text_tertiary'))
+                        .fontColor($r('app.color.lgy'))
                         .margin({ top: 2 })
                     }
                   }
@@ -200,20 +200,20 @@ struct AccountManagePage {
                   if (account.username === this.activeUsername) {
                     Text('当前')
                       .fontSize(12)
-                      .fontColor($r('app.color.brand'))
+                      .fontColor($r('app.color.og'))
                       .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                      .backgroundColor($r('app.color.brand_bg'))
+                      .backgroundColor($r('app.color.warm_100'))
                       .borderRadius(10)
                   } else if (this.switchingUsername === account.username) {
                     LoadingProgress()
                       .width(20)
                       .height(20)
-                      .color($r('app.color.brand'))
+                      .color($r('app.color.og'))
                   }
 
                   SymbolGlyph($r('sys.symbol.chevron_right'))
                     .fontSize(16)
-                    .fontColor([$r('app.color.text_disabled')])
+                    .fontColor([$r('app.color.fg_disabled')])
                     .margin({ left: 8 })
                     .visibility(account.username === this.activeUsername ? Visibility.None : Visibility.Visible)
                 }
@@ -224,29 +224,29 @@ struct AccountManagePage {
               }, (account: SavedAccount) => account.username)
             }
             .width('100%')
-            .backgroundColor($r('app.color.bg_card'))
+            .backgroundColor($r('app.color.white'))
             .borderRadius(12)
 
             // ── 添加账号 ──
             Row() {
               SymbolGlyph($r('sys.symbol.plus'))
                 .fontSize(20)
-                .fontColor([$r('app.color.text_secondary')])
+                .fontColor([$r('app.color.gy')])
 
               Text('添加账号')
                 .fontSize(15)
-                .fontColor($r('app.color.text_primary'))
+                .fontColor($r('app.color.fg'))
                 .margin({ left: 10 })
                 .layoutWeight(1)
 
               SymbolGlyph($r('sys.symbol.chevron_right'))
                 .fontSize(16)
-                .fontColor([$r('app.color.text_disabled')])
+                .fontColor([$r('app.color.fg_disabled')])
             }
             .width('100%')
             .alignItems(VerticalAlign.Center)
             .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-            .backgroundColor($r('app.color.bg_card'))
+            .backgroundColor($r('app.color.white'))
             .borderRadius(12)
             .margin({ top: 12 })
             .onClick(() => this.onAddAccount())
@@ -255,9 +255,9 @@ struct AccountManagePage {
             Button({ type: ButtonType.Normal }) {
               Text('退出登录')
                 .fontSize(15)
-                .fontColor($r('app.color.brand'))
+                .fontColor($r('app.color.og'))
             }
-            .backgroundColor($r('app.color.brand_bg'))
+            .backgroundColor($r('app.color.warm_100'))
             .borderRadius(22)
             .width('100%')
             .height(44)
@@ -274,7 +274,7 @@ struct AccountManagePage {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor($r('app.color.bg_page'))
+      .backgroundColor($r('app.color.default_bg'))
     }
     .hideTitleBar(true)
   }

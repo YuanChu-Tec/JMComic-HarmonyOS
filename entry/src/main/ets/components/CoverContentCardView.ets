@@ -65,12 +65,12 @@ export struct CoverContentCardView {
       .height(this.viewHeight)
       .borderRadius(8)
       .clip(true)
-      .backgroundColor($r('app.color.bg_secondary'))
+      .backgroundColor($r('app.color.page_alt'))
 
       Text(this.title)
         .fontSize(16)
         .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .maxLines(2)
         .lineHeight(24)
@@ -86,7 +86,7 @@ export struct CoverContentCardView {
       if (this.description.length > 0) {
         Text(this.description)
           .fontSize(14)
-          .fontColor($r('app.color.text_primary'))
+          .fontColor($r('app.color.fg'))
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .maxLines(2)
           .lineHeight(20)

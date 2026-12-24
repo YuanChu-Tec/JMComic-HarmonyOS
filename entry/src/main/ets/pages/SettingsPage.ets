@@ -6,6 +6,7 @@ import { ComicLibrary } from '../services/ComicLibrary';
 import { navPop } from '../common/NavHelper';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
 import { AppDatabase } from '../storage/AppDatabase';
+import { MemoryCache } from '../services/MemoryCache';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 /**
@@ -60,7 +61,7 @@ struct SettingsPage {
   SectionTitle(title: string) {
     Text(title)
       .fontSize(12)
-      .fontColor($r('app.color.text_tertiary'))
+      .fontColor($r('app.color.lgy'))
       .width('100%')
       .padding({ left: 4, top: 12, bottom: 2 })
   }
@@ -85,9 +86,9 @@ struct SettingsPage {
           Stack() {
             SymbolGlyph($r('sys.symbol.chevron_left'))
               .fontSize(22)
-              .fontColor([$r('app.color.text_primary')])
+              .fontColor([$r('app.color.fg')])
           }
-          .backgroundColor($r('app.color.overlay_bg'))
+          .backgroundColor($r('app.color.white_90'))
           .borderRadius(18)
           .border(HAIRLINE_BORDER)
           .width(36)
@@ -97,14 +98,14 @@ struct SettingsPage {
           Text('设置')
             .fontSize(20)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
+            .fontColor($r('app.color.fg'))
             .layoutWeight(1)
             .textAlign(TextAlign.Center)
             .margin({ right: 36 })
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: this.topSafeHeight + 6, bottom: 6 })
-        .backgroundColor($r('app.color.bg_card'))
+        .backgroundColor($r('app.color.white'))
 
         // ── 内容区（常用置顶，高级沉底，Select 统一右对齐） ──
         Scroll() {
@@ -120,10 +121,10 @@ struct SettingsPage {
                 Column() {
                   Text('收藏方式')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                   Text('收藏漫画时直接存入默认夹，或弹窗选择目标夹')
                     .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .margin({ top: 4 })
                 }
                 .layoutWeight(1)
@@ -137,9 +138,9 @@ struct SettingsPage {
                   .selected(this.favoriteSelectFolder ? 1 : 0)
                   .value(this.favoriteSelectFolder ? '弹窗选择夹' : '默认文件夹')
                   .font({ size: 13 })
-                  .fontColor($r('app.color.text_secondary'))
-                  .selectedOptionFontColor($r('app.color.brand'))
-                  .optionFontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.gy'))
+                  .selectedOptionFontColor($r('app.color.og'))
+                  .optionFontColor($r('app.color.fg'))
                   .onSelect((index: number) => {
                     this.setFavoriteSelectFolder(index === 1);
                   })
@@ -148,16 +149,16 @@ struct SettingsPage {
               .alignItems(VerticalAlign.Center)
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
-              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+              Divider().height(1).color($r('app.color.tgy')).margin({ left: 16 })
 
               Row() {
                 Column() {
                   Text('下载时自动收藏')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                   Text('点击下载时自动收藏作品，收藏方式跟随上方设置（默认关闭）')
                     .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .margin({ top: 4 })
                 }
                 .layoutWeight(1)
@@ -171,9 +172,9 @@ struct SettingsPage {
                   .selected(this.autoFavoriteOnDownload ? 1 : 0)
                   .value(this.autoFavoriteOnDownload ? '开启' : '关闭')
                   .font({ size: 13 })
-                  .fontColor($r('app.color.text_secondary'))
-                  .selectedOptionFontColor($r('app.color.brand'))
-                  .optionFontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.gy'))
+                  .selectedOptionFontColor($r('app.color.og'))
+                  .optionFontColor($r('app.color.fg'))
                   .onSelect((index: number) => {
                     this.setAutoFavoriteOnDownload(index === 1);
                   })
@@ -182,16 +183,16 @@ struct SettingsPage {
               .alignItems(VerticalAlign.Center)
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
-              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+              Divider().height(1).color($r('app.color.tgy')).margin({ left: 16 })
 
               Row() {
                 Column() {
                   Text('列表浏览模式')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                   Text('首页与搜索统一：翻页按页浏览，滑动为连续加载')
                     .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .margin({ top: 4 })
                 }
                 .layoutWeight(1)
@@ -205,9 +206,9 @@ struct SettingsPage {
                   .selected(this.listScrollMode ? 1 : 0)
                   .value(this.listScrollMode ? '滑动' : '翻页')
                   .font({ size: 13 })
-                  .fontColor($r('app.color.text_secondary'))
-                  .selectedOptionFontColor($r('app.color.brand'))
-                  .optionFontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.gy'))
+                  .selectedOptionFontColor($r('app.color.og'))
+                  .optionFontColor($r('app.color.fg'))
                   .onSelect((index: number) => {
                     this.setListScrollMode(index === 1);
                   })
@@ -217,7 +218,7 @@ struct SettingsPage {
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             }
             .width('100%')
-            .backgroundColor($r('app.color.bg_card'))
+            .backgroundColor($r('app.color.white'))
             .borderRadius(12)
             .margin({ top: 8 })
 
@@ -228,10 +229,10 @@ struct SettingsPage {
                 Column() {
                   Text('阅读位置')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                   Text('清除所有漫画的上次阅读页码，最后阅读章节与已读标记保留')
                     .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .margin({ top: 4 })
                 }
                 .layoutWeight(1)
@@ -246,16 +247,16 @@ struct SettingsPage {
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => this.onClearReadPositions())
 
-              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+              Divider().height(1).color($r('app.color.tgy')).margin({ left: 16 })
 
               Row() {
                 Column() {
                   Text('已读记录')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                   Text('清除所有漫画的已读标记、最后阅读章节与阅读位置')
                     .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .margin({ top: 4 })
                 }
                 .layoutWeight(1)
@@ -271,7 +272,7 @@ struct SettingsPage {
               .onClick(() => this.onClearReadHistory())
             }
             .width('100%')
-            .backgroundColor($r('app.color.bg_card'))
+            .backgroundColor($r('app.color.white'))
             .borderRadius(12)
             .margin({ top: 8 })
 
@@ -282,10 +283,10 @@ struct SettingsPage {
                 Column() {
                   Text('清理临时缓存')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                   Text('含原始图快照与导出临时包，不影响已解码的漫画图片')
                     .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .margin({ top: 4 })
                 }
                 .layoutWeight(1)
@@ -293,22 +294,22 @@ struct SettingsPage {
 
                 Text(this.cacheText)
                   .fontSize(13)
-                  .fontColor($r('app.color.text_tertiary'))
+                  .fontColor($r('app.color.lgy'))
               }
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => this.onClearCache())
 
-              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+              Divider().height(1).color($r('app.color.tgy')).margin({ left: 16 })
 
               Row() {
                 Column() {
                   Text('图片仓库占用')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                   Text('阅读 / 下载 / 导出共用这一份图片')
                     .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .margin({ top: 4 })
                 }
                 .layoutWeight(1)
@@ -316,7 +317,7 @@ struct SettingsPage {
 
                 Text(this.librarySizeText)
                   .fontSize(13)
-                  .fontColor($r('app.color.text_tertiary'))
+                  .fontColor($r('app.color.lgy'))
                   .margin({ right: 12 })
 
                 Text('清空')
@@ -328,16 +329,16 @@ struct SettingsPage {
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => this.onClearLibrary())
 
-              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+              Divider().height(1).color($r('app.color.tgy')).margin({ left: 16 })
 
               Row() {
                 Column() {
                   Text('阅读缓存保留')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                   Text('按整部漫画自动清理，阅读记录保留')
                     .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .margin({ top: 4 })
                 }
                 .layoutWeight(1)
@@ -350,9 +351,9 @@ struct SettingsPage {
                   .selected(this.readCacheIndex())
                   .value(this.daysText(this.readCacheDays))
                   .font({ size: 13 })
-                  .fontColor($r('app.color.text_secondary'))
-                  .selectedOptionFontColor($r('app.color.brand'))
-                  .optionFontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.gy'))
+                  .selectedOptionFontColor($r('app.color.og'))
+                  .optionFontColor($r('app.color.fg'))
                   .onSelect((index: number) => {
                     this.setReadCacheDays(this.readCacheOptions[index] ?? 7);
                   })
@@ -361,16 +362,16 @@ struct SettingsPage {
               .alignItems(VerticalAlign.Center)
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
-              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+              Divider().height(1).color($r('app.color.tgy')).margin({ left: 16 })
 
               Row() {
                 Column() {
                   Text('已导出内容保留')
                     .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
+                    .fontColor($r('app.color.fg'))
                   Text('打包导出后的章节图片保留策略')
                     .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
+                    .fontColor($r('app.color.lgy'))
                     .margin({ top: 4 })
                 }
                 .layoutWeight(1)
@@ -383,9 +384,9 @@ struct SettingsPage {
                   .selected(this.exportedIndex())
                   .value(this.daysText(this.effectiveExportedDays()))
                   .font({ size: 13 })
-                  .fontColor($r('app.color.text_secondary'))
-                  .selectedOptionFontColor($r('app.color.brand'))
-                  .optionFontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.gy'))
+                  .selectedOptionFontColor($r('app.color.og'))
+                  .optionFontColor($r('app.color.fg'))
                   .onSelect((index: number) => {
                     this.setExportedDays(this.exportedOptions[index] ?? 0);
                   })
@@ -395,7 +396,7 @@ struct SettingsPage {
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             }
             .width('100%')
-            .backgroundColor($r('app.color.bg_card'))
+            .backgroundColor($r('app.color.white'))
             .borderRadius(12)
             .margin({ top: 8 })
 
@@ -405,10 +406,10 @@ struct SettingsPage {
               Column() {
                 Text('产物重建间隔')
                   .fontSize(15)
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.fg'))
                 Text('页面每次进入都会联网；这里控制每类本地产物最多多久重建一次')
                   .fontSize(12)
-                  .fontColor($r('app.color.text_tertiary'))
+                  .fontColor($r('app.color.lgy'))
                   .margin({ top: 4 })
               }
               .width('100%')
@@ -423,7 +424,7 @@ struct SettingsPage {
                 onSelectMinutes: (m: number) => this.setContentMinutes(CacheManager.CONTENT_FIELD, m),
                 onCustom: () => this.openRefreshMinutesDialog(CacheManager.CONTENT_FIELD)
               })
-              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+              Divider().height(1).color($r('app.color.tgy')).margin({ left: 16 })
               ContentSelectRow({
                 title: '封面',
                 desc: '服务器换了封面图才重下；未到期沿用本地旧图',
@@ -432,7 +433,7 @@ struct SettingsPage {
                 onSelectMinutes: (m: number) => this.setContentMinutes(CacheManager.CONTENT_COVER, m),
                 onCustom: () => this.openRefreshMinutesDialog(CacheManager.CONTENT_COVER)
               })
-              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+              Divider().height(1).color($r('app.color.tgy')).margin({ left: 16 })
               ContentSelectRow({
                 title: '章节图片',
                 desc: '作品换图时重新下载页图；会消耗额外流量',
@@ -442,16 +443,16 @@ struct SettingsPage {
                 onCustom: () => this.openRefreshMinutesDialog(CacheManager.CONTENT_IMAGE)
               })
 
-              Divider().height(1).color($r('app.color.divider')).margin({ left: 16 })
+              Divider().height(1).color($r('app.color.tgy')).margin({ left: 16 })
 
               Text('下拉刷新只替换列表成员与顺序，不会重建已有作品的字段与封面；内容项的间隔在下一次联网时生效')
                 .fontSize(12)
-                .fontColor($r('app.color.text_tertiary'))
+                .fontColor($r('app.color.lgy'))
                 .width('100%')
                 .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             }
             .width('100%')
-            .backgroundColor($r('app.color.bg_card'))
+            .backgroundColor($r('app.color.white'))
             .borderRadius(12)
             .margin({ top: 8 })
           }
@@ -465,7 +466,7 @@ struct SettingsPage {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor($r('app.color.bg_page'))
+      .backgroundColor($r('app.color.default_bg'))
     }
     .hideTitleBar(true)
     .onShown(() => {
@@ -568,6 +569,8 @@ struct SettingsPage {
       let context = getContext() as common.UIAbilityContext;
       let freed = await this.clearDirChildren(context.cacheDir);
       await AppDatabase.clearAlbumCache();
+      // 库里的缓存列已清空，统一内存层同步失效
+      MemoryCache.getInstance().clear();
       this.getUIContext().getPromptAction().showToast({
         message: `已清理 ${this.formatSize(freed)}`,
         duration: 2000
@@ -748,10 +751,10 @@ struct ContentSelectRow {
       Column() {
         Text(this.title)
           .fontSize(15)
-          .fontColor($r('app.color.text_primary'))
+          .fontColor($r('app.color.fg'))
         Text(this.desc)
           .fontSize(12)
-          .fontColor($r('app.color.text_tertiary'))
+          .fontColor($r('app.color.lgy'))
           .margin({ top: 4 })
       }
       .layoutWeight(1)
@@ -764,9 +767,9 @@ struct ContentSelectRow {
         .selected(this.selectedIndex())
         .value(this.displayText())
         .font({ size: 13 })
-        .fontColor($r('app.color.text_secondary'))
-        .selectedOptionFontColor($r('app.color.brand'))
-        .optionFontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.gy'))
+        .selectedOptionFontColor($r('app.color.og'))
+        .optionFontColor($r('app.color.fg'))
         .onSelect((index: number) => {
           if (index === this.optionLabels.length - 1) {
             this.onCustom();
@@ -813,12 +816,12 @@ struct RefreshMinutesDialog {
       Text('自定义刷新间隔')
         .fontSize(17)
         .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
+        .fontColor($r('app.color.fg'))
         .width('100%')
 
       Text('输入 1–1440 分钟（1 小时 = 60 分钟）；本地数据超过该时长后，进入页面会自动联网刷新')
         .fontSize(12)
-        .fontColor($r('app.color.text_tertiary'))
+        .fontColor($r('app.color.lgy'))
         .width('100%')
         .margin({ top: 6 })
 
@@ -826,7 +829,7 @@ struct RefreshMinutesDialog {
         .type(InputType.Number)
         .fontSize(15)
         .height(44)
-        .backgroundColor($r('app.color.bg_secondary'))
+        .backgroundColor($r('app.color.page_alt'))
         .borderRadius(10)
         .margin({ top: 14 })
         .onChange((value: string) => {
@@ -839,16 +842,16 @@ struct RefreshMinutesDialog {
           .layoutWeight(1)
           .height(40)
           .fontSize(15)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor($r('app.color.bg_secondary'))
+          .fontColor($r('app.color.gy'))
+          .backgroundColor($r('app.color.page_alt'))
           .onClick(() => this.controller?.close())
 
         Button('确定')
           .layoutWeight(1)
           .height(40)
           .fontSize(15)
-          .fontColor($r('app.color.text_on_accent'))
-          .backgroundColor($r('app.color.brand'))
+          .fontColor($r('app.color.on_og'))
+          .backgroundColor($r('app.color.og'))
           .onClick(() => this.confirm())
       }
       .width('100%')
@@ -857,7 +860,7 @@ struct RefreshMinutesDialog {
     .width('84%')
     .constraintSize({ maxWidth: 380 })
     .padding(20)
-    .backgroundColor($r('app.color.bg_card'))
+    .backgroundColor($r('app.color.white'))
     .borderRadius(20)
     .border(HAIRLINE_BORDER)
     .alignItems(HorizontalAlign.Start)
