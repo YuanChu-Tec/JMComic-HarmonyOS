@@ -656,7 +656,7 @@ export struct ProfileView {
           .width('100%')
           .alignItems(VerticalAlign.Center)
           .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-          .backgroundColor($r('app.color.white'))
+          .backgroundColor($r('app.color.white_bbk'))
           .borderRadius(12)
           .margin({ top: 16 })
           .onClick(() => this.onOpenAccountManage())
@@ -725,7 +725,7 @@ export struct ProfileView {
                           .fontColor([$r('app.color.lgy')])
                       }
                       .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                      .backgroundColor($r('app.color.white'))
+                      .backgroundColor($r('app.color.white_bbk'))
                       .borderRadius(12)
                       .onClick(() => this.onFavOrderToggle())
 
@@ -738,7 +738,7 @@ export struct ProfileView {
                           .fontColor($r('app.color.gy'))
                       }
                       .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                      .backgroundColor($r('app.color.white'))
+                      .backgroundColor($r('app.color.white_bbk'))
                       .borderRadius(12)
                       .onClick(() => this.openFolderManageDialog())
                     }
@@ -1029,7 +1029,7 @@ export struct ProfileView {
           }
           .width('100%')
           .padding({ left: 20, right: 20, top: 24, bottom: 20 })
-          .backgroundColor($r('app.color.white'))
+          .backgroundColor($r('app.color.white_bbk'))
           .borderRadius(12)
           .margin({ top: 16 })
           .onClick(() => this.onLogin())
@@ -1114,7 +1114,7 @@ export struct ProfileView {
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     .borderRadius(12)
     .margin({ top: 12 })
     .onClick(() => this.onOpenDownloads())
@@ -1152,7 +1152,7 @@ export struct ProfileView {
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     .borderRadius(12)
     .margin({ top: 12 })
     .onClick(() => this.onOpenSettings())
@@ -1236,7 +1236,7 @@ export struct ProfileView {
       .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     .borderRadius(8)
     .border({ width: 2, color: selected ? $r('app.color.og') : Color.Transparent })
     .shadow({

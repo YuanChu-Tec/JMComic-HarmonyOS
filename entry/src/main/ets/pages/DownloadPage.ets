@@ -47,6 +47,7 @@ struct DownloadPage {
   private apiService: ApiService = ApiService.getInstance();
 
   async aboutToAppear(): Promise<void> {
+    AppStorage.setOrCreate('topBarDark', false);
     this.downloadService = await DownloadService.getInstance();
     this.cache = await CacheManager.getInstance();
     // 注册回调，任务状态变化时刷新 UI
@@ -55,6 +56,7 @@ struct DownloadPage {
   }
 
   aboutToDisappear(): void {
+    AppStorage.setOrCreate('topBarDark', true);
     if (this.downloadService) {
       this.downloadService.onTaskUpdated = null;
     }
@@ -196,7 +198,7 @@ struct DownloadPage {
         }
         .width('100%')
         .padding({ left: 12, right: 12, top: this.topSafeHeight + 4, bottom: 4 })
-        .backgroundColor($r('app.color.white'))
+        .backgroundColor($r('app.color.white_bbk'))
 
         Divider().height(1).color($r('app.color.tgy'))
 
@@ -207,7 +209,7 @@ struct DownloadPage {
             .fontSize(13)
             .fontColor(this.filter === 'all' ? $r('app.color.on_og') : $r('app.color.gy'))
             .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .backgroundColor(this.filter === 'all' ? $r('app.color.og') : $r('app.color.white'))
+            .backgroundColor(this.filter === 'all' ? $r('app.color.og') : $r('app.color.white_bbk'))
             .borderRadius(15)
             .margin({ right: 8 })
             .onClick(() => {
@@ -218,7 +220,7 @@ struct DownloadPage {
             .fontSize(13)
             .fontColor(this.filter === 'not_exported' ? $r('app.color.on_og') : $r('app.color.gy'))
             .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .backgroundColor(this.filter === 'not_exported' ? $r('app.color.og') : $r('app.color.white'))
+            .backgroundColor(this.filter === 'not_exported' ? $r('app.color.og') : $r('app.color.white_bbk'))
             .borderRadius(15)
             .margin({ right: 8 })
             .onClick(() => {
@@ -229,7 +231,7 @@ struct DownloadPage {
             .fontSize(13)
             .fontColor(this.filter === 'exported' ? $r('app.color.on_og') : $r('app.color.gy'))
             .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .backgroundColor(this.filter === 'exported' ? $r('app.color.og') : $r('app.color.white'))
+            .backgroundColor(this.filter === 'exported' ? $r('app.color.og') : $r('app.color.white_bbk'))
             .borderRadius(15)
             .margin({ right: 8 })
             .onClick(() => {
@@ -303,7 +305,7 @@ struct DownloadPage {
           }
           .width('100%')
           .padding({ left: 8, right: 8, top: 6, bottom: this.bottomSafeHeight + 6 })
-          .backgroundColor($r('app.color.white'))
+          .backgroundColor($r('app.color.white_bbk'))
         }
       }
       .width('100%')
@@ -640,7 +642,7 @@ struct DownloadPage {
     }
     .width('100%')
     .padding(12)
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     .borderRadius(12)
     .margin({ top: 8 })
   }

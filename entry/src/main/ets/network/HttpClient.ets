@@ -1,5 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import { APP_HEADERS_TEMPLATE, DEFAULT_RETRY_TIMES } from '../common/Constants';
+import { CacheManager } from '../services/CacheManager';
 
 /** 通用 HTTP 请求选项；业务层只传策略，不直接碰 createHttp */
 export interface HttpRequestOptions {
@@ -229,6 +230,15 @@ export class HttpClient {
   /**
    * 实际执行 HTTP 请求
    */
+  /** 官方网络层：所有 JM 请求统一注入 lang=TW/CN，控制服务端下发文本简繁 */
+  private static withLang(url: string): string {
+    let lang = CacheManager.currentLang();
+    if (url.includes('lang=')) {
+      return url;
+    }
+    return url.includes('?') ? `${url}&lang=${lang}` : `${url}?lang=${lang}`;
+  }
+
   private static async doRequest(
     url: string,
     method: http.RequestMethod,
@@ -237,6 +247,7 @@ export class HttpClient {
     options: HttpRequestOptions
   ): Promise<string> {
     let request = http.createHttp();
+    let targetUrl = options.withAppHeaders === false ? url : HttpClient.withLang(url);
 
     // 合并请求头：第三方 API 显式关闭 App 公共头
     let baseHeaders: Record<string, string> = options.withAppHeaders === false ? {} : APP_HEADERS_TEMPLATE;
@@ -257,7 +268,7 @@ export class HttpClient {
     }
 
     try {
-      let response = await request.request(url, {
+      let response = await request.request(targetUrl, {
         method: method,
         header: allHeaders,
         extraData: body || undefined,

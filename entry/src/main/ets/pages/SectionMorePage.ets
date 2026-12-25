@@ -5,7 +5,7 @@ import { AlbumPage } from '../repository/ResourceProvider';
 import { DataResource } from '../repository/Resource';
 import { AlbumViewModel } from '../models/Album';
 import { CoverInfoView } from '../components/CoverInfoView';
-import { PagedGridList } from '../components/PagedGridList';
+import { AlbumList, AlbumListVariant } from '../components/AlbumList';
 import { navPop, navPush } from '../common/NavHelper';
 import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 
@@ -95,6 +95,7 @@ struct SectionMorePage {
 
   build() {
     NavDestination() {
+      Stack() {
       Column() {
         Row() {
           Stack() {
@@ -136,17 +137,7 @@ struct SectionMorePage {
         Refresh({ refreshing: $$this.isRefreshing }) {
           Scroll() {
             Column() {
-              if (this.albums.length === 0 && this.isLoading) {
-                Column() {
-                  LoadingProgress()
-                    .width(40)
-                    .height(40)
-                    .color($r('app.color.og'))
-                }
-                .width('100%')
-                .padding({ top: 80, bottom: 80 })
-                .justifyContent(FlexAlign.Center)
-              } else if (this.albums.length === 0 && this.loadFailed) {
+              if (this.albums.length === 0 && this.loadFailed) {
                 Column() {
                   Text('加载失败')
                     .fontSize(16)
@@ -164,34 +155,19 @@ struct SectionMorePage {
                 .width('100%')
                 .padding({ top: 80, bottom: 80 })
                 .justifyContent(FlexAlign.Center)
-              } else if (this.albums.length === 0) {
-                Text('暂无数据')
-                  .fontSize(14)
-                  .fontColor($r('app.color.gy'))
-                  .width('100%')
-                  .textAlign(TextAlign.Center)
-                  .padding({ top: 60, bottom: 60 })
               } else {
                 Column() {
-                  PagedGridList({
-                    itemCount: this.albums.length,
+                  AlbumList({
+                    items: this.albums,
+                    sectionBg: $r('app.color.white_bbk'),
+                    variant: AlbumListVariant.Grid,
                     dataVersion: this.dataVersion,
                     useOwnScroll: false,
                     scrollMode: true,
-                    columnsTemplate: this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr 1fr',
-                    columnsGap: 8,
-                    rowsGap: 8,
-                    contentLeft: 8,
-                    contentRight: 8,
-                    contentTop: 8,
-                    contentBottom: 8,
-                    itemBuilder: (index: number) => {
-                      this.CoverItem(this.albums[index])
-                    },
-                    keyBuilder: (index: number) => `${this.albums[index].id}`
+                    onItemClick: (album: AlbumViewModel) => this.onAlbumClick(album)
                   })
-                    .margin({ top: 12, bottom: 12 })
-                    .backgroundColor($r('app.color.white'))
+                    .margin({ top: 0, bottom: 12 })
+                    .backgroundColor($r('app.color.white_bbk'))
 
                   if (this.loadFailed) {
                     Row() {
@@ -207,20 +183,6 @@ struct SectionMorePage {
                     .height(48)
                     .justifyContent(FlexAlign.Center)
                     .onClick(() => this.loadPage())
-                  } else if (this.isLoading) {
-                    Row() {
-                      LoadingProgress()
-                        .width(20)
-                        .height(20)
-                        .color($r('app.color.og'))
-                      Text($r('app.string.comic_loading'))
-                        .fontSize(13)
-                        .fontColor($r('app.color.gy'))
-                        .margin({ left: 8 })
-                    }
-                    .width('100%')
-                    .height(48)
-                    .justifyContent(FlexAlign.Center)
                   }
                 }
                 .width('100%')
@@ -244,6 +206,30 @@ struct SectionMorePage {
       .width('100%')
       .height('100%')
       .backgroundColor($r('app.color.default_bg'))
+
+        // 官方加载态（模块 25764）：fixed 居中浮层，gif 80 + 文案，z-40
+        // 下拉刷新由 Refresh 自身的指示器承担，不再叠浮层
+        if (this.albums.length === 0 && this.isLoading && !this.isRefreshing) {
+          Column() {
+            Image($r('app.media.loading'))
+              .width(80)
+              .height(80)
+              .objectFit(ImageFit.Contain)
+            Text($r('app.string.comic_loading'))
+              .fontSize(14)
+              .fontColor($r('app.color.gy'))
+              .margin({ top: 4 })
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .zIndex(40)
+          .hitTestBehavior(HitTestMode.None)
+        }
+      }
+      .width('100%')
+      .height('100%')
     }
     .hideTitleBar(true)
     .onReady((ctx: NavDestinationContext) => {
@@ -374,7 +360,10 @@ struct SectionMorePage {
   }
 
   private pullRefresh(): void {
-    this.reloadFromFirstPage(true);
+    // 官方下拉刷新：保留现有列表，只重新拉第一页，成功后整页替换（不闪空态、不叠浮层）
+    this.page = 0;
+    this.isRefreshing = true;
+    this.loadPage(true);
   }
 
   private onWeeklyDateChange(date: number): void {

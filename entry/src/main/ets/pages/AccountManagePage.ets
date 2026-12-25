@@ -22,7 +22,12 @@ struct AccountManagePage {
   private apiService: ApiService = ApiService.getInstance();
 
   aboutToAppear(): void {
+    AppStorage.setOrCreate('topBarDark', false);
     this.reloadAccounts();
+  }
+
+  aboutToDisappear(): void {
+    AppStorage.setOrCreate('topBarDark', true);
   }
 
   /** 活跃账号变化（添加/切换账号）时刷新列表 */
@@ -137,7 +142,7 @@ struct AccountManagePage {
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: this.topSafeHeight + 6, bottom: 6 })
-        .backgroundColor($r('app.color.white'))
+        .backgroundColor($r('app.color.white_bbk'))
 
         // ── 内容区 ──
         Scroll() {
@@ -224,7 +229,7 @@ struct AccountManagePage {
               }, (account: SavedAccount) => account.username)
             }
             .width('100%')
-            .backgroundColor($r('app.color.white'))
+            .backgroundColor($r('app.color.white_bbk'))
             .borderRadius(12)
 
             // ── 添加账号 ──
@@ -246,7 +251,7 @@ struct AccountManagePage {
             .width('100%')
             .alignItems(VerticalAlign.Center)
             .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-            .backgroundColor($r('app.color.white'))
+            .backgroundColor($r('app.color.white_bbk'))
             .borderRadius(12)
             .margin({ top: 12 })
             .onClick(() => this.onAddAccount())

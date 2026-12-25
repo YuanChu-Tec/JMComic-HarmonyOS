@@ -35,6 +35,7 @@ import { CleanupRule, ComicLibrary } from '../services/ComicLibrary';
 import { JmAlbumCard } from '../components/JmAlbumCard';
 import { CoverInfoView } from '../components/CoverInfoView';
 import { PagedGridList } from '../components/PagedGridList';
+import { AlbumList, AlbumListVariant } from '../components/AlbumList';
 import { navPush } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 
@@ -486,7 +487,7 @@ export struct CategoryView {
                   bottom: 4
                 })
                 .borderRadius(6)
-                .backgroundColor($r('app.color.white'))
+                .backgroundColor($r('app.color.white_bbk'))
                 .border({ width: 1, color: $r('app.color.bk') })
                 .onClick(() => this.onTagClick(tag))
             }, (tag: string) => tag)
@@ -536,7 +537,7 @@ export struct CategoryView {
                     .width('100%')
                     .padding(4)
                     .borderRadius(6)
-                    .backgroundColor($r('app.color.white'))
+                    .backgroundColor($r('app.color.white_bbk'))
                     .border({ width: 1, color: $r('app.color.bk') })
                     .onClick(() => this.onTagClick(item.tag))
 
@@ -641,22 +642,14 @@ export struct CategoryView {
               .justifyContent(FlexAlign.Center)
             } else {
               Column() {
-                PagedGridList({
-                  itemCount: this.albums.length,
+                AlbumList({
+                  items: this.albums,
+                  sectionBg: $r('app.color.white_bbk'),
+                  variant: AlbumListVariant.Grid,
                   dataVersion: this.dataVersion,
                   useOwnScroll: false,
                   scrollMode: true,
-                  columnsTemplate: this.isTablet ? '1fr 1fr 1fr 1fr' : '1fr 1fr 1fr',
-                  columnsGap: 8,
-                  rowsGap: 8,
-                  contentLeft: 8,
-                  contentRight: 8,
-                  contentTop: 8,
-                  contentBottom: 8,
-                  itemBuilder: (index: number) => {
-                    this.CategoryCoverItem(this.albums[index])
-                  },
-                  keyBuilder: (index: number) => `${this.albums[index].id}`
+                  onItemClick: (album: AlbumViewModel) => this.onAlbumClick(album)
                 })
 
                 // 加载更多失败时给出重试入口
@@ -692,7 +685,7 @@ export struct CategoryView {
               }
               .width('100%')
               .margin({ top: 12, bottom: 12 }) // 官方 my-3
-              .backgroundColor($r('app.color.white'))
+              .backgroundColor($r('app.color.white_bbk'))
             }
           }
           .width('100%')
@@ -709,7 +702,7 @@ export struct CategoryView {
       })
       .layoutWeight(1)
       .width('100%')
-      .backgroundColor($r('app.color.white'))
+      .backgroundColor($r('app.color.white_bbk'))
     }
     .width('100%')
     .height('100%')

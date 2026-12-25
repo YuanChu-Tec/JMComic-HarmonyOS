@@ -29,6 +29,9 @@ export interface AppSettingData {
   img_host?: string;
   app_shunts?: JmImageSource[];
   ipcountry?: string;
+
+  /** 官方 /setting.main_web_host：作品分享链接主站域名 */
+  main_web_host?: string;
 }
 
 /** 官方 promote_list 返回：{ list, total } */
@@ -48,6 +51,9 @@ export interface RespJmAlbumInfo {
   total_picture?: string;
   likes?: string;
   addtime?: string;
+
+  /** 连载更新页等接口返回的最近更新秒级时间戳（官方“更新”角标用它判断 3 天内） */
+  update_at?: string;
   series?: JmAlbumSeries[];
 }
 
@@ -73,6 +79,7 @@ export interface JmAlbumDetail {
   category?: CategoryBean;
   category_sub?: CategoryBean;
   total_views: string;
+  total_photos?: string;
   likes: string;
   series: JmAlbumSeries[];
   series_id: string;

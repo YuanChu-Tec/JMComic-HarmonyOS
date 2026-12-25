@@ -21,6 +21,8 @@ import { ErrorCenter } from '../common/ErrorCenter';
 @Component
 struct SettingsPage {
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
+  /** 服务端下发文本与界面语言：TW 繁体 / CN 简体 */
+  @StorageProp('lang') appLang: string = CacheManager.DEFAULT_LANG;
   /** 缓存目录体积文案（异步计算后回填） */
   @State cacheText: string = '计算中…';
   /** 用户设置统一由 CacheManager 落 RDB，这里只绑定同名 AppStorage 镜像 */
@@ -48,9 +50,14 @@ struct SettingsPage {
   private refreshDialog: CustomDialogController | null = null;
 
   async aboutToAppear(): Promise<void> {
+    AppStorage.setOrCreate('topBarDark', false);
     this.cache = await CacheManager.getInstance();
     this.refreshCacheSize();
     this.refreshLibrarySize();
+  }
+
+  aboutToDisappear(): void {
+    AppStorage.setOrCreate('topBarDark', true);
   }
 
   onBack(): void {
@@ -105,7 +112,7 @@ struct SettingsPage {
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: this.topSafeHeight + 6, bottom: 6 })
-        .backgroundColor($r('app.color.white'))
+        .backgroundColor($r('app.color.white_bbk'))
 
         // ── 内容区（常用置顶，高级沉底，Select 统一右对齐） ──
         Scroll() {
@@ -113,6 +120,45 @@ struct SettingsPage {
             // ══ 1. 显示 ══
             this.SectionTitle('显示')
             ThemeSetting()
+            Row() {
+              Text('界面与内容语言')
+                .fontSize(15)
+                .fontColor($r('app.color.fg'))
+                .layoutWeight(1)
+
+              Select([
+                { value: '繁體中文' } as SelectOption,
+                { value: '简体中文' } as SelectOption
+              ])
+                .selected(this.appLang === 'CN' ? 1 : 0)
+                .value(this.appLang === 'CN' ? '简体中文' : '繁體中文')
+                .font({ size: 13 })
+                .fontColor($r('app.color.gy'))
+                .selectedOptionFontColor($r('app.color.og'))
+                .optionFontColor($r('app.color.fg'))
+                .onSelect((index: number) => {
+                  let v = index === 1 ? 'CN' : 'TW';
+                  if (v === this.appLang) {
+                    return;
+                  }
+                  CacheManager.getInstance().then((cache: CacheManager) => {
+                    cache.setLang(v);
+                    (getContext(this) as common.UIAbilityContext).getApplicationContext()
+                      .setLanguage(v === 'CN' ? 'zh-CN' : 'zh-TW');
+                  });
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+            .padding({
+              left: 16,
+              right: 16,
+              top: 12,
+              bottom: 12
+            })
+            .backgroundColor($r('app.color.white_bbk'))
+            .borderRadius(12)
+            .margin({ top: 8 })
 
             // ══ 2. 收藏与搜索 ══
             this.SectionTitle('收藏与搜索')
@@ -218,7 +264,7 @@ struct SettingsPage {
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             }
             .width('100%')
-            .backgroundColor($r('app.color.white'))
+            .backgroundColor($r('app.color.white_bbk'))
             .borderRadius(12)
             .margin({ top: 8 })
 
@@ -272,7 +318,7 @@ struct SettingsPage {
               .onClick(() => this.onClearReadHistory())
             }
             .width('100%')
-            .backgroundColor($r('app.color.white'))
+            .backgroundColor($r('app.color.white_bbk'))
             .borderRadius(12)
             .margin({ top: 8 })
 
@@ -396,7 +442,7 @@ struct SettingsPage {
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             }
             .width('100%')
-            .backgroundColor($r('app.color.white'))
+            .backgroundColor($r('app.color.white_bbk'))
             .borderRadius(12)
             .margin({ top: 8 })
 
@@ -452,7 +498,7 @@ struct SettingsPage {
                 .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             }
             .width('100%')
-            .backgroundColor($r('app.color.white'))
+            .backgroundColor($r('app.color.white_bbk'))
             .borderRadius(12)
             .margin({ top: 8 })
           }
@@ -860,7 +906,7 @@ struct RefreshMinutesDialog {
     .width('84%')
     .constraintSize({ maxWidth: 380 })
     .padding(20)
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     .borderRadius(20)
     .border(HAIRLINE_BORDER)
     .alignItems(HorizontalAlign.Start)

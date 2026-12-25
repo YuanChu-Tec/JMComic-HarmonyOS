@@ -53,6 +53,10 @@ export default class EntryAbility extends UIAbility {
         hilog.error(DOMAIN, 'testTag', 'Failed to set fullscreen. Cause:' + JSON.stringify(e));
       });
 
+      // 窗口实例交给 StatusBar 工具：状态栏图标颜色由各页面按顶栏底色声明，
+      // 启动处不做任何颜色决定，只提供 window
+      AppStorage.setOrCreate('mainWindow', windowClass);
+
       // 获取状态栏区域高度
       let notificationArea = windowClass.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
       let topHeight = px2vp(notificationArea.topRect.height);
@@ -95,6 +99,9 @@ export default class EntryAbility extends UIAbility {
           // 全局 UIContext：必须在 UIContent 加载完成后才能获取（window.getUIContext 依赖已加载的 UIContent，
           // 过早调用抛 1300002）；供服务层（如下载完成提醒）以 UIContext 形态弹 Toast（开发规范 §5.5，禁模块级 promptAction）
           AppStorage.setOrCreate('globalUIContext', windowStage.getMainWindowSync().getUIContext());
+          // 应用已保存的界面/内容语言（TW 繁体 / CN 简体），与官方 localStorage.lang 对位
+          let lang = CacheManager.currentLang();
+          this.context.getApplicationContext().setLanguage(lang === 'CN' ? 'zh-CN' : 'zh-TW');
           // 页面加载完成后再检查更新，避免弹窗时 UI 上下文还未就绪
           this.checkAppUpdate(windowStage);
         });

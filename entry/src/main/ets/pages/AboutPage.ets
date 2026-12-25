@@ -19,7 +19,12 @@ struct AboutPage {
   private apiService: ApiService = ApiService.getInstance();
 
   aboutToAppear(): void {
+    AppStorage.setOrCreate('topBarDark', false);
     this.loadVersions();
+  }
+
+  aboutToDisappear(): void {
+    AppStorage.setOrCreate('topBarDark', true);
   }
 
   build() {
@@ -49,7 +54,7 @@ struct AboutPage {
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: this.topSafeHeight + 6, bottom: 6 })
-      .backgroundColor($r('app.color.white'))
+      .backgroundColor($r('app.color.white_bbk'))
 
       // ── 内容区 ──
       Scroll() {
@@ -143,7 +148,7 @@ struct AboutPage {
           }
           .width('100%')
           .padding(20)
-          .backgroundColor($r('app.color.white'))
+          .backgroundColor($r('app.color.white_bbk'))
           .borderRadius(12)
           .margin({ top: 20 })
 
@@ -232,7 +237,7 @@ struct AboutPage {
           }
           .width('100%')
           .padding(20)
-          .backgroundColor($r('app.color.white'))
+          .backgroundColor($r('app.color.white_bbk'))
           .borderRadius(12)
           .margin({ top: 16 })
 
@@ -301,7 +306,7 @@ struct AboutPage {
           }
           .width('100%')
           .padding(20)
-          .backgroundColor($r('app.color.white'))
+          .backgroundColor($r('app.color.white_bbk'))
           .borderRadius(12)
           .margin({ top: 16 })
 

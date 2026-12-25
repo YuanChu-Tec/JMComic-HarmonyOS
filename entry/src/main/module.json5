@@ -38,6 +38,7 @@
         "description": "$string:EntryAbility_desc",
         "icon": "$media:layered_image",
         "label": "$string:EntryAbility_label",
+        "startWindow": "$profile:start_window",
         "startWindowIcon": "$media:startIcon",
         "startWindowBackground": "$color:default_bg",
         "exported": true,

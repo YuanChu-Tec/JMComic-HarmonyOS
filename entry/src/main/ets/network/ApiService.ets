@@ -2,30 +2,26 @@ import { HttpClient } from './HttpClient';
 import { DomainManager } from './DomainManager';
 import { CryptoUtils } from '../common/CryptoUtils';
 import { ComicLibrary } from '../services/ComicLibrary';
+import { CacheManager } from '../services/CacheManager';
 import { AppError } from '../common/AppError';
+import { APP_TOKEN_SECRET, DOMAIN_API_LIST, DOMAIN_IMAGE_LIST, PROT, } from '../common/Constants';
 import {
-  DOMAIN_API_LIST,
-  DOMAIN_IMAGE_LIST,
-  PROT,
-  APP_TOKEN_SECRET,
-} from '../common/Constants';
-import {
-  JmApiResponse,
-  JmAlbumDetail,
-  JmPromoteSection,
-  PromoteListData,
   AppSettingData,
-  JmImageSource,
-  SearchResultData,
-  PictureData,
-  JmImageInfo,
-  FavoritePageData,
-  FavoriteActionResult,
-  JmUserData,
   CommentPageData,
+  FavoriteActionResult,
+  FavoritePageData,
+  JmAlbumDetail,
+  JmApiResponse,
+  JmImageInfo,
+  JmImageSource,
+  JmPromoteSection,
+  JmUserData,
+  PictureData,
+  PromoteListData,
+  RespJmAlbumInfo,
+  SearchResultData,
   SendCommentData,
   WatchListData,
-  RespJmAlbumInfo,
 } from '../models/dto/ApiDto';
 import { FavoriteFolderType, UserSession } from '../models/Album';
 
@@ -144,6 +140,8 @@ export class ApiService {
   private appImgShunt: string = '';
   /** 官方 /setting.img_host：服务端下发的图片域名 */
   private imgHost: string = '';
+  /** 官方 /setting.main_web_host：服务端下发的主站域名（分享链接用） */
+  private mainWebHost: string = '';
   private reloginHandler: (() => Promise<boolean>) | null = null;
   private reloginPromise: Promise<boolean> | null = null;
 
@@ -202,7 +200,7 @@ export class ApiService {
       console.info('[ApiService] 开始初始化，获取初始 Cookies...');
       let resp = await this.sendAndDecrypt<AppSettingData>(API_APP_SETTING, 'GET', {
         'app_img_shunt': '',
-        'lang': 'TW',
+        'lang': CacheManager.currentLang(),
         't': Math.floor(Date.now() / 1000).toString(),
       });
       console.info(`[ApiService] /setting 解密后 code=${resp.code}, message=${resp.message}`);
@@ -211,6 +209,12 @@ export class ApiService {
         console.info('[ApiService] ✓ 初始化成功，已获取服务器配置');
         let setting = resp.data;
         this.imgHost = setting && setting.img_host ? setting.img_host : '';
+        // 对齐官方 i2()：trim + 去尾斜杠，并补齐 http(s):// 协议
+        let host = setting && setting.main_web_host
+          ? setting.main_web_host.trim().replace(/\/+$/, '') : '';
+        this.mainWebHost = host.length === 0 ? ''
+          : /^https?:\/\//i.test(host) ? host
+            : host.startsWith('//') ? `https:${host}` : `https://${host}`;
         this.imageSources = setting && setting.app_shunts ? setting.app_shunts : [];
         this.pickImageSource();
         // 保存初始 cookies（从 HttpClient 的全局存储中获取）
@@ -285,6 +289,11 @@ export class ApiService {
   /** 服务端下发的图片域名（可能为空，空时回退本端 DomainManager） */
   getImageHost(): string {
     return this.imgHost;
+  }
+
+  /** 服务端下发的主站域名（官方 /setting.main_web_host，作品分享链接用） */
+  getMainWebHost(): string {
+    return this.mainWebHost;
   }
 
   /** 获取当前最佳图片 CDN 基础 URL (域名已含 cdn-msp. 前缀) */
@@ -1054,7 +1063,7 @@ export class ApiService {
   // ─── 官方命名 API（App 2.1.15）───
 
   /** 官方 getSettings：读取 App 配置。参数按官方 action 的表单/查询字段原样传入。 */
-  async getSettings(appImgShunt: string = '', lang: string = 'TW'): Promise<OfficialApiResponse> {
+  async getSettings(appImgShunt: string = '', lang: string = CacheManager.currentLang()): Promise<OfficialApiResponse> {
     return await this.executeGet<Record<string, Object>>(API_APP_SETTING, {
       'app_img_shunt': appImgShunt,
       'lang': lang,

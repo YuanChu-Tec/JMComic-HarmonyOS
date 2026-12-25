@@ -57,7 +57,7 @@ export struct ThemeSetting {
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     .borderRadius(12)
     .margin({ top: 8 })
   }

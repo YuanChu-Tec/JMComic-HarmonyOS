@@ -197,7 +197,7 @@ export struct FavoriteFolderDialog {
             .maxLength(20)
             .fontSize(14)
             .height(38)
-            .backgroundColor($r('app.color.white'))
+            .backgroundColor($r('app.color.white_bbk'))
             .borderRadius(8)
             .onChange((val: string) => {
               this.newFolderName = val;
@@ -209,7 +209,7 @@ export struct FavoriteFolderDialog {
               .height(34)
               .fontSize(13)
               .fontColor($r('app.color.gy'))
-              .backgroundColor($r('app.color.white'))
+              .backgroundColor($r('app.color.white_bbk'))
               .onClick(() => {
                 this.showCreateInput = false;
                 this.newFolderName = '';
@@ -275,7 +275,7 @@ export struct FavoriteFolderDialog {
     .width('84%')
     .constraintSize({ maxWidth: 380 })
     .padding(20)
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     .borderRadius(20)
     .border(HAIRLINE_BORDER)
     .alignItems(HorizontalAlign.Start)
@@ -464,7 +464,7 @@ export struct FavoriteFolderManageDialog {
                     .fontSize(14)
                     .height(36)
                     .layoutWeight(1)
-                    .backgroundColor($r('app.color.white'))
+                    .backgroundColor($r('app.color.white_bbk'))
                     .borderRadius(8)
                     .onChange((v: string) => {
                       this.editingName = v;
@@ -531,7 +531,7 @@ export struct FavoriteFolderManageDialog {
     .width('84%')
     .constraintSize({ maxWidth: 380 })
     .padding(20)
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     .borderRadius(20)
     .border(HAIRLINE_BORDER)
     .alignItems(HorizontalAlign.Start)

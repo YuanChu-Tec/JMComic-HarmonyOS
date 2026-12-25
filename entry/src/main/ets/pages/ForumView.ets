@@ -181,7 +181,7 @@ export struct ForumView {
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-      .backgroundColor($r('app.color.white'))
+      .backgroundColor($r('app.color.white_bbk'))
 
       // ── 评论列表 ──
       if (this.isLoading) {

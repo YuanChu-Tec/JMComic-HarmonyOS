@@ -21,11 +21,13 @@ struct LoginPage {
   private apiService: ApiService = ApiService.getInstance();
 
   async aboutToAppear(): Promise<void> {
+    AppStorage.setOrCreate('topBarDark', false);
     // 加载已保存的登录凭据
     await this.loadSavedCredentials();
   }
 
   aboutToDisappear(): void {
+    AppStorage.setOrCreate('topBarDark', true);
     // 不要销毁单例，让其他组件继续使用
     // ApiService.destroyInstance();
   }
@@ -149,7 +151,7 @@ struct LoginPage {
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: this.topSafeHeight + 4, bottom: 4 })
-      .backgroundColor($r('app.color.white'))
+      .backgroundColor($r('app.color.white_bbk'))
 
       Divider().height(1).color($r('app.color.tgy'))
 
@@ -258,7 +260,7 @@ struct LoginPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     }
     .hideTitleBar(true)
   }

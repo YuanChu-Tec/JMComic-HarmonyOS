@@ -1,5 +1,10 @@
 import {
-  CategoryBean, CommentInfoRaw, JmAlbumDetail, JmAlbumSeries, JmRelatedWork, RespJmAlbumInfo
+  CategoryBean,
+  CommentInfoRaw,
+  JmAlbumDetail,
+  JmAlbumSeries,
+  JmRelatedWork,
+  RespJmAlbumInfo
 } from './dto/ApiDto';
 
 /**
@@ -273,14 +278,11 @@ export function albumPatchFromDetail(dto: JmAlbumDetail): ComicAlbumPatch {
   } as ComicCategory;
 
   let chapters: ComicChapter[] = [];
+  // 官方：无 series 时目录为空（显示「目前没有其他章节哦」），不合成章节
   if (dto.series && dto.series.length > 0) {
     for (let i = 0; i < dto.series.length; i++) {
       chapters.push(chapterFromSeries(dto.series[i], i));
     }
-  } else {
-    chapters.push({
-      id: dto.id, photoId: String(dto.id), title: '第1话', sort: 1,
-    } as ComicChapter);
   }
 
   return {
@@ -299,6 +301,7 @@ export function albumPatchFromDetail(dto: JmAlbumDetail): ComicAlbumPatch {
     price: dto.price || '',
     chapters: chapters,
     totalViews: dto.total_views || '',
+    totalPicture: dto.total_photos || '',
     likes: dto.likes || '',
     commentTotal: dto.comment_total || 0,
     liked: dto.liked === true,
@@ -348,6 +351,7 @@ export function detailFromAlbum(album: ComicAlbum): JmAlbumDetail {
     category: category,
     category_sub: subCategory,
     total_views: album.totalViews,
+    total_photos: album.totalPicture,
     likes: album.likes,
     series: series,
     series_id: album.seriesId,

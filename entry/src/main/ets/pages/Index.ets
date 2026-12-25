@@ -2,6 +2,7 @@ import { curves, uiMaterial } from '@kit.ArkUI';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
 import { getDialogMaterial } from '../utils/UiEffects';
+import { StatusBar } from '../utils/StatusBar';
 import { ErrorCenter } from '../common/ErrorCenter';
 import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
@@ -45,6 +46,8 @@ struct Index {
   @StorageProp('home_latest_page_loading') homeLatestPageLoading: boolean = false;
   /** 首页查看更多跳分类页时写入目标 Tab（-1 表示无请求） */
   @StorageProp('tabJumpTo') @Watch('onTabJumpRequest') tabJumpTo: number = -1;
+  /** 当前页面顶栏是否深色（true → 状态栏白色图标）；由各页 aboutToAppear 写入 */
+  @StorageProp('topBarDark') @Watch('onTopBarDarkChanged') topBarDark: boolean = true;
   private routeDialog: CustomDialogController | null = null;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
@@ -62,6 +65,15 @@ struct Index {
   // 待生效的握姿换边定时器（-1 表示无）
   private holdDebounceTimer: number = -1;
 
+  /** 顶栏深浅变化时同步状态栏图标颜色（系统不提供按背景自动反色，只能显式设置） */
+  onTopBarDarkChanged(): void {
+    if (this.topBarDark) {
+      StatusBar.light();
+    } else {
+      StatusBar.dark();
+    }
+  }
+
   /** 其他页请求切 Tab（首页查看更多跳分类页）；消费后复位为 -1 */
   onTabJumpRequest(): void {
     let target: number = AppStorage.get<number>('tabJumpTo') ?? -1;
@@ -75,6 +87,8 @@ struct Index {
   }
 
   async aboutToAppear(): Promise<void> {
+    // 首帧状态栏：按当前顶栏声明（默认深色顶栏 → 白色图标）
+    this.onTopBarDarkChanged();
     // 注册全局导航栈（须早于任何子组件的跳转调用）
     AppStorage.setOrCreate('navPathStack', this.pathStack);
     setActiveNavPathStack(this.pathStack);

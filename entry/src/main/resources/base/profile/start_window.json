@@ -1,0 +1,5 @@
+{
+  "startWindowColorModeType": "FOLLOW_APPLICATION",
+  "startWindowAppIcon": "$media:foreground",
+  "startWindowBackgroundColor": "$color:white_bbk"
+}

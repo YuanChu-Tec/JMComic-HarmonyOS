@@ -1,4 +1,4 @@
-import { RespJmAlbumInfo, JmUserData, JmAlbumSeries, JmPhotoInfo } from './dto/ApiDto';
+import { JmAlbumSeries, JmPhotoInfo, JmUserData, RespJmAlbumInfo } from './dto/ApiDto';
 import { ComicAlbum } from './ComicAlbum';
 
 /**
@@ -37,6 +37,9 @@ export interface JmAlbumInfo {
   total_picture?: string;
   likes?: string;
   addtime?: string;
+
+  /** 最近更新秒级时间戳 */
+  update_at?: string;
   series?: JmAlbumSeries[];
 }
 
@@ -52,6 +55,7 @@ export function respToJmAlbumInfo(info: RespJmAlbumInfo): JmAlbumInfo {
     total_picture: info.total_picture,
     likes: info.likes,
     addtime: info.addtime,
+    update_at: info.update_at,
     series: info.series,
   };
 }

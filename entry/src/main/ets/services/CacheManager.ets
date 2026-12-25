@@ -274,6 +274,48 @@ export class CacheManager {
     this.putMirror('themeMode', v, v);
   }
 
+  /** 默认语言：简体中文（本端默认，对齐用户要求） */
+  static readonly DEFAULT_LANG: string = 'CN';
+
+  /** 当前语言：AppStorage 未就绪时回退默认值，供启动早期同步读取 */
+  static currentLang(): string {
+    return AppStorage.get<string>('lang') ?? CacheManager.DEFAULT_LANG;
+  }
+
+  /** 官方 localStorage.likedItems：本地已赞 id 列表，重启保留，与服务端 liked 取并集 */
+  getLikedItems(): number[] {
+    try {
+      let raw = this.getString('liked_items', '[]');
+      let arr = JSON.parse(raw) as number[];
+      let items = Array.isArray(arr) ? arr.filter((id): boolean => typeof id === 'number') : [];
+      console.info(`[CacheManager] getLikedItems raw=${raw} items=${JSON.stringify(items)}`);
+      return items;
+    } catch (err) {
+      console.warn(`[CacheManager] getLikedItems error: ${JSON.stringify(err)}`);
+      return [];
+    }
+  }
+
+  /** 服务端下发文本语言：'CN' 简体 / 'TW' 繁体，对应官方 localStorage.lang */
+  getLang(): string {
+    let v = this.getString('lang', CacheManager.DEFAULT_LANG);
+    return v === 'TW' ? 'TW' : 'CN';
+  }
+
+  setLang(lang: string): void {
+    let v = lang === 'CN' ? 'CN' : 'TW';
+    this.putMirror('lang', v, v);
+  }
+
+  addLikedItem(id: number): void {
+    let items = this.getLikedItems();
+    if (!items.includes(id)) {
+      items.push(id);
+      this.put('liked_items', JSON.stringify(items));
+      console.info(`[CacheManager] addLikedItem id=${id} -> ${JSON.stringify(items)}`);
+    }
+  }
+
   saveLastCategory(category: string): void {
     this.put('pref_category', category);
   }
@@ -328,6 +370,7 @@ export class CacheManager {
   /** 启动灌入：只镜像用户设置；业务状态与运行时状态不在这里 */
   private hydrateAppStorage(): void {
     AppStorage.setOrCreate('themeMode', this.getThemeMode());
+    AppStorage.setOrCreate('lang', this.getLang());
     AppStorage.setOrCreate('reader_mode', this.getReaderMode());
     AppStorage.setOrCreate('pref_favorite_select_folder', this.isFavoriteSelectFolderEnabled());
     AppStorage.setOrCreate('pref_auto_favorite_on_download', this.isAutoFavoriteOnDownloadEnabled());

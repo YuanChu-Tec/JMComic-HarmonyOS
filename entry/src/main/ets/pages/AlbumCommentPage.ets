@@ -154,7 +154,7 @@ struct AlbumCommentPage {
               .width(40)
               .height(40)
               .color($r('app.color.og'))
-            Text('加载中...')
+            Text($r('app.string.comic_loading'))
               .fontSize(14)
               .fontColor($r('app.color.lgy'))
               .margin({ top: 12 })
@@ -167,7 +167,7 @@ struct AlbumCommentPage {
             Text('加载失败')
               .fontSize(16)
               .fontColor($r('app.color.lgy'))
-            Button('重新加载')
+            Button($r('app.string.crash_reload'))
               .fontSize(14)
               .fontColor($r('app.color.on_og'))
               .backgroundColor($r('app.color.og'))
@@ -182,7 +182,7 @@ struct AlbumCommentPage {
           .justifyContent(FlexAlign.Center)
         } else if (this.comments.length === 0) {
           Column() {
-            Text('暂无评论')
+            Text($r('app.string.forum_no_comments_yet'))
               .fontSize(16)
               .fontColor($r('app.color.lgy'))
           }
@@ -198,6 +198,8 @@ struct AlbumCommentPage {
                   comment: comment,
                   index: index + 1,
                   onSendReply: this.handleSendReply,
+                  onDeleteComment: this.handleDeleteComment,
+                  currentAlbumId: this.albumId,
                   linkClickable: false,  // 评论页关联漫画不可点击
                 })
                   .margin({ top: 8, left: 12, right: 12 })
@@ -210,7 +212,7 @@ struct AlbumCommentPage {
                     .width(24)
                     .height(24)
                     .color($r('app.color.og'))
-                  Text('加载更多...')
+                  Text($r('app.string.comic_load_more'))
                     .fontSize(13)
                     .fontColor($r('app.color.lgy'))
                     .margin({ left: 8 })
@@ -223,7 +225,7 @@ struct AlbumCommentPage {
                   Text('加载失败')
                     .fontSize(13)
                     .fontColor($r('app.color.lgy'))
-                  Text('重新加载')
+                  Text($r('app.string.crash_reload'))
                     .fontSize(13)
                     .fontColor($r('app.color.og'))
                     .margin({ left: 12 })
@@ -233,14 +235,14 @@ struct AlbumCommentPage {
                 .padding({ top: 16, bottom: 16 })
                 .onClick(() => this.loadMoreComments())
               } else if (this.hasMore) {
-                Text('上拉加载更多')
+                Text($r('app.string.setting_pagination_infinite'))
                   .fontSize(13)
                   .fontColor($r('app.color.fg_disabled'))
                   .width('100%')
                   .textAlign(TextAlign.Center)
                   .padding({ top: 16, bottom: 16 })
               } else {
-                Text('没有更多了')
+                Text($r('app.string.comic_no_more'))
                   .fontSize(13)
                   .fontColor($r('app.color.fg_disabled'))
                   .width('100%')
@@ -330,7 +332,7 @@ struct AlbumCommentPage {
           .width('100%')
           .alignItems(VerticalAlign.Bottom)
           .padding({ left: 10, right: 8, top: 6, bottom: 6 })
-          .backgroundColor($r('app.color.white'))
+          .backgroundColor($r('app.color.white_bbk'))
           .borderRadius(24)
           .border(HAIRLINE_BORDER)
           .shadow({
@@ -399,7 +401,7 @@ struct AlbumCommentPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.white'))
+    .backgroundColor($r('app.color.white_bbk'))
     }
     .hideTitleBar(true)
     .onReady((ctx: NavDestinationContext) => {
@@ -449,9 +451,37 @@ struct AlbumCommentPage {
       await this.loadComments();
       this.showToast(msg || '回复成功', 1500);
     } catch (err) {
+      console.error('[AlbumCommentPage] handleSendReply error:', JSON.stringify(err), (err as Error)?.stack);
       ErrorCenter.report(err, '回复失败，请重试');
     } finally {
       this.isSending = false;
+    }
+  }
+
+  /** 官方 comment_delete：删除自己的评论/子评论后重载评论列表 */
+  private async handleDeleteComment(commentId: string, aid: string): Promise<void> {
+    if (!this.apiService.isLoggedIn()) {
+      ErrorCenter.promptLogin();
+      return;
+    }
+    try {
+      let resp = await this.apiService.commentDelete({
+        'comment_id': commentId,
+        'aid': aid,
+        'bid': '',
+        'nid': ''
+      });
+      let data = resp?.data as Record<string, Object> | undefined;
+      this.showToast(String(data?.msg ?? resp?.message ?? ''));
+      if (resp?.code === 200) {
+        if (this.cache) {
+          this.cache.clearCommentPages('manhua', this.ownerId());
+        }
+        this.currentPage = 1;
+        await this.loadComments();
+      }
+    } catch (err) {
+      ErrorCenter.report(err, '删除失败');
     }
   }
 

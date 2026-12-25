@@ -122,6 +122,8 @@ export struct PagedGridList {
   @Prop scrollBottomPadding: number = 0;
   /** true = 滑动无限加载；false = 翻页模式 */
   @Prop scrollMode: boolean = true;
+  /** 列表内容区背景（逐项铺在 GridItem 上，行间露出页面背景） */
+  @Prop gridBackgroundColor?: Resource;
   @Prop @Watch('onCurrentPagePropChanged') currentPage: number = 1;
   @Prop totalPages: number = 1;
   /** 数量增长时是否重映射旧槽位：向前插入旧页时 true，尾部追加时 false */
@@ -287,6 +289,7 @@ export struct PagedGridList {
             GridItem() {
               this.itemBuilder(index)
             }
+            .backgroundColor(this.gridBackgroundColor ?? Color.Transparent)
           }, (index: number) => this.keyBuilder(index))
         }
         .columnsTemplate(this.columnsTemplate)
@@ -302,7 +305,7 @@ export struct PagedGridList {
 
         this.footerBuilder()
 
-        if (!this.scrollMode) {
+        if (!this.scrollMode && this.totalPages > 1) {
           this.PageNavigation()
         }
       }
