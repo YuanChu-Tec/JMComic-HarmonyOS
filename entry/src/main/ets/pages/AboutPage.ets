@@ -16,6 +16,7 @@ struct AboutPage {
   @State latestVersion: string = '';
   @State versionLoading: boolean = false;
   @State versionError: boolean = false;
+  @State versionRateLimited: boolean = false;
   private apiService: ApiService = ApiService.getInstance();
 
   aboutToAppear(): void {
@@ -274,6 +275,12 @@ struct AboutPage {
                   .width(16)
                   .height(16)
                   .color($r('app.color.og'))
+              } else if (this.versionRateLimited) {
+                Text('GitHub 接口限流，请稍后再试')
+                  .fontSize(14)
+                  .fontColor($r('app.color.gy'))
+                  .layoutWeight(1)
+                  .padding({ top: 10, bottom: 10 })
               } else if (this.versionError) {
                 Text('获取失败，点击重试')
                   .fontSize(14)
@@ -282,7 +289,7 @@ struct AboutPage {
                   .padding({ top: 10, bottom: 10 })
                   .onClick(() => this.loadVersions())
               } else {
-                Text(this.latestVersion || '未知')
+                Text(this.latestVersion ? 'JMComic' + this.latestVersion : '未知')
                   .fontSize(14)
                   .fontColor($r('app.color.fg'))
                   .layoutWeight(1)
@@ -335,11 +342,13 @@ struct AboutPage {
     this.currentVersion = mgr.getCurrentVersion();
     this.versionLoading = true;
     this.versionError = false;
+    this.versionRateLimited = false;
     let latest = await mgr.fetchLatestVersion();
     this.versionLoading = false;
-    if (!latest) {
+    this.versionRateLimited = mgr.wasRateLimited();
+    if (!latest && !this.versionRateLimited) {
       this.versionError = true;
-    } else {
+    } else if (latest) {
       this.latestVersion = latest;
     }
   }

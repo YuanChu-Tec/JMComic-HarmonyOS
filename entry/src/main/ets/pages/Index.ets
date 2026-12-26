@@ -43,6 +43,8 @@ const HOLDING_STABLE_MS = 500;
 struct Index {
   @State currentIndex: number = 0;
   @State capsuleAngle: number = 0;
+  @State showAboutHint: boolean = false;
+  private cacheManager: CacheManager | null = null;
   @StorageProp('home_latest_page_loading') homeLatestPageLoading: boolean = false;
   /** 首页查看更多跳分类页时写入目标 Tab（-1 表示无请求） */
   @StorageProp('tabJumpTo') @Watch('onTabJumpRequest') tabJumpTo: number = -1;
@@ -92,6 +94,13 @@ struct Index {
     // 注册全局导航栈（须早于任何子组件的跳转调用）
     AppStorage.setOrCreate('navPathStack', this.pathStack);
     setActiveNavPathStack(this.pathStack);
+    // 每次启动显示一次，点「不再显示」后持久化关闭
+    this.cacheManager = await CacheManager.getInstance();
+    if (!this.cacheManager.hasSeenAboutHint()) {
+      setTimeout(() => {
+        this.showAboutHint = true;
+      }, 500);
+    }
     this.startCapsuleAnimation();
     // 智感握姿：订阅系统左右手握持事件（不支持的设备内部静默降级，按钮恒停默认右下）
     HoldingHandleUtil.start((status: motion.HoldingHandStatus) => {
@@ -314,12 +323,76 @@ struct Index {
     this.routeDialog.open();
   }
 
+  /** 首次启动引导：高亮左上角 logo 并用气泡指向，说明点击进入「防失联」 */
+  @Builder
+  AboutHintOverlay() {
+    Stack() {
+      Column()
+        .width(108)
+        .height(36)
+        .border({ width: 2, color: $r('app.color.og') })
+        .borderRadius(6)
+        .position({ x: 8, y: this.topSafeHeight + 2 })
+
+      Column() {
+        Column()
+          .width(10)
+          .height(10)
+          .backgroundColor($r('app.color.og'))
+          .rotate({ angle: 45 })
+          .margin({ left: 48, bottom: -5 })
+
+        Column({ space: 8 }) {
+          Text('点击左上角图标，进入「防失联」页面')
+            .fontSize(13)
+            .fontColor($r('app.color.on_og'))
+
+          Row({ space: 8 }) {
+            Button('我知道了')
+              .fontSize(12)
+              .fontColor($r('app.color.og'))
+              .backgroundColor($r('app.color.on_og'))
+              .borderRadius(4)
+              .height(28)
+              .padding({ left: 12, right: 12 })
+              .onClick(() => this.dismissAboutHint())
+
+            Button('不再显示')
+              .fontSize(12)
+              .fontColor($r('app.color.on_og'))
+              .backgroundColor(Color.Transparent)
+              .border({ width: 1, color: $r('app.color.on_og') })
+              .borderRadius(4)
+              .height(28)
+              .padding({ left: 12, right: 12 })
+              .onClick(() => this.disableAboutHint())
+          }
+        }
+        .padding({
+          left: 12,
+          right: 12,
+          top: 8,
+          bottom: 8
+        })
+        .backgroundColor($r('app.color.og'))
+        .borderRadius(8)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .position({ x: 12, y: this.topSafeHeight + 44 })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#99000000')
+    .zIndex(50)
+  }
+
   @Builder SharedTopBar() {
     Row() {
       Image($r('app.media.new_logo'))
         .width(100)
         .aspectRatio(837 / 263)
         .objectFit(ImageFit.Contain)
+        .onClick(() => navPush('AboutPage'))
 
       Blank()
 
@@ -356,20 +429,6 @@ struct Index {
     .backgroundColor($r('app.color.bbk'))
     .backdropBlur(20)
     .alignItems(VerticalAlign.Center)
-  }
-
-  @Builder TabBarBuilder(icon: Resource, label: string, index: number) {
-    Column() {
-      SymbolGlyph(icon)
-        .fontSize(24)
-        .fontColor([this.currentIndex === index ? $r('app.color.og') : $r('app.color.gy')])
-      Text(label)
-        .fontSize(10)
-        .fontColor(this.currentIndex === index ? $r('app.color.og') : $r('app.color.gy'))
-    }
-    .padding({ top: 8, bottom: 4 })
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
   }
 
   build() {
@@ -459,9 +518,36 @@ struct Index {
         .hitTestBehavior(HitTestMode.None)
         .zIndex(40)
       }
+
+      if (this.showAboutHint) {
+        this.AboutHintOverlay()
+      }
     }
     .width('100%')
     .height('100%')
+  }
+
+  private dismissAboutHint(): void {
+    this.showAboutHint = false;
+  }
+
+  @Builder TabBarBuilder(icon: Resource, label: string, index: number) {
+    Column() {
+      SymbolGlyph(icon)
+        .fontSize(24)
+        .fontColor([this.currentIndex === index ? $r('app.color.og') : $r('app.color.gy')])
+      Text(label)
+        .fontSize(10)
+        .fontColor(this.currentIndex === index ? $r('app.color.og') : $r('app.color.gy'))
+    }
+    .padding({ top: 8, bottom: 4 })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  private disableAboutHint(): void {
+    this.showAboutHint = false;
+    this.cacheManager?.markAboutHintSeen();
   }
 }
 

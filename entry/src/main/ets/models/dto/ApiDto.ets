@@ -244,9 +244,15 @@ export interface CommentInfoRaw {
   replys: CommentInfoRaw[];
 }
 
+export interface CommentBadge {
+  content: string;
+  name: string;
+}
+
 export interface CommentExpInfo {
   level: string;
   level_name: string;
+  badges?: CommentBadge[];
 }
 
 export interface CommentPageData {

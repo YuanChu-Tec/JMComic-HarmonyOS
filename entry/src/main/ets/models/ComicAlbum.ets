@@ -1,5 +1,6 @@
 import {
   CategoryBean,
+  CommentBadge,
   CommentInfoRaw,
   JmAlbumDetail,
   JmAlbumSeries,
@@ -444,6 +445,7 @@ export interface CommentInfo {
   name: string;            // username
   level: string;           // expinfo.level
   title: string;           // expinfo.level_name
+  badges?: CommentBadge[]; // expinfo.badges
   date: string;            // addtime
   content: string;         // 评论内容
   headUrl: string;         // 头像路径 (/media/users/xxx)
@@ -478,6 +480,10 @@ export function parseCommentRaw(raw: CommentInfoRaw): CommentInfo {
     name: raw.username || '',
     level: raw.expinfo?.level || '',
     title: raw.expinfo?.level_name || '',
+    badges: (raw.expinfo?.badges ?? []).map((b: CommentBadge): CommentBadge => ({
+      content: b.content || '',
+      name: b.name || ''
+    })),
     date: raw.addtime || '',
     content: stripHtmlTags(raw.content || ''),
     headUrl: '',

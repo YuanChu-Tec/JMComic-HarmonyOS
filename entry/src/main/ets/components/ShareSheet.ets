@@ -5,6 +5,7 @@
  */
 import { common, Want } from '@kit.AbilityKit';
 import { uiMaterial } from '@kit.ArkUI';
+import { systemShare } from '@kit.ShareKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ErrorCenter } from '../common/ErrorCenter';
 import { getDialogMaterial } from '../utils/UiEffects';
@@ -26,7 +27,30 @@ export struct ShareSheet {
         .fontSize(11)
         .fontColor($r('app.color.gy'))
     }
+    .layoutWeight(1)
     .onClick(() => this.openShareChannel(channel))
+  }
+
+  /** 华为分享：官方系统 Symbol + 红色圆底 */
+  @Builder
+  HuaweiShareItem() {
+    Column({ space: 6 }) {
+      Stack() {
+        SymbolGlyph($r('sys.symbol.share'))
+          .fontSize(24)
+          .fontColor([Color.White])
+      }
+      .width(42)
+      .height(42)
+      .borderRadius(21)
+      .backgroundColor('#CF0A2C')
+
+      Text('华为分享')
+        .fontSize(11)
+        .fontColor($r('app.color.gy'))
+    }
+    .layoutWeight(1)
+    .onClick(() => this.openHuaweiShare())
   }
 
   /** 官方分享弹窗内容：py-4 拖条 + URL(h-20) + Copy + 提示(撑满剩余空间贴底) + 底部 bottom-10 五渠道 */
@@ -77,6 +101,7 @@ export struct ShareSheet {
       .padding({ bottom: 36 })
 
       Row() {
+        this.HuaweiShareItem()
         this.ShareChannelItem($r('app.media.share_messenger'), 'Messenger', 'messenger')
         this.ShareChannelItem($r('app.media.share_email'), 'Email', 'email')
         this.ShareChannelItem($r('app.media.share_facebook'), 'Facebook', 'facebook')
@@ -126,6 +151,26 @@ export struct ShareSheet {
     } catch (e) {
       console.error('[ShareSheet] copyShareUrl error:', JSON.stringify(e));
       ErrorCenter.toast('复制失败');
+    }
+  }
+
+  /** 华为分享：ShareKit 系统分享面板，分享当前漫画链接 */
+  private openHuaweiShare(): void {
+    try {
+      let sharedData = new systemShare.SharedData({
+        utd: 'general.text',
+        content: this.shareUrl,
+        title: '分享这篇漫画！'
+      });
+      let controller = new systemShare.ShareController(sharedData);
+      controller.show(getContext(this) as common.UIAbilityContext, {
+        previewMode: systemShare.SharePreviewMode.DEFAULT,
+        selectionMode: systemShare.SelectionMode.SINGLE
+      }).catch((err: Error) => {
+        ErrorCenter.report(err, '打开华为分享失败');
+      });
+    } catch (err) {
+      ErrorCenter.report(err as Error, '打开华为分享失败');
     }
   }
 

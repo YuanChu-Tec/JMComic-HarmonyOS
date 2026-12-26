@@ -3,6 +3,7 @@
  * 多行输入（EnterKeyType.NEW_LINE，回车换行）+ 推荐书号校验插入 + 发表按钮。
  */
 import { ApiService } from '../network/ApiService';
+import { ErrorCenter } from '../common/ErrorCenter';
 import { getDialogMaterial } from '../utils/UiEffects';
 
 @Component
@@ -164,6 +165,7 @@ export struct NewTopicSheet {
   private async addRecommendBook(): Promise<void> {
     let bn = this.bookInput.trim();
     if (bn.length === 0) {
+      this.bookError = this.resourceText($r('app.string.detail_add_BN'));
       return;
     }
     if (this.recommendBns.length >= 3) {
@@ -179,11 +181,13 @@ export struct NewTopicSheet {
         this.bookError = '';
         let tag = `[ ${this.resourceText($r('app.string.detail_recommend_book'))} ${bn} ]`;
         this.text = this.text.length > 0 ? `${this.text}${tag}` : tag;
+        ErrorCenter.toast(String(data?.msg ?? ''), 5000);
       } else {
-        this.bookError = String(data?.msg ?? this.resourceText($r('app.string.detail_book_not_found')));
+        ErrorCenter.toast(
+          String(data?.msg ?? this.resourceText($r('app.string.detail_book_not_found'))), 5000);
       }
     } catch (err) {
-      this.bookError = this.resourceText($r('app.string.detail_book_not_found'));
+      ErrorCenter.toast(this.resourceText($r('app.string.detail_book_not_found')), 5000);
     }
   }
 

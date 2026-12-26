@@ -42,6 +42,8 @@ export class CacheManager {
   /** 内容项设置的 pref 键前缀（后缀是 content_*） */
   private static readonly CONTENT_OVERRIDE_PREFIX: string = 'pref_content_refresh_minutes_';
   private static MAX_SEARCH_HISTORY = 9999;
+  /** 「防失联」入口引导提示不再显示标记 */
+  private static readonly ABOUT_HINT_KEY: string = 'pref_about_hint_seen';
 
   private settings: SettingDao;
   private pages: PageCacheDao;
@@ -109,6 +111,24 @@ export class CacheManager {
 
   private getString(key: string, defVal: string = ''): string {
     return this.settings.get(key, defVal);
+  }
+
+  /** 供跨模块缓存使用的通用字符串 pref 读写（持久化真相源仍是 RDB pref 表） */
+  getStringPref(key: string, defVal: string = ''): string {
+    return this.getString(key, defVal);
+  }
+
+  putStringPref(key: string, value: string): void {
+    this.put(key, value);
+  }
+
+  /** 「防失联」引导提示是否已选择不再显示 */
+  hasSeenAboutHint(): boolean {
+    return this.getString(CacheManager.ABOUT_HINT_KEY) === '1';
+  }
+
+  markAboutHintSeen(): void {
+    this.put(CacheManager.ABOUT_HINT_KEY, '1');
   }
 
   /** 设置写入的唯一路径：先落 RDB（持久真相），成功后同步同名 AppStorage 镜像 */

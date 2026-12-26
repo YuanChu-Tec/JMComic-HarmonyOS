@@ -1,40 +1,14 @@
-import { curves, display, LengthMetrics, uiMaterial } from '@kit.ArkUI';
-import { motion } from '@kit.MultimodalAwarenessKit';
-import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
-import { getDialogMaterial, getLightMaterial, HAIRLINE_BORDER } from '../utils/UiEffects';
+import { display, LengthMetrics, uiMaterial } from '@kit.ArkUI';
+import { getDialogMaterial } from '../utils/UiEffects';
 import { ErrorCenter } from '../common/ErrorCenter';
-import {
-  FavoriteFolderDialog,
-  FavoriteFolderManageDialog,
-  loadLatestFavoriteFolders,
-  normalizeFavoriteFolders
-} from '../components/FavoriteFolderDialog';
-import { HttpClient } from '../network/HttpClient';
 import { ApiService } from '../network/ApiService';
 import { AlbumViewModel } from '../models/Album';
-import {
-  ComicAlbum,
-  COMMENT_MODE_ALL,
-  COMMENT_MODE_CHAT,
-  COMMENT_MODE_MANHUA,
-  COMMENT_MODE_NAME_MAP,
-  CommentInfo,
-  parseCommentRaw
-} from '../models/ComicAlbum';
-import { CommentInfoRaw, CommentPageData, FavoriteFolderItem } from '../models/dto/ApiDto';
 import { CacheManager } from '../services/CacheManager';
 import { DataPolicy, DataRepository } from '../repository/DataRepository';
-import { AlbumPage, CommentPageSnapshot, FORUM_OWNER_ID } from '../repository/ResourceProvider';
+import { AlbumPage } from '../repository/ResourceProvider';
 import { DataResource } from '../repository/Resource';
-import { CATEGORY_ALL, ORDER_BY_LATEST, PAGE_SIZE_FAVORITE, } from '../common/Constants';
-import { hdsMaterial, HdsTabs, HdsTabsController } from '@kit.UIDesignKit';
-import { CommentItemComponent } from '../components/CommentItem';
-import { DeviceUtils } from 'common';
-import { AccountManager, ActiveCredentials } from '../services/AccountManager';
-import { CleanupRule, ComicLibrary } from '../services/ComicLibrary';
-import { JmAlbumCard } from '../components/JmAlbumCard';
+import { CATEGORY_ALL, ORDER_BY_LATEST } from '../common/Constants';
 import { CoverInfoView } from '../components/CoverInfoView';
-import { PagedGridList } from '../components/PagedGridList';
 import { AlbumList, AlbumListVariant } from '../components/AlbumList';
 import { navPush } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
@@ -468,25 +442,25 @@ export struct CategoryView {
   @Builder
   PopularTagsBlock() {
     Column() {
-      Row({ space: 12 }) {
+      Row({ space: 10 }) {
         Text($r('app.string.comic_popular_tags'))
-          .fontSize(18)
+          .fontSize(14)
           .fontColor($r('app.color.fg'))
-          .width(80)
+          .width(64)
 
         Scroll() {
-          Row({ space: 12 }) {
+          Row({ space: 10 }) {
             ForEach(this.hotTagList, (tag: string) => {
               Text(tag)
-                .fontSize(16)
+                .fontSize(13)
                 .fontColor($r('app.color.fg'))
                 .padding({
-                  left: 8,
-                  right: 8,
-                  top: 4,
-                  bottom: 4
+                  left: 6,
+                  right: 6,
+                  top: 3,
+                  bottom: 3
                 })
-                .borderRadius(6)
+                .borderRadius(5)
                 .backgroundColor($r('app.color.white_bbk'))
                 .border({ width: 1, color: $r('app.color.bk') })
                 .onClick(() => this.onTagClick(tag))
@@ -501,8 +475,8 @@ export struct CategoryView {
       .alignItems(VerticalAlign.Center)
     }
     .width('100%')
-    .padding(12)
-    .margin({ top: 8, bottom: 8 }) // 官方 my-2，与顶栏和我的收藏分开
+    .padding(10)
+    .margin({ top: 6, bottom: 6 }) // 官方 p-3 my-2（:root 12.8px → 9.6/6.4）
     .backgroundColor($r('app.color.default_bg'))
   }
 
@@ -512,7 +486,7 @@ export struct CategoryView {
     Column() {
       Row() {
         Text($r('app.string.comic_my_favorites'))
-          .fontSize(18)
+          .fontSize(14)
           .fontColor($r('app.color.fg'))
         Blank()
         SymbolGlyph(this.favoriteExpanded
@@ -531,18 +505,18 @@ export struct CategoryView {
               GridItem() {
                 Column({ space: 4 }) {
                   Text(`#${item.tag}`)
-                    .fontSize(16)
+                    .fontSize(13)
                     .fontColor($r('app.color.fg'))
                     .textAlign(TextAlign.Center)
-                    .width('100%')
-                    .padding(4)
-                    .borderRadius(6)
+                    .width(77)
+                    .padding(3)
+                    .borderRadius(5)
                     .backgroundColor($r('app.color.white_bbk'))
                     .border({ width: 1, color: $r('app.color.bk') })
                     .onClick(() => this.onTagClick(item.tag))
 
                   Text(item.updatedAt)
-                    .fontSize(14)
+                    .fontSize(11)
                     .fontColor($r('app.color.gy'))
                 }
                 .width('100%')
@@ -550,8 +524,9 @@ export struct CategoryView {
             }, (item: FavoriteTagItem) => item.tag)
           }
           .columnsTemplate('1fr 1fr 1fr 1fr')
-          .columnsGap(8)
-          .rowsGap(8)
+          .columnsGap(0)
+          .rowsGap(3)
+          .margin({ top: 6 })
           .width('100%')
         } else {
           Row() {
@@ -579,7 +554,7 @@ export struct CategoryView {
       .clip(true)
     }
     .width('100%')
-    .padding(16)
+    .padding(13)
     .backgroundColor($r('app.color.default_bg'))
   }
 
@@ -868,7 +843,7 @@ export struct CategoryView {
       return 0; // 官方无收藏标签时不占位
     }
     let rows: number = Math.ceil(this.favoriteTags.length / 4);
-    return rows * 60 + (rows - 1) * 8 + 8;
+    return rows * 46 + (rows - 1) * 3 + 6;
   }
 
   private syncFavoriteHeight(): void {

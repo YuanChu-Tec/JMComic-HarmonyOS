@@ -133,6 +133,26 @@
       "value": "#FFFFFF"
     },
     {
+      "name": "white_bk",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "lgy_tgy",
+      "value": "#9F9E9E"
+    },
+    {
+      "name": "fg_tgy",
+      "value": "#232323"
+    },
+    {
+      "name": "gy_og",
+      "value": "#757575"
+    },
+    {
+      "name": "gy_og_30",
+      "value": "#4C757575"
+    },
+    {
       "name": "white_90",
       "value": "#E6FFFFFF"
     },

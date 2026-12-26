@@ -41,3 +41,23 @@ export function navReplace(name: string, param?: Object | null): void {
 export function navPop(): void {
   getNavPathStack()?.pop();
 }
+
+/**
+ * 官方 sessionStorage.relatedQuery：从详情页点「我推荐这本书」或相关推荐进入另一详情时，
+ * 记录来源漫画 ID，供返回时回到来源详情页；到达来源页后清除。
+ */
+const RELATED_QUERY_KEY: string = 'relatedQuery';
+
+export function setRelatedQuery(albumId: string): void {
+  if ((parseInt(albumId) || 0) > 0) {
+    AppStorage.setOrCreate(RELATED_QUERY_KEY, albumId);
+  }
+}
+
+export function getRelatedQuery(): string {
+  return AppStorage.get<string>(RELATED_QUERY_KEY) ?? '';
+}
+
+export function clearRelatedQuery(): void {
+  AppStorage.delete(RELATED_QUERY_KEY);
+}

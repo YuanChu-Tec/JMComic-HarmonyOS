@@ -4,21 +4,22 @@ import { ApiService } from '../network/ApiService';
 import { ChapterDownloadInfo, DownloadService } from '../services/DownloadService';
 import { CacheManager } from '../services/CacheManager';
 import { MemoryCache } from '../services/MemoryCache';
-import { AlbumViewModel, PhotoViewModel } from '../models/Album';
+import { PhotoViewModel } from '../models/Album';
 import { ComicAlbum, CommentInfo, detailFromAlbum } from '../models/ComicAlbum';
 import { AlbumDao } from '../storage/AlbumDao';
 import {
-  CategoryBean,
-  FavoriteAlbumItem,
-  FavoriteFolderItem,
-  JmAlbumDetail,
-  JmAlbumSeries,
-  JmPhotoInfo,
-  JmRelatedWork,
-  JmTagInfo,
+  FavoriteAlbumItem, FavoriteFolderItem, JmAlbumDetail, JmRelatedWork
 } from '../models/dto/ApiDto';
-import { navPop, navPush } from '../common/NavHelper';
-import { AlbumDetailParams, CommentPageParams, ImageViewerParams, SearchPageParams } from '../common/RouteParams';
+import {
+  clearRelatedQuery,
+  getNavPathStack,
+  getRelatedQuery,
+  navPop,
+  navPush,
+  navReplace,
+  setRelatedQuery
+} from '../common/NavHelper';
+import { AlbumDetailParams, ImageViewerParams, SearchPageParams } from '../common/RouteParams';
 import {
   FavoriteFolderDialog,
   loadLatestFavoriteFolders,
@@ -117,19 +118,9 @@ struct AlbumDetailPage {
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
 
-  // NavDestination 标准入口：参数与数据加载移入 onReady（原 router.getParams 时代在 aboutToAppear）
-  private async onPageReady(ctx: NavDestinationContext): Promise<void> {
-    let params = ctx.pathInfo.param as AlbumDetailParams | null;
-    if (params) {
-      this.albumId = params.albumId;
-      this.albumName = params.albumName || '详情';
-    }
-    this.cacheManager = await CacheManager.getInstance();
-    this.loadDetail();
-  }
-
   // 每次页面显示（含子页 pop 返回）时重新校验收藏/已读状态，经 .onShown 绑定
   onPageShow(): void {
+    this.syncRelatedQuery();
     // 每次页面显示时重新校验收藏状态和已读状态
     if (this.isLoggedIn && this.album) {
       this.verifyFavorited();
@@ -137,6 +128,303 @@ struct AlbumDetailPage {
     if (this.chapters.length > 0) {
       this.loadReadStatus();
     }
+  }
+
+  /** 官方漫画介绍页（V 组件） */
+  @Builder
+  IntroPage() {
+    Column() {
+      // ── 官方 V 组件：统计操作行 + JM 信息区 ──
+      Row() {
+        // 喜欢
+        Row({ space: 4 }) {
+          SymbolGlyph(this.likedIds.includes(this.albumId) || this.album!.liked
+            ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
+            .fontSize(20)
+            .fontColor([this.likedIds.includes(this.albumId) || this.album!.liked
+              ? $r('app.color.og') : $r('app.color.gy')])
+          Text(`${this.album!.likes} ${this.resourceText($r('app.string.detail_like'))}`)
+            .fontSize(13)
+            .fontColor($r('app.color.gy'))
+        }
+        .onClick(() => this.onToggleLike())
+
+        // 评论 → 切到评论页签
+        Row({ space: 4 }) {
+          SymbolGlyph($r('sys.symbol.ellipsis_message'))
+            .fontSize(20)
+            .fontColor([$r('app.color.gy')])
+          Text(`${this.album!.comment_total || 0} ${this.resourceText($r('app.string.detail_comments'))}`)
+            .fontSize(13)
+            .fontColor($r('app.color.gy'))
+        }
+        .onClick(() => {
+          this.activeTab = 2;
+        })
+
+        // 观看
+        Row({ space: 4 }) {
+          SymbolGlyph($r('sys.symbol.eye'))
+            .fontSize(20)
+            .fontColor([$r('app.color.gy')])
+          Text(`${this.album!.total_views} ${this.resourceText($r('app.string.detail_watch'))}`)
+            .fontSize(13)
+            .fontColor($r('app.color.gy'))
+        }
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.SpaceAround)
+      .alignItems(VerticalAlign.Center)
+      .padding({ top: 8, bottom: 12 })
+      .border({ width: { bottom: 1 }, color: $r('app.color.gray_300') })
+
+      // 第二行：收藏 / 下载
+      Row() {
+        Column({ space: 4 }) {
+          SymbolGlyph($r('sys.symbol.bookmark'))
+            .fontSize(22)
+            .fontColor([this.isFavorited ? $r('app.color.og') : $r('app.color.gy')])
+          Text($r('app.string.detail_favorites'))
+            .fontSize(13)
+            .fontColor($r('app.color.gy'))
+        }
+        .alignItems(HorizontalAlign.Center)
+        .enabled(!this.favLoading)
+        .onClick(() => this.onToggleFavorite())
+
+        Column({ space: 4 }) {
+          SymbolGlyph($r('sys.symbol.arrow_down_circle'))
+            .fontSize(22)
+            .fontColor([$r('app.color.gy')])
+          Text($r('app.string.detail_download'))
+            .fontSize(13)
+            .fontColor($r('app.color.gy'))
+        }
+        .alignItems(HorizontalAlign.Center)
+        .onClick(() => this.onDownload())
+
+        // 官方 ve = trackList.includes(id)：仅已追踪时显示橙色通知按钮
+        if (this.isTracked) {
+          Column({ space: 4 }) {
+            SymbolGlyph($r('sys.symbol.bell_fill'))
+              .fontSize(22)
+              .fontColor([$r('app.color.og')])
+            Text($r('app.string.detail_notification'))
+              .fontSize(13)
+              .fontColor($r('app.color.gy'))
+          }
+          .alignItems(HorizontalAlign.Center)
+          .onClick(() => this.onToggleTrack())
+        }
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.SpaceAround)
+      .alignItems(VerticalAlign.Center)
+      .padding({ top: 12, bottom: 12 })
+
+      // 禁漫车 / JM{id}（可复制）/ 总页数
+      Text($r('app.string.detail_forbidden_comics'))
+        .fontSize(14)
+        .fontColor($r('app.color.fg'))
+        .margin({ bottom: 16 })
+      Text(`JM${this.album!.id}`)
+        .fontSize(13)
+        .fontColor($r('app.color.gy'))
+        .onClick(() => this.onCopyJmId())
+      Text(`${this.resourceText($r('app.string.detail_page_count'))}：${this.formatPageCount(this.album!.total_photos)}`)
+        .fontSize(13)
+        .fontColor($r('app.color.gy'))
+        .margin({ top: 16, bottom: 16 })
+
+      // 官方：detail.description + description.split(/(\r\n\r\n\r\n)/) 全文段落
+      Text($r('app.string.detail_description'))
+        .fontSize(14)
+        .fontColor($r('app.color.fg'))
+        .width('100%')
+        .margin({ top: 16, bottom: 16 })
+
+      if (this.album!.description && this.album!.description.length > 0) {
+        Column() {
+          ForEach(this.album!.description.split(/(\r\n\r\n\r\n)/), (part: string) => {
+            Text(part)
+              .fontSize(13)
+              .fontColor($r('app.color.gy'))
+              .lineHeight(20)
+              .width('100%')
+          }, (part: string, idx: number) => `${idx}_${part.length}`)
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+      }
+
+      // 官方标签：#tag，默认 8 个，超出展开/收起
+      if (this.album!.tags && this.album!.tags.length > 0) {
+        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+          ForEach(this.showAllTags ? this.album!.tags : this.album!.tags.slice(0, 8), (tag: string) => {
+            Text(`#${tag}`)
+              .fontSize(13)
+              .fontColor($r('app.color.gy'))
+              .padding({
+                left: 6,
+                right: 6,
+                top: 4,
+                bottom: 4
+              })
+              .borderRadius(4)
+              .border({ width: 1, color: $r('app.color.gy') })
+              .margin({
+                left: 4,
+                right: 4,
+                top: 4,
+                bottom: 4
+              })
+              .onClick(() => {
+                if (tag) {
+                  navPush('SearchPage', { keyword: tag } as SearchPageParams);
+                }
+              })
+          }, (tag: string) => tag)
+
+          if (this.album!.tags.length > 8) {
+            Text(this.resourceText(this.showAllTags
+              ? $r('app.string.detail_show_less') : $r('app.string.detail_show_all')))
+              .fontSize(13)
+              .fontColor($r('app.color.og'))
+              .padding({
+                left: 6,
+                right: 6,
+                top: 4,
+                bottom: 4
+              })
+              .borderRadius(4)
+              .border({ width: 1, color: $r('app.color.og') })
+              .margin({
+                left: 4,
+                right: 4,
+                top: 4,
+                bottom: 4
+              })
+              .onClick(() => {
+                this.showAllTags = !this.showAllTags;
+              })
+          }
+
+          // 官方标签末尾 HelpOutline（text-og text-3xl mx-3）→ 收藏帮助弹窗
+          SymbolGlyph($r('sys.symbol.questionmark_circle'))
+            .fontSize(24)
+            .fontColor([$r('app.color.og')])
+            .margin({ left: 12, right: 12 })
+            .onClick(() => this.openDetailHelpDialog())
+        }
+        .width('100%')
+        .margin({ top: 16 })
+      }
+
+      // 官方：作者 / 登场人物 / 作品，均为 #chip 形式
+      this.ChipSection($r('app.string.detail_author'), this.parseAuthorList(this.album?.author ?? ''))
+      this.ChipSection($r('app.string.detail_actors'), this.album?.actors ?? [])
+      this.ChipSection($r('app.string.detail_works'), this.album?.works ?? [])
+      // 官方：更多相关作品白底卡片 + 横向 128×171 封面（slidesPerView 3）
+      if (this.album!.related_list && this.album!.related_list.length > 0) {
+        Column() {
+          Text($r('app.string.detail_more_related'))
+            .fontSize(14)
+            .fontColor($r('app.color.fg'))
+            .width('100%')
+            .margin({ bottom: 8 })
+
+          List() {
+            ForEach(this.album!.related_list, (work: JmRelatedWork) => {
+              ListItem() {
+                Column() {
+                  Stack({ alignContent: Alignment.TopStart }) {
+                    Stack({ alignContent: Alignment.BottomStart }) {
+                      Image(this.apiService.coverSource(work.id, '', work.image))
+                        .width('100%')
+                        .height(171)
+                        .objectFit(ImageFit.Cover)
+                        .borderRadius(6)
+                        .backgroundColor($r('app.color.page_alt'))
+                        .onClick(() => {
+                          // 官方 7890：相关推荐封面点击同样记录 relatedQuery
+                          setRelatedQuery(String(this.albumId));
+                          navPush('AlbumDetailPage',
+                            { albumId: work.id, albumName: work.name } as AlbumDetailParams);
+                        })
+
+                      Stack() {
+                        Image($r('app.media.cover_favorite'))
+                          .width(24)
+                          .height(24)
+                          .fillColor(this.relatedLikedIds.includes(work.id)
+                            ? $r('app.color.red_600') : $r('app.color.og'))
+                      }
+                      .padding(2)
+                      .borderRadius(2)
+                      .backgroundColor($r('app.color.cover_action_bg'))
+                      .margin({ left: 8, bottom: 8 })
+                      .onClick(() => this.toggleLike(work.id))
+                    }
+                    .width('100%')
+                    .height(171)
+                    .hitTestBehavior(HitTestMode.Transparent)
+
+                    Stack({ alignContent: Alignment.BottomEnd }) {
+                      Column() {
+                        SymbolGlyph(this.relatedFavoritedIds.includes(work.id)
+                          ? $r('sys.symbol.bookmark_fill') : $r('sys.symbol.bookmark'))
+                          .fontSize(24)
+                          .fontColor([this.relatedFavoritedIds.includes(work.id)
+                            ? $r('app.color.og') : $r('app.color.on_og')])
+                      }
+                      .padding(2)
+                      .borderRadius(2)
+                      .backgroundColor($r('app.color.cover_action_bg'))
+                      .margin({ right: 8, bottom: 8 })
+                      .onClick(() => this.onToggleRelatedMark(work))
+                    }
+                    .width('100%')
+                    .height(171)
+                    .hitTestBehavior(HitTestMode.Transparent)
+                  }
+                  .width('100%')
+                  .height(171)
+
+                  Text(work.name)
+                    .fontSize(13)
+                    .fontColor($r('app.color.fg'))
+                    .width('100%')
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .margin({ top: 4 })
+                  Text(work.author)
+                    .fontSize(11)
+                    .fontColor($r('app.color.gy'))
+                    .width('100%')
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .width('100%')
+                .padding(4)
+                .alignItems(HorizontalAlign.Start)
+              }
+              .width('33.33%')
+            }, (work: JmRelatedWork) => `${work.id}`)
+          }
+          .listDirection(Axis.Horizontal)
+          .scrollBar(BarState.Off)
+          .width('100%')
+        }
+        .width('100%')
+        .padding(12)
+        .margin({ top: 16 })
+        .backgroundColor($r('app.color.white_bbk'))
+        .alignItems(HorizontalAlign.Start)
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .alignItems(HorizontalAlign.Start)
   }
 
   /** 官方标签后的 HelpOutline 弹窗（detail_help，含 /images/help_cover.webp） */
@@ -455,298 +743,98 @@ struct AlbumDetailPage {
     }
   }
 
-  /** 官方漫画介绍页（V 组件） */
+  /** 官方评论分页：遵守社区规范提示行 + 开启新话题行 + CommentItemComponent + PagedGridList */
   @Builder
-  IntroPage() {
+  CommentsPage() {
     Column() {
-      // ── 官方 V 组件：统计操作行 + JM 信息区 ──
+      // 官方：bg-white flex justify-center text-bbk py-4，
+      // 按官方 [0,3) / [3,9) / [9,30) 切片 common_q.communityGuidelines，中间橙色加粗可点
+      // 官方 :root font-size:.8rem = 12.8px，提示行无左右 padding
       Row() {
-        // 喜欢
-        Row({ space: 4 }) {
-          SymbolGlyph(this.likedIds.includes(this.albumId) || this.album!.liked
-            ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
-            .fontSize(20)
-            .fontColor([this.likedIds.includes(this.albumId) || this.album!.liked
-              ? $r('app.color.og') : $r('app.color.gy')])
-          Text(`${this.album!.likes} ${this.resourceText($r('app.string.detail_like'))}`)
-            .fontSize(13)
-            .fontColor($r('app.color.gy'))
-        }
-        .onClick(() => this.onToggleLike())
+        Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(0, 3))
+          .fontSize(13)
+          .fontColor($r('app.color.fg'))
+        Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(3, 9))
+          .fontSize(13)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.og'))
+          .margin({ left: 2 })
+          .onClick(() => this.openCommunityRulesDialog())
+        Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(9, 30))
+          .fontSize(13)
+          .fontColor($r('app.color.fg'))
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .padding({ top: 16, bottom: 16 })
+      .backgroundColor($r('app.color.white_bbk'))
 
-        // 评论 → 切到评论页签
-        Row({ space: 4 }) {
-          SymbolGlyph($r('sys.symbol.ellipsis_message'))
-            .fontSize(20)
-            .fontColor([$r('app.color.gy')])
-          Text(`${this.album!.comment_total || 0} ${this.resourceText($r('app.string.detail_comments'))}`)
+      // 官方中心话题输入行：sticky bottom-0 bg-bbk h-20，输入框无浅色背景（浏览器默认白）+ dark:bg-bk
+      Row() {
+        Row() {
+          Text($r('app.string.forum_start_new_topic'))
             .fontSize(13)
-            .fontColor($r('app.color.gy'))
+            .fontColor($r('app.color.lgy'))
         }
+        .width('83.3%')
+        .height(32)
+        .backgroundColor($r('app.color.white_bk'))
+        .borderRadius(4)
+        .padding({ left: 8, right: 8 })
         .onClick(() => {
-          this.activeTab = 2;
+          this.showNewTopicSheet = true;
         })
 
-        // 观看
-        Row({ space: 4 }) {
-          SymbolGlyph($r('sys.symbol.eye'))
-            .fontSize(20)
-            .fontColor([$r('app.color.gy')])
-          Text(`${this.album!.total_views} ${this.resourceText($r('app.string.detail_watch'))}`)
-            .fontSize(13)
-            .fontColor($r('app.color.gy'))
+        Button() {
+          SymbolGlyph($r('sys.symbol.paperplane_fill'))
+            .fontSize(18)
+            .fontColor([$r('app.color.on_og')])
+            .rotate({ angle: 90 })
         }
+        .width(34)
+        .height(34)
+        .borderRadius(17)
+        .backgroundColor($r('app.color.og'))
+        .margin({ left: 8 })
+        .onClick(() => {
+          this.showNewTopicSheet = true;
+        })
       }
       .width('100%')
-      .justifyContent(FlexAlign.SpaceAround)
-      .alignItems(VerticalAlign.Center)
-      .padding({ top: 8, bottom: 12 })
-      .border({ width: { bottom: 1 }, color: $r('app.color.gray_300') })
+      .height(64)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor($r('app.color.bbk'))
 
-      // 第二行：收藏 / 下载
-      Row() {
-        Column({ space: 4 }) {
-          SymbolGlyph($r('sys.symbol.bookmark'))
-            .fontSize(22)
-            .fontColor([this.isFavorited ? $r('app.color.og') : $r('app.color.gy')])
-          Text($r('app.string.detail_favorites'))
-            .fontSize(13)
-            .fontColor($r('app.color.gy'))
+      PagedGridList({
+        itemCount: this.commentCount,
+        dataVersion: this.commentDataVersion,
+        columnsTemplate: '1fr',
+        rowsGap: 0,
+        contentLeft: 0,
+        contentRight: 0,
+        contentTop: 0,
+        contentBottom: 0,
+        scrollMode: true,
+        useOwnScroll: false,
+        loadMoreLocked: this.commentLoading,
+        loadMoreTrigger: this.commentLoadMoreTrigger,
+        scrollAtEnd: this.commentScrollAtEnd,
+        itemBuilder: (index: number) => {
+          this.CommentItemView(index)
+        },
+        emptyBuilder: () => {
+          this.CommentEmpty()
+        },
+        footerBuilder: () => {
+          this.CommentFooter()
+        },
+        keyBuilder: (index: number) => this.comments[index]?.id ?? `${index}`,
+        onLoadMore: () => {
+          this.loadMoreComments();
         }
-        .alignItems(HorizontalAlign.Center)
-        .enabled(!this.favLoading)
-        .onClick(() => this.onToggleFavorite())
-
-        Column({ space: 4 }) {
-          SymbolGlyph($r('sys.symbol.arrow_down_circle'))
-            .fontSize(22)
-            .fontColor([$r('app.color.gy')])
-          Text($r('app.string.detail_download'))
-            .fontSize(13)
-            .fontColor($r('app.color.gy'))
-        }
-        .alignItems(HorizontalAlign.Center)
-        .onClick(() => this.onDownload())
-
-        // 官方 ve = trackList.includes(id)：仅已追踪时显示橙色通知按钮
-        if (this.isTracked) {
-          Column({ space: 4 }) {
-            SymbolGlyph($r('sys.symbol.bell_fill'))
-              .fontSize(22)
-              .fontColor([$r('app.color.og')])
-            Text($r('app.string.detail_notification'))
-              .fontSize(13)
-              .fontColor($r('app.color.gy'))
-          }
-          .alignItems(HorizontalAlign.Center)
-          .onClick(() => this.onToggleTrack())
-        }
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.SpaceAround)
-      .alignItems(VerticalAlign.Center)
-      .padding({ top: 12, bottom: 12 })
-
-      // 禁漫车 / JM{id}（可复制）/ 总页数
-      Text($r('app.string.detail_forbidden_comics'))
-        .fontSize(14)
-        .fontColor($r('app.color.fg'))
-        .margin({ bottom: 16 })
-      Text(`JM${this.album!.id}`)
-        .fontSize(13)
-        .fontColor($r('app.color.gy'))
-        .onClick(() => this.onCopyJmId())
-      Text(`${this.resourceText($r('app.string.detail_page_count'))}：${this.formatPageCount(this.album!.total_photos)}`)
-        .fontSize(13)
-        .fontColor($r('app.color.gy'))
-        .margin({ top: 16, bottom: 16 })
-
-      // 官方：detail.description + description.split(/(\r\n\r\n\r\n)/) 全文段落
-      Text($r('app.string.detail_description'))
-        .fontSize(14)
-        .fontColor($r('app.color.fg'))
-        .width('100%')
-        .margin({ top: 16, bottom: 16 })
-
-      if (this.album!.description && this.album!.description.length > 0) {
-        Column() {
-          ForEach(this.album!.description.split(/(\r\n\r\n\r\n)/), (part: string) => {
-            Text(part)
-              .fontSize(13)
-              .fontColor($r('app.color.gy'))
-              .lineHeight(20)
-              .width('100%')
-          }, (part: string, idx: number) => `${idx}_${part.length}`)
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-      }
-
-      // 官方标签：#tag，默认 8 个，超出展开/收起
-      if (this.album!.tags && this.album!.tags.length > 0) {
-        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-          ForEach(this.showAllTags ? this.album!.tags : this.album!.tags.slice(0, 8), (tag: string) => {
-            Text(`#${tag}`)
-              .fontSize(13)
-              .fontColor($r('app.color.gy'))
-              .padding({
-                left: 6,
-                right: 6,
-                top: 4,
-                bottom: 4
-              })
-              .borderRadius(4)
-              .border({ width: 1, color: $r('app.color.gy') })
-              .margin({
-                left: 4,
-                right: 4,
-                top: 4,
-                bottom: 4
-              })
-              .onClick(() => {
-                if (tag) {
-                  navPush('SearchPage', { keyword: tag } as SearchPageParams);
-                }
-              })
-          }, (tag: string) => tag)
-
-          if (this.album!.tags.length > 8) {
-            Text(this.resourceText(this.showAllTags
-              ? $r('app.string.detail_show_less') : $r('app.string.detail_show_all')))
-              .fontSize(13)
-              .fontColor($r('app.color.og'))
-              .padding({
-                left: 6,
-                right: 6,
-                top: 4,
-                bottom: 4
-              })
-              .borderRadius(4)
-              .border({ width: 1, color: $r('app.color.og') })
-              .margin({
-                left: 4,
-                right: 4,
-                top: 4,
-                bottom: 4
-              })
-              .onClick(() => {
-                this.showAllTags = !this.showAllTags;
-              })
-          }
-
-          // 官方标签末尾 HelpOutline（text-og text-3xl mx-3）→ 收藏帮助弹窗
-          SymbolGlyph($r('sys.symbol.questionmark_circle'))
-            .fontSize(24)
-            .fontColor([$r('app.color.og')])
-            .margin({ left: 12, right: 12 })
-            .onClick(() => this.openDetailHelpDialog())
-        }
-        .width('100%')
-        .margin({ top: 16 })
-      }
-
-      // 官方：作者 / 登场人物 / 作品，均为 #chip 形式
-      this.ChipSection($r('app.string.detail_author'), this.parseAuthorList(this.album?.author ?? ''))
-      this.ChipSection($r('app.string.detail_actors'), this.album?.actors ?? [])
-      this.ChipSection($r('app.string.detail_works'), this.album?.works ?? [])
-      // 官方：更多相关作品白底卡片 + 横向 128×171 封面（slidesPerView 3）
-      if (this.album!.related_list && this.album!.related_list.length > 0) {
-        Column() {
-          Text($r('app.string.detail_more_related'))
-            .fontSize(14)
-            .fontColor($r('app.color.fg'))
-            .width('100%')
-            .margin({ bottom: 8 })
-
-          List() {
-            ForEach(this.album!.related_list, (work: JmRelatedWork) => {
-              ListItem() {
-                Column() {
-                  Stack({ alignContent: Alignment.TopStart }) {
-                    Stack({ alignContent: Alignment.BottomStart }) {
-                      Image(this.apiService.coverSource(work.id, '', work.image))
-                        .width('100%')
-                        .height(171)
-                        .objectFit(ImageFit.Cover)
-                        .borderRadius(6)
-                        .backgroundColor($r('app.color.page_alt'))
-                        .onClick(() => {
-                          navPush('AlbumDetailPage',
-                            { albumId: work.id, albumName: work.name } as AlbumDetailParams);
-                        })
-
-                      Stack() {
-                        Image($r('app.media.cover_favorite'))
-                          .width(24)
-                          .height(24)
-                          .fillColor(this.relatedLikedIds.includes(work.id)
-                            ? $r('app.color.red_600') : $r('app.color.og'))
-                      }
-                      .padding(2)
-                      .borderRadius(2)
-                      .backgroundColor($r('app.color.cover_action_bg'))
-                      .margin({ left: 8, bottom: 8 })
-                      .onClick(() => this.toggleLike(work.id))
-                    }
-                    .width('100%')
-                    .height(171)
-                    .hitTestBehavior(HitTestMode.Transparent)
-
-                    Stack({ alignContent: Alignment.BottomEnd }) {
-                      Column() {
-                        SymbolGlyph(this.relatedFavoritedIds.includes(work.id)
-                          ? $r('sys.symbol.bookmark_fill') : $r('sys.symbol.bookmark'))
-                          .fontSize(24)
-                          .fontColor([this.relatedFavoritedIds.includes(work.id)
-                            ? $r('app.color.og') : $r('app.color.on_og')])
-                      }
-                      .padding(2)
-                      .borderRadius(2)
-                      .backgroundColor($r('app.color.cover_action_bg'))
-                      .margin({ right: 8, bottom: 8 })
-                      .onClick(() => this.onToggleRelatedMark(work))
-                    }
-                    .width('100%')
-                    .height(171)
-                    .hitTestBehavior(HitTestMode.Transparent)
-                  }
-                  .width('100%')
-                  .height(171)
-
-                  Text(work.name)
-                    .fontSize(13)
-                    .fontColor($r('app.color.fg'))
-                    .width('100%')
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .margin({ top: 4 })
-                  Text(work.author)
-                    .fontSize(11)
-                    .fontColor($r('app.color.gy'))
-                    .width('100%')
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                }
-                .width('100%')
-                .padding(4)
-                .alignItems(HorizontalAlign.Start)
-              }
-              .width('33.33%')
-            }, (work: JmRelatedWork) => `${work.id}`)
-          }
-          .listDirection(Axis.Horizontal)
-          .scrollBar(BarState.Off)
-          .width('100%')
-        }
-        .width('100%')
-        .padding(12)
-        .margin({ top: 16 })
-        .backgroundColor($r('app.color.white_bbk'))
-        .alignItems(HorizontalAlign.Start)
-      }
+      })
     }
     .width('100%')
-    .padding(12)
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -914,99 +1002,21 @@ struct AlbumDetailPage {
     }
   }
 
-  /** 官方评论分页：遵守社区规范提示行 + 开启新话题行 + CommentItemComponent + PagedGridList */
-  @Builder
-  CommentsPage() {
-    Column() {
-      // 官方：bg-white flex justify-center text-bbk py-4，
-      // 按官方 [0,3) / [3,9) / [9,30) 切片 common_q.communityGuidelines，中间橙色加粗可点
-      // 官方 :root font-size:.8rem = 12.8px，提示行无左右 padding
-      Row() {
-        Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(0, 3))
-          .fontSize(13)
-          .fontColor($r('app.color.fg'))
-        Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(3, 9))
-          .fontSize(13)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.og'))
-          .margin({ left: 2 })
-          .onClick(() => this.openCommunityRulesDialog())
-        Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(9, 30))
-          .fontSize(13)
-          .fontColor($r('app.color.fg'))
+  onBack(): void {
+    let related = getRelatedQuery();
+    if (related.length > 0 && related !== String(this.albumId)) {
+      let targetId = parseInt(related) || 0;
+      if (targetId > 0) {
+        if (this.hasRelatedInStack(targetId)) {
+          navPop();
+        } else {
+          clearRelatedQuery();
+          navReplace('AlbumDetailPage', { albumId: targetId, albumName: '' } as AlbumDetailParams);
+        }
+        return;
       }
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-      .padding({ top: 16, bottom: 16 })
-      .backgroundColor($r('app.color.white_bbk'))
-
-      // 官方中心话题输入行：sticky bottom-0 bg-bbk h-20，点击打开多行新话题弹窗
-      Row() {
-        Row() {
-          Text($r('app.string.forum_start_new_topic'))
-            .fontSize(13)
-            .fontColor($r('app.color.lgy'))
-        }
-        .width('83.3%')
-        .height(32)
-        .backgroundColor($r('app.color.bk'))
-        .borderRadius(4)
-        .padding({ left: 8, right: 8 })
-        .onClick(() => {
-          this.showNewTopicSheet = true;
-        })
-
-        Button() {
-          SymbolGlyph($r('sys.symbol.paperplane_fill'))
-            .fontSize(18)
-            .fontColor([$r('app.color.on_og')])
-            .rotate({ angle: 90 })
-        }
-        .width(34)
-        .height(34)
-        .borderRadius(17)
-        .backgroundColor($r('app.color.og'))
-        .margin({ left: 8 })
-        .onClick(() => {
-          this.showNewTopicSheet = true;
-        })
-      }
-      .width('100%')
-      .height(64)
-      .justifyContent(FlexAlign.Center)
-      .backgroundColor($r('app.color.bbk'))
-
-      PagedGridList({
-        itemCount: this.commentCount,
-        dataVersion: this.commentDataVersion,
-        columnsTemplate: '1fr',
-        rowsGap: 0,
-        contentLeft: 0,
-        contentRight: 0,
-        contentTop: 0,
-        contentBottom: 0,
-        scrollMode: true,
-        useOwnScroll: false,
-        loadMoreLocked: this.commentLoading,
-        loadMoreTrigger: this.commentLoadMoreTrigger,
-        scrollAtEnd: this.commentScrollAtEnd,
-        itemBuilder: (index: number) => {
-          this.CommentItemView(index)
-        },
-        emptyBuilder: () => {
-          this.CommentEmpty()
-        },
-        footerBuilder: () => {
-          this.CommentFooter()
-        },
-        keyBuilder: (index: number) => this.comments[index]?.id ?? `${index}`,
-        onLoadMore: () => {
-          this.loadMoreComments();
-        }
-      })
     }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
+    navPop();
   }
 
   /** 加载中 / 失败态的简易返回栏 */
@@ -1699,8 +1709,40 @@ struct AlbumDetailPage {
     }
   }
 
-  onBack(): void {
-    navPop();
+  // NavDestination 标准入口：参数与数据加载移入 onReady（原 router.getParams 时代在 aboutToAppear）
+  private async onPageReady(ctx: NavDestinationContext): Promise<void> {
+    let params = ctx.pathInfo.param as AlbumDetailParams | null;
+    if (params) {
+      this.albumId = params.albumId;
+      this.albumName = params.albumName || '详情';
+    }
+    this.syncRelatedQuery();
+    this.cacheManager = await CacheManager.getInstance();
+    this.loadDetail();
+  }
+
+  /** 官方 Me === M && sessionStorage.removeItem("relatedQuery") */
+  private syncRelatedQuery(): void {
+    if (this.albumId > 0 && getRelatedQuery() === String(this.albumId)) {
+      clearRelatedQuery();
+    }
+  }
+
+  /** 来源详情页是否已在导航栈中（当前页之下） */
+  private hasRelatedInStack(albumId: number): boolean {
+    let stack = getNavPathStack();
+    if (!stack) {
+      return false;
+    }
+    let params: Array<AlbumDetailParams> =
+      stack.getParamByName('AlbumDetailPage') as Array<AlbumDetailParams>;
+    for (let i = 0; i < params.length - 1; i++) {
+      let p = params[i];
+      if (p && p.albumId === albumId) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Toast 统一走 ErrorCenter（全局 UIContext + 去重） */

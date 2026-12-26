@@ -1,5 +1,6 @@
 import { bundleManager } from '@kit.AbilityKit';
 import { HttpClient } from '../network/HttpClient';
+import { CacheManager } from './CacheManager';
 
 /**
  * 版本更新管理
@@ -35,8 +36,22 @@ interface GitHubRelease {
   name: string;
 }
 
+/** 版本检查缓存：成功时刷新版本号，命中限流时记录冷却截止时间 */
+interface VersionCheckCache {
+  version: string;
+  checkedAt: number;
+  rateLimitedUntil: number;
+}
+
 export class UpdateManager {
   private static instance: UpdateManager | null = null;
+  private static readonly CACHE_KEY: string = 'pref_latest_version_check';
+  /** 成功拉取后 6 小时内不重复请求 GitHub API */
+  private static readonly CACHE_TTL_MS: number = 6 * 60 * 60 * 1000;
+  /** 403 限流后 10 分钟内不再打 API，失败后 1 分钟冷却 */
+  private static readonly RATE_LIMIT_COOLDOWN_MS: number = 10 * 60 * 1000;
+  private static readonly FAIL_COOLDOWN_MS: number = 60 * 1000;
+  private rateLimited: boolean = false;
 
   static getInstance(): UpdateManager {
     if (UpdateManager.instance === null) {
@@ -57,8 +72,23 @@ export class UpdateManager {
     }
   }
 
-  /** 拉取最新版本号（已归一化），失败或格式非法返回空串 */
+  /** 最近一次拉取是否命中 GitHub API 限流（供页面区分提示） */
+  wasRateLimited(): boolean {
+    return this.rateLimited;
+  }
+
+  /** 拉取最新版本号（已归一化）；限流/失败时回退缓存，冷却期内不重复打 API */
   async fetchLatestVersion(): Promise<string> {
+    let cache = await this.loadCache();
+    let now = Date.now();
+    if (now < cache.rateLimitedUntil) {
+      this.rateLimited = true;
+      return cache.version;
+    }
+    if (cache.version.length > 0 && now - cache.checkedAt < UpdateManager.CACHE_TTL_MS) {
+      this.rateLimited = false;
+      return cache.version;
+    }
     try {
       let body = await HttpClient.getWithOptions(LATEST_RELEASE_API, {
         headers: { 'Accept': 'application/vnd.github+json' },
@@ -71,10 +101,49 @@ export class UpdateManager {
         maxLimit: 512 * 1024,
       });
       let data = JSON.parse(body) as GitHubRelease;
-      return this.normalizeVersion(data.tag_name || data.name || '');
+      let version = this.normalizeVersion(data.tag_name || data.name || '');
+      this.rateLimited = false;
+      await this.saveCache({ version: version, checkedAt: Date.now(), rateLimitedUntil: 0 });
+      return version;
     } catch (err) {
+      let raw = (err as Error).message || '';
+      let limited = raw.includes('403') || raw.toLowerCase().includes('rate limit');
+      this.rateLimited = limited;
       console.error('[UpdateManager] 获取最新版本失败: ' + JSON.stringify(err));
-      return '';
+      await this.saveCache({
+        version: cache.version,
+        checkedAt: cache.checkedAt,
+        rateLimitedUntil: Date.now() + (limited
+          ? UpdateManager.RATE_LIMIT_COOLDOWN_MS : UpdateManager.FAIL_COOLDOWN_MS)
+      });
+      return cache.version;
+    }
+  }
+
+  private async loadCache(): Promise<VersionCheckCache> {
+    try {
+      let cache = await CacheManager.getInstance();
+      let raw = cache.getStringPref(UpdateManager.CACHE_KEY, '');
+      if (raw.length > 0) {
+        let parsed = JSON.parse(raw) as VersionCheckCache;
+        return {
+          version: parsed.version || '',
+          checkedAt: Number(parsed.checkedAt) || 0,
+          rateLimitedUntil: Number(parsed.rateLimitedUntil) || 0
+        };
+      }
+    } catch (err) {
+      console.warn('[UpdateManager] 读取版本缓存失败: ' + JSON.stringify(err));
+    }
+    return { version: '', checkedAt: 0, rateLimitedUntil: 0 };
+  }
+
+  private async saveCache(cache: VersionCheckCache): Promise<void> {
+    try {
+      let manager = await CacheManager.getInstance();
+      manager.putStringPref(UpdateManager.CACHE_KEY, JSON.stringify(cache));
+    } catch (err) {
+      console.warn('[UpdateManager] 写入版本缓存失败: ' + JSON.stringify(err));
     }
   }
 

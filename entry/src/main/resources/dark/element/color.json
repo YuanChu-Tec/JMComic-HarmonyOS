@@ -25,6 +25,26 @@
       "value": "#232323"
     },
     {
+      "name": "white_bk",
+      "value": "#000000"
+    },
+    {
+      "name": "lgy_tgy",
+      "value": "#D1D1D1"
+    },
+    {
+      "name": "fg_tgy",
+      "value": "#D1D1D1"
+    },
+    {
+      "name": "gy_og",
+      "value": "#FF7B00"
+    },
+    {
+      "name": "gy_og_30",
+      "value": "#4CFF7B00"
+    },
+    {
       "name": "white_90",
       "value": "#D9232323"
     },
