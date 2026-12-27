@@ -56,9 +56,9 @@ export struct AlbumList {
   @Prop scrollAtEnd: boolean = false;
   /** 列表块背景色（默认透明，由调用方按页面对应键主动传入） */
   @Prop sectionBg?: Resource;
-  /** 逐项铺色相接，仅行间留 10vp 露出页面背景 */
+  /** 逐项铺色相接；官方 ComicList 每排固定 my-3 排间距，可见性由调用方外层背景决定 */
   @Prop columnsGap: number = 0;
-  @Prop rowsGap: number = 10;
+  private rowsGap: number = 10;
   @Prop contentLeft: number = 0;
   @Prop contentRight: number = 0;
   @Prop contentTop: number = 0;

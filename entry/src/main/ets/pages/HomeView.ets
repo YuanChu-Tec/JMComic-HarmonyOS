@@ -58,6 +58,8 @@ export struct HomeView {
   @State updatedIds: Set<number> = new Set<number>();
   /** Swiper 容器实测宽度，官方算法直接使用它 */
   @State swiperWidth: number = 0;
+  /** 官方 5169 ie：滚动超过 100px 时右下角两按钮切换为收起 + 随机漫画 */
+  @State homeScrolled: boolean = false;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   /** 全局列表模式：false 翻页，true 滑动 */
   @StorageProp('pref_list_scroll_mode') @Watch('onListModeChanged') listScrollMode: boolean = false;
@@ -103,7 +105,7 @@ export struct HomeView {
   private albumById: Map<number, JmAlbumInfo> = new Map<number, JmAlbumInfo>();
 
   @Builder
-  BannerCapsule(icon: Resource, label: ResourceStr, tint: ResourceColor) {
+  BannerCapsule(icon: Resource, label: ResourceStr, tint: ResourceColor, onTap: () => void) {
     Column() {
       Image(icon)
         .width(24)
@@ -116,6 +118,7 @@ export struct HomeView {
     }
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
+    .onClick(onTap)
   }
 
   /** 官方横滑区四角角标：更新（左上）、分类（右上）、点赞（左下）、收藏（右下） */
@@ -217,19 +220,19 @@ export struct HomeView {
       Row() {
         Row() {
           this.BannerCapsule($r('app.media.banner_latest_send'), $r('app.string.banner_latest'),
-            $r('app.color.orange_500'))
+            $r('app.color.orange_500'), () => this.jumpCategory('', 'mr'))
           this.BannerCapsule($r('app.media.banner_hot_whatshot'), $r('app.string.banner_hot_ranking'),
-            $r('app.color.red_500'))
+            $r('app.color.red_500'), () => this.jumpCategory('doujin', 'mv'))
           this.BannerCapsule($r('app.media.banner_hanman_aod'), $r('app.string.banner_hanman'),
-            $r('app.color.indigo_500'))
+            $r('app.color.indigo_500'), () => this.jumpCategory('hanman', 'mr'))
           this.BannerCapsule($r('app.media.banner_single_import_contacts'), $r('app.string.banner_single_book'),
-            $r('app.color.teal_500'))
+            $r('app.color.teal_500'), () => this.jumpCategory('single', 'mr'))
           this.BannerCapsule($r('app.media.banner_novel_auto_stories'), $r('app.string.novel_novel'),
-            $r('app.color.orange_600'))
+            $r('app.color.orange_600'), () => ErrorCenter.toast('小说功能未接入'))
           this.BannerCapsule($r('app.media.banner_game_videogame_asset'), $r('app.string.banner_games'),
-            $r('app.color.blue_500'))
+            $r('app.color.blue_500'), () => ErrorCenter.toast('游戏功能未接入'))
           this.BannerCapsule($r('app.media.banner_movie_videocam'), $r('app.string.banner_movies'),
-            $r('app.color.neutral_500'))
+            $r('app.color.neutral_500'), () => ErrorCenter.toast('影视功能未接入'))
           Column() {
             Image($r('app.media.banner_sponsor_coin'))
               .width(24)
@@ -241,9 +244,15 @@ export struct HomeView {
           }
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
+          .onClick(() => ErrorCenter.toast('赞助功能未接入'))
         }
         .width('92%')
-        .padding({ left: 4, right: 4, top: 8, bottom: 8 })
+        .padding({
+          left: 4,
+          right: 4,
+          top: 8,
+          bottom: 8
+        })
         .justifyContent(FlexAlign.SpaceAround)
         .alignItems(VerticalAlign.Center)
         .backgroundColor($r('app.color.white_bbk'))
@@ -271,144 +280,215 @@ export struct HomeView {
     .margin({ top: 12 })
   }
 
+  /** 官方 5169 ie：右下角两个圆形浮层按钮，按滚动位置切换两组 */
+  @Builder
+  FloatingButtons() {
+    if (this.homeScrolled) {
+      Column() {
+        Image($r('app.media.float_expand_less'))
+          .width(24)
+          .height(24)
+      }
+      .width(45)
+      .height(45)
+      .borderRadius(23)
+      .backgroundColor($r('app.color.nbk'))
+      .justifyContent(FlexAlign.Center)
+      .position({ right: 10, bottom: 230 })
+      .onClick(() => {
+        // 官方 ie：bs() = window.scrollTo({ top: 0, behavior: 'smooth' })
+        this.mainScroller.scrollTo({
+          xOffset: 0,
+          yOffset: 0,
+          animation: { duration: 300, curve: Curve.EaseInOut }
+        });
+      })
+
+      Column() {
+        Image($r('app.media.float_casino'))
+          .width(24)
+          .height(24)
+      }
+      .width(45)
+      .height(45)
+      .borderRadius(23)
+      .backgroundColor($r('app.color.nbk'))
+      .justifyContent(FlexAlign.Center)
+      .position({ right: 10, bottom: 179 })
+      .onClick(() => this.openRandomAlbum())
+    } else {
+      Column() {
+        Image($r('app.media.float_coffee'))
+          .width(24)
+          .height(24)
+      }
+      .width(45)
+      .height(45)
+      .borderRadius(23)
+      .backgroundColor($r('app.color.og'))
+      .justifyContent(FlexAlign.Center)
+      .position({ right: 10, bottom: 230 })
+      .onClick(() => ErrorCenter.toast('赞助功能未接入'))
+
+      Column() {
+        Image($r('app.media.top_icon_calendar'))
+          .width(24)
+          .height(24)
+      }
+      .width(45)
+      .height(45)
+      .borderRadius(23)
+      .backgroundColor($r('app.color.og'))
+      .justifyContent(FlexAlign.Center)
+      .position({ right: 10, bottom: 179 })
+      .onClick(() => ErrorCenter.toast('每日签到未接入'))
+    }
+  }
+
   build() {
-    Refresh({ refreshing: $$this.isRefreshing }) {
-      List({ scroller: this.mainScroller }) {
+    Stack() {
+      Refresh({ refreshing: $$this.isRefreshing }) {
+        List({ scroller: this.mainScroller }) {
           ListItem() {
             this.BannerCapsules()
           }
           .width('100%')
+
           ListItem() {
             Column() {
-          if (this.isLoading) {
-            Column() {
-              LoadingProgress()
-                .width(40)
-                .height(40)
-                .color($r('app.color.og'))
-              Text($r('app.string.comic_loading'))
-                .fontSize(14)
-                .fontColor($r('app.color.lgy'))
-                .margin({ top: 12 })
-            }
-            .width('100%')
-            .height(300)
-            .justifyContent(FlexAlign.Center)
-          } else if (this.loadFailed && this.sections.length === 0 && this.latestAlbums.length === 0) {
-            Column() {
-              Text($r('app.string.crash_title'))
-                .fontSize(16)
-                .fontColor($r('app.color.lgy'))
-              Button($r('app.string.crash_reload'))
-                .fontSize(14)
-                .fontColor($r('app.color.on_og'))
-                .backgroundColor($r('app.color.og'))
-                .borderRadius(18)
-                .padding({ left: 24, right: 24 })
-                .height(36)
-                .margin({ top: 16 })
-                .onClick(() => this.loadData())
-            }
-            .width('100%')
-            .height(300)
-            .justifyContent(FlexAlign.Center)
-          } else if (this.sections.length === 0 && this.latestAlbums.length === 0) {
-            Column() {
-              Text($r('app.string.movies_no_data'))
-                .fontSize(16)
-                .fontColor($r('app.color.lgy'))
-            }
-            .width('100%')
-            .height(300)
-            .justifyContent(FlexAlign.Center)
-          } else {
-            // ── 官方 mainList：推广分区按服务端顺序，Swiper 横滑（slidesPerView 3） ──
-            ForEach(this.sections, (section: PromoteSectionVM) => {
-              Column() {
-                Row() {
-                  Text(this.getSectionTitle(section))
+              if (this.isLoading) {
+                Column() {
+                  LoadingProgress()
+                    .width(40)
+                    .height(40)
+                    .color($r('app.color.og'))
+                  Text($r('app.string.comic_loading'))
                     .fontSize(14)
-                    .fontWeight(FontWeight.Normal)
-                    .lineHeight(20)
-                    .fontColor($r('app.color.fg'))
-                    .layoutWeight(1)
-
-                  Text($r('app.string.comic_see_more'))
-                    .fontSize(14)
-                    .lineHeight(20)
-                    .fontColor($r('app.color.og'))
-                    .onClick(() => this.onSectionMore(this.getSectionTitle(section),
-                      section.key, section.type, section.slug))
+                    .fontColor($r('app.color.lgy'))
+                    .margin({ top: 12 })
                 }
                 .width('100%')
-                .padding({
-                  left: 8,
-                  right: 8,
-                  top: 12,
-                  bottom: 8
-                })
+                .height(300)
+                .justifyContent(FlexAlign.Center)
+              } else if (this.loadFailed && this.sections.length === 0 && this.latestAlbums.length === 0) {
+                Column() {
+                  Text($r('app.string.crash_title'))
+                    .fontSize(16)
+                    .fontColor($r('app.color.lgy'))
+                  Button($r('app.string.crash_reload'))
+                    .fontSize(14)
+                    .fontColor($r('app.color.on_og'))
+                    .backgroundColor($r('app.color.og'))
+                    .borderRadius(18)
+                    .padding({ left: 24, right: 24 })
+                    .height(36)
+                    .margin({ top: 16 })
+                    .onClick(() => this.loadData())
+                }
+                .width('100%')
+                .height(300)
+                .justifyContent(FlexAlign.Center)
+              } else if (this.sections.length === 0 && this.latestAlbums.length === 0) {
+                Column() {
+                  Text($r('app.string.movies_no_data'))
+                    .fontSize(16)
+                    .fontColor($r('app.color.lgy'))
+                }
+                .width('100%')
+                .height(300)
+                .justifyContent(FlexAlign.Center)
+              } else {
+                // ── 官方 mainList：推广分区按服务端顺序，Swiper 横滑（slidesPerView 3） ──
+                ForEach(this.sections, (section: PromoteSectionVM) => {
+                  Column() {
+                    Row() {
+                      Text(this.getSectionTitle(section))
+                        .fontSize(14)
+                        .fontWeight(FontWeight.Normal)
+                        .lineHeight(20)
+                        .fontColor($r('app.color.fg'))
+                        .layoutWeight(1)
 
-                List() {
-                  ForEach(section.cards, (album: AlbumViewModel) => {
-                    ListItem() {
-                      this.SectionSwiperCard(album, section.key === '26')
+                      Text($r('app.string.comic_see_more'))
+                        .fontSize(14)
+                        .lineHeight(20)
+                        .fontColor($r('app.color.og'))
+                        .onClick(() => this.onSectionMore(this.getSectionTitle(section),
+                          section.key, section.type, section.slug))
                     }
-                    .width('33.33%')
-                  }, (album: AlbumViewModel) => `${album.id}`)
-                }
-                .listDirection(Axis.Horizontal)
-                .scrollBar(BarState.Off)
-                .width('100%')
-              }
-              .width('100%')
-              .backgroundColor($r('app.color.white_nbk'))
-              .margin({ top: 10 })
-            }, (section: PromoteSectionVM) => section.key)
+                    .width('100%')
+                    .padding({
+                      left: 8,
+                      right: 8,
+                      top: 12,
+                      bottom: 8
+                    })
 
-            if (this.latestAlbums.length > 0) {
-              AlbumList({
-                items: this.cardsOf(this.latestAlbums),
-                sectionBg: $r('app.color.white_nbk'),
-                variant: AlbumListVariant.Grid,
-                title: $r('app.string.comic_latest_uploads'),
-                dataVersion: this.latestDataVersion,
-                useOwnScroll: false,
-                scrollMode: this.listScrollMode,
-                currentPage: this.latestPage + 1,
-                totalPages: this.latestTotalPages,
-                loadMoreTrigger: this.homeLoadMoreTrigger,
-                loadMoreLocked: this.homeLoadMoreLocked,
-                scrollAtEnd: this.homeScrollAtEnd,
-                onLoadMore: () => {
-                  this.loadMoreLatest();
-                },
-                onPageChange: (page: number) => {
-                  this.goLatestPage(page);
-                },
-                onItemClick: (album: AlbumViewModel) => this.openAlbum(album),
-                showMark: true,
-                favoritedIds: Array.from(this.favoritedIds),
-                showLike: true,
-                likedIds: Array.from(this.likedIds),
-                updatedIds: Array.from(this.updatedIds),
-                onLikeClick: (album: AlbumViewModel) => this.handleLike(album),
-                onFavoriteClick: (album: AlbumViewModel) => this.handleFavorite(album)
-              })
-                .margin({ top: 10 })
-            }
-          }
+                    List() {
+                      ForEach(section.cards, (album: AlbumViewModel) => {
+                        ListItem() {
+                          this.SectionSwiperCard(album, section.key === '26')
+                        }
+                        .width('33.33%')
+                      }, (album: AlbumViewModel) => `${album.id}`)
+                    }
+                    .listDirection(Axis.Horizontal)
+                    .scrollBar(BarState.Off)
+                    .width('100%')
+                  }
+                  .width('100%')
+                  .backgroundColor($r('app.color.white_nbk'))
+                  .margin({ top: 10 })
+                }, (section: PromoteSectionVM) => section.key)
+
+                if (this.latestAlbums.length > 0) {
+                  AlbumList({
+                    items: this.cardsOf(this.latestAlbums),
+                    sectionBg: $r('app.color.white_nbk'),
+                    variant: AlbumListVariant.Grid,
+                    title: $r('app.string.comic_latest_uploads'),
+                    dataVersion: this.latestDataVersion,
+                    useOwnScroll: false,
+                    scrollMode: this.listScrollMode,
+                    currentPage: this.latestPage + 1,
+                    totalPages: this.latestTotalPages,
+                    loadMoreTrigger: this.homeLoadMoreTrigger,
+                    loadMoreLocked: this.homeLoadMoreLocked,
+                    scrollAtEnd: this.homeScrollAtEnd,
+                    onLoadMore: () => {
+                      this.loadMoreLatest();
+                    },
+                    onPageChange: (page: number) => {
+                      this.goLatestPage(page);
+                    },
+                    onItemClick: (album: AlbumViewModel) => this.openAlbum(album),
+                    showMark: true,
+                    favoritedIds: Array.from(this.favoritedIds),
+                    showLike: true,
+                    likedIds: Array.from(this.likedIds),
+                    updatedIds: Array.from(this.updatedIds),
+                    onLikeClick: (album: AlbumViewModel) => this.handleLike(album),
+                    onFavoriteClick: (album: AlbumViewModel) => this.handleFavorite(album)
+                  })
+                    .margin({ top: 10 })
+                }
+              }
             }
             .width('100%')
             .padding({ bottom: this.bottomSafeHeight + 100 })
           }
-      }
+        }
         .width('100%')
         .height('100%')
         .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.None)
-      .backgroundColor($r('app.color.default_bg'))
+        .edgeEffect(EdgeEffect.None)
+        .backgroundColor($r('app.color.default_bg'))
       .onDidScroll(() => {
         this.homeScrollAtEnd = this.mainScroller.isAtEnd();
+        this.homeScrolled = this.mainScroller.currentOffset().yOffset > 100;
+      })
+        .onScrollStop(() => {
+          this.homeScrolled = this.mainScroller.currentOffset().yOffset > 100;
       })
         .onReachEnd(() => {
           this.homeScrollAtEnd = true;
@@ -419,13 +499,18 @@ export struct HomeView {
           }
           this.homeLoadMoreTrigger++;
         })
-        }
-        .onRefreshing(() => {
-          this.pullRefresh();
-        })
-        .width('100%')
-        .height('100%')
+      }
+      .onRefreshing(() => {
+        this.pullRefresh();
+      })
+      .width('100%')
+      .height('100%')
+
+      this.FloatingButtons()
     }
+    .width('100%')
+    .height('100%')
+  }
 
   private cardsOf(list: JmAlbumInfo[]): AlbumViewModel[] {
     let cards: AlbumViewModel[] = [];
@@ -473,9 +558,10 @@ export struct HomeView {
     console.info(`[HomeView] see_more id=${sectionId} type=${sectionType} slug=${sectionSlug}`);
     if (isCategory) {
       if (sectionSlug.length > 0) {
-        AppStorage.setOrCreate('categoryJumpSlug', sectionSlug);
+        this.jumpCategory(sectionSlug, '');
+      } else {
+        AppStorage.setOrCreate('tabJumpTo', 1);
       }
-      AppStorage.setOrCreate('tabJumpTo', 1);
       return;
     }
     let params: SectionMoreParams = {
@@ -483,6 +569,14 @@ export struct HomeView {
       title: title
     } as SectionMoreParams;
     navPush('SectionMorePage', params);
+  }
+
+  /** 官方首页胶囊链接：/categories?slug=xxx&sort=xxx 等价跳分类页并指定分类与排序 */
+  private jumpCategory(slug: string, order: string): void {
+    AppStorage.setOrCreate('categoryJumpSlug', slug);
+    AppStorage.setOrCreate('categoryJumpOrder', order);
+    AppStorage.setOrCreate('categoryJumpTick', Date.now());
+    AppStorage.setOrCreate('tabJumpTo', 1);
   }
 
   private syncLatestPageLoadingState(): void {
@@ -688,6 +782,17 @@ export struct HomeView {
 
   /** 统一列表组件回调：卡片模型 → 详情页 */
   private openAlbum(album: AlbumViewModel): void {
+    navPush('AlbumDetailPage', { albumId: album.id, albumName: album.name } as AlbumDetailParams);
+  }
+
+  /** 官方 5169 ie：randomItem = g9(ge[0].content, 1)，从首分区随机取一本跳详情 */
+  private openRandomAlbum(): void {
+    if (this.sections.length === 0 || this.sections[0].albums.length === 0) {
+      ErrorCenter.toast('暂无随机漫画');
+      return;
+    }
+    let albums: JmAlbumInfo[] = this.sections[0].albums;
+    let album: JmAlbumInfo = albums[Math.floor(Math.random() * albums.length)];
     navPush('AlbumDetailPage', { albumId: album.id, albumName: album.name } as AlbumDetailParams);
   }
 
@@ -916,5 +1021,5 @@ export struct HomeView {
       ErrorCenter.report(err, this.resourceText($r('app.string.member_progress_err_failed')));
     }
   }
-  }
+}
 

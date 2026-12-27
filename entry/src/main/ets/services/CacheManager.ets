@@ -1,4 +1,4 @@
-import { CachedPage, PageCacheDao } from '../storage/PageCacheDao';
+import { PageCacheDao } from '../storage/PageCacheDao';
 import { SettingDao } from '../storage/SettingDao';
 import { ProgressDao } from '../storage/ProgressDao';
 import { AlbumDao } from '../storage/AlbumDao';
@@ -217,48 +217,6 @@ export class CacheManager {
 
   removeSearchAnchor(keyword: string): void {
     this.put(this.searchAnchorKey(keyword), '0');
-  }
-
-  // ─── 评论列表缓存（整页 JSON，评论暂不入实体表）───
-
-  private static commentPrefix(kind: string, ownerId: string): string {
-    return `cmt_${kind}_${ownerId}_p`;
-  }
-
-  saveCommentPage(kind: string, ownerId: string, page: number, list: string, total: number): void {
-    this.pages.save(`${CacheManager.commentPrefix(kind, ownerId)}${page}`, list, total, '');
-  }
-
-  loadCommentPage(kind: string, ownerId: string, page: number): CachedPage | null {
-    let entry = this.pages.get(`${CacheManager.commentPrefix(kind, ownerId)}${page}`);
-    if (!entry) return null;
-    if (Date.now() - entry.timestamp > CacheManager.feedTtlMs()) {
-      return null;
-    }
-    return entry;
-  }
-
-  /**
-   * 不判过期时间，直接返回已落盘的一页。
-   * 给"网络已落库、需要立刻读回"的路径用：过期判断由调用方通过刷新策略表达，
-   * 否则 TTL 为 0 时刚写入的数据会被判过期、读不回来。
-   */
-  loadCommentPageRaw(kind: string, ownerId: string, page: number): CachedPage | null {
-    return this.pages.get(`${CacheManager.commentPrefix(kind, ownerId)}${page}`);
-  }
-
-  getCommentPages(kind: string, ownerId: string): number[] {
-    return this.pages.pageNumbers(CacheManager.commentPrefix(kind, ownerId));
-  }
-
-  /** 发表/回复/点赞后作废，下次读取重新联网 */
-  clearCommentPages(kind: string, ownerId: string): void {
-    this.pages.removePrefix(CacheManager.commentPrefix(kind, ownerId));
-  }
-
-  /** 清空全部评论页缓存（资源层按 'comments:' 前缀清理时用） */
-  clearAllCommentPages(): void {
-    this.pages.removePrefix('cmt_');
   }
 
   // ─── 收藏夹清单（不属于任何一本漫画，单独存一条）───

@@ -1,7 +1,5 @@
 import { ApiService } from '../network/ApiService';
-import { CommentInfo, parseCommentRaw } from '../models/ComicAlbum';
-import { CommentInfoRaw } from '../models/dto/ApiDto';
-import { CacheManager } from '../services/CacheManager';
+import { CommentInfo } from '../models/ComicAlbum';
 import { CommentItemComponent } from '../components/CommentItem';
 import { navPop } from '../common/NavHelper';
 import { CommentPageParams } from '../common/RouteParams';
@@ -33,7 +31,6 @@ struct AlbumCommentPage {
   private albumId: number = 0;
   private apiService: ApiService = ApiService.getInstance();
   private repo: DataRepository = DataRepository.getInstance();
-  private cache: CacheManager | null = null;
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
 
@@ -44,37 +41,11 @@ struct AlbumCommentPage {
       this.albumId = params.albumId;
       this.albumName = params.albumName || '评论';
     }
-    this.cache = await CacheManager.getInstance();
     await this.loadComments();
   }
 
   private ownerId(): string {
     return this.albumId.toString();
-  }
-
-  /** 从库里读出已落库的评论页并拼接渲染，返回本地是否有内容 */
-  private renderFromStore(): boolean {
-    if (!this.cache) return false;
-    let comments: CommentInfo[] = [];
-    let total = 0;
-    for (let page of this.cache.getCommentPages('manhua', this.ownerId())) {
-      let entry = this.cache.loadCommentPage('manhua', this.ownerId(), page);
-      if (entry === null) continue;
-      total = Math.max(total, entry.total);
-      let raws = JSON.parse(entry.data) as CommentInfoRaw[];
-      for (let raw of raws) {
-        comments.push(parseCommentRaw(raw));
-      }
-    }
-    // 本地读不到评论时不覆盖屏上内容，旧评论留到新数据落库
-    if (comments.length > 0) {
-      this.comments = comments;
-    }
-    if (total > 0) {
-      this.totalComments = total;
-    }
-    this.hasMore = this.comments.length < this.totalComments;
-    return comments.length > 0;
   }
 
   /** Toast 统一走 ErrorCenter（全局 UIContext + 去重） */
@@ -87,21 +58,15 @@ struct AlbumCommentPage {
     // this.apiService.destroy();
   }
 
+  /** 对齐官方：评论不落本地，每次进页/切页都从服务端拉取 */
   async loadComments(): Promise<void> {
     this.loadFailed = false;
-    // 1. 本地优先
-    if (this.renderFromStore()) {
-      this.isLoading = false;
-      return;
-    }
-    // 2. 本地缺失或已过期才走网络；页面上已有评论时静默替换，不再进加载态
     this.isLoading = this.comments.length === 0;
+    this.currentPage = 1;
     try {
-      let page = this.currentPage;
-      // 走到这里说明本地没有可用数据（renderFromStore 用 TTL 判断过），强制下载
       let snap = await this.repo.get<CommentPageSnapshot>(
-        DataResource.comments('manhua', this.ownerId(), page), DataPolicy.RefreshBlocking);
-      if (!this.renderFromStore() && snap !== null) {
+        DataResource.comments('manhua', this.ownerId(), 1), DataPolicy.LoadIfMissing);
+      if (snap !== null) {
         this.totalComments = snap.total;
         this.comments = snap.comments;
         this.hasMore = this.comments.length < this.totalComments;
@@ -118,24 +83,17 @@ struct AlbumCommentPage {
     if (!this.hasMore || this.isLoadingMore) return;
     this.loadFailed = false;
     let page = this.currentPage + 1;
-    // 本地已有这一页（未过期）就直接用，不再请求
-    if (this.cache !== null && this.cache.loadCommentPage('manhua', this.ownerId(), page) !== null) {
-      this.currentPage = page;
-      this.renderFromStore();
-      return;
-    }
     this.isLoadingMore = true;
     try {
       let snap = await this.repo.get<CommentPageSnapshot>(
-        DataResource.comments('manhua', this.ownerId(), page), DataPolicy.RefreshBlocking);
+        DataResource.comments('manhua', this.ownerId(), page), DataPolicy.LoadIfMissing);
       if (snap === null) {
         return;
       }
       this.currentPage = page;
-      if (!this.renderFromStore()) {
-        this.comments = this.comments.concat(snap.comments);
-        this.hasMore = this.comments.length < this.totalComments;
-      }
+      this.comments = this.comments.concat(snap.comments);
+      this.totalComments = snap.total;
+      this.hasMore = this.comments.length < this.totalComments;
     } catch (err) {
       console.error('[AlbumCommentPage] loadMoreComments error:', JSON.stringify(err));
       this.loadFailed = true;
@@ -420,10 +378,8 @@ struct AlbumCommentPage {
       let msg = await this.apiService.forumSend(this.albumId.toString(), this.sendText.trim(), '');
       console.info('[AlbumCommentPage] sendComment ok, msg=' + msg);
       this.sendText = '';
-      // 发送成功后作废本地评论页再重载，保证拿到新评论
-      if (this.cache) {
-        this.cache.clearCommentPages('manhua', this.ownerId());
-      }
+      // 发送成功后清内存态并从服务端重拉，保证拿到新评论
+      await this.repo.clearPrefix('comments:');
       this.currentPage = 1;
       await this.loadComments();
       this.showToast(msg || '评论成功');
@@ -443,10 +399,8 @@ struct AlbumCommentPage {
     this.isSending = true;
     try {
       let msg = await this.apiService.forumSend(this.albumId.toString(), text, commentId);
-      // 回复成功后作废本地评论页再重载
-      if (this.cache) {
-        this.cache.clearCommentPages('manhua', this.ownerId());
-      }
+      // 回复成功后清内存态并从服务端重拉
+      await this.repo.clearPrefix('comments:');
       this.currentPage = 1;
       await this.loadComments();
       this.showToast(msg || '回复成功', 1500);
@@ -474,9 +428,7 @@ struct AlbumCommentPage {
       let data = resp?.data as Record<string, Object> | undefined;
       this.showToast(String(data?.msg ?? resp?.message ?? ''));
       if (resp?.code === 200) {
-        if (this.cache) {
-          this.cache.clearCommentPages('manhua', this.ownerId());
-        }
+        await this.repo.clearPrefix('comments:');
         this.currentPage = 1;
         await this.loadComments();
       }
@@ -489,11 +441,7 @@ struct AlbumCommentPage {
     navPop();
   }
 
-  /**
-   * 下拉刷新：该漫画的评论从第一页重拉。
-   * 与首页同款：不清 this.comments，旧内容留在屏上，落库后由 renderFromStore 整体替换。
-   * 旧分页整批作废，否则新第 1 页会和旧分页拼出重复条目（ForEach 用 comment.id 做 key）。
-   */
+  /** 下拉刷新：强制从服务端重拉该漫画评论第 1 页 */
   private async pullRefresh(): Promise<void> {
     if (this.isPulling) {
       this.isRefreshing = false;
@@ -501,22 +449,17 @@ struct AlbumCommentPage {
     }
     this.isPulling = true;
     try {
-      // 旧分页整批作废，否则新第 1 页会和旧分页拼出重复条目
-      this.cache?.clearCommentPages('manhua', this.ownerId());
-      await this.repo.clearPrefix('comments:');
       let snap = await this.repo.get<CommentPageSnapshot>(
         DataResource.comments('manhua', this.ownerId(), 1), DataPolicy.RefreshBlocking);
       this.currentPage = 1;
       if (snap !== null) {
         this.totalComments = snap.total;
-      }
-      if (!this.renderFromStore() && snap !== null) {
         this.comments = snap.comments;
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {
       console.error('[AlbumCommentPage] pull refresh error:', JSON.stringify(err));
-      this.showToast('刷新失败，已保留本地内容');
+      this.showToast('刷新失败，已保留当前内容');
     } finally {
       this.isPulling = false;
       this.isRefreshing = false;

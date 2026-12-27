@@ -498,7 +498,7 @@ export class ApiService {
    * @param page 页码
    */
   async categoriesFilterList(
-    category: string = '0',
+    category: string = '',
     order: string = 'mr',
     page: number = 1
   ): Promise<JmApiResponse<SearchResultData>> {

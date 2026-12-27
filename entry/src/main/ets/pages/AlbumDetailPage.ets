@@ -1216,7 +1216,7 @@ struct AlbumDetailPage {
     this.commentLoadFailed = false;
     try {
       let snap = await this.repo.get<CommentPageSnapshot>(
-        DataResource.comments('manhua', this.albumId.toString(), 1), DataPolicy.RefreshBlocking);
+        DataResource.comments('manhua', this.albumId.toString(), 1), DataPolicy.LoadIfMissing);
       if (snap !== null) {
         this.comments = snap.comments;
         this.commentCount = snap.comments.length;
@@ -1245,7 +1245,7 @@ struct AlbumDetailPage {
     this.commentLoadFailed = false;
     try {
       let snap = await this.repo.get<CommentPageSnapshot>(
-        DataResource.comments('manhua', this.albumId.toString(), next), DataPolicy.RefreshBlocking);
+        DataResource.comments('manhua', this.albumId.toString(), next), DataPolicy.LoadIfMissing);
       if (snap !== null) {
         this.comments = this.comments.concat(snap.comments);
         this.commentCount = this.comments.length;
@@ -1278,6 +1278,7 @@ struct AlbumDetailPage {
       let data = resp?.data as Record<string, Object> | undefined;
       this.showToast(String(data?.msg ?? resp?.message ?? ''));
       if (resp?.code === 200) {
+        await this.repo.clearPrefix('comments:');
         await this.loadComments();
       }
     } catch (err) {
@@ -1297,10 +1298,8 @@ struct AlbumDetailPage {
     this.isSendingReply = true;
     try {
       let msg = await this.apiService.forumSend(this.albumId.toString(), text, commentId);
-      if (this.cacheManager) {
-        this.cacheManager.clearCommentPages('manhua', this.albumId.toString());
-      }
-      // loadComments 自带 commentsLoading 锁，这里不能再持有同一把锁
+      // 写操作后清内存态，loadComments 自带 commentsLoading 锁，这里不能再持有同一把锁
+      await this.repo.clearPrefix('comments:');
       await this.loadComments();
       this.showToast(msg || '回复成功', 1500);
     } catch (err) {
@@ -1953,9 +1952,7 @@ struct AlbumDetailPage {
     try {
       let msg = await this.apiService.forumSend(this.albumId.toString(), text, '');
       this.newTopicText = '';
-      if (this.cacheManager) {
-        this.cacheManager.clearCommentPages('manhua', this.albumId.toString());
-      }
+      await this.repo.clearPrefix('comments:');
       await this.loadComments();
       this.showToast(msg || '评论成功', 1500);
     } catch (err) {

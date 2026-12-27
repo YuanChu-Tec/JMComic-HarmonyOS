@@ -442,25 +442,25 @@ struct Index {
           TabContent() {
             HomeView()
           }
-          .tabBar(this.TabBarBuilder($r('sys.symbol.house'), '首页', 0))
+          .tabBar(this.TabBarBuilder($r('sys.symbol.house'), $r('app.string.nav_home'), 0))
 
           // ── 分类 ──
           TabContent() {
             CategoryView()
           }
-          .tabBar(this.TabBarBuilder($r('sys.symbol.square_grid_2x2'), '分类', 1))
+          .tabBar(this.TabBarBuilder($r('sys.symbol.square_grid_2x2'), $r('app.string.nav_categories'), 1))
 
           // ── 讨论区 ──
           TabContent() {
             ForumView()
           }
-          .tabBar(this.TabBarBuilder($r('sys.symbol.message'), '讨论区', 2))
+          .tabBar(this.TabBarBuilder($r('sys.symbol.message'), $r('app.string.nav_forum'), 2))
 
           // ── 个人中心 ──
           TabContent() {
             ProfileView()
           }
-          .tabBar(this.TabBarBuilder($r('sys.symbol.person'), '个人中心', 3))
+          .tabBar(this.TabBarBuilder($r('sys.symbol.person'), $r('app.string.nav_member'), 3))
         }
         .id('HdsTabsBottom')
         .barPosition(BarPosition.End)
@@ -531,16 +531,17 @@ struct Index {
     this.showAboutHint = false;
   }
 
-  @Builder TabBarBuilder(icon: Resource, label: string, index: number) {
+  @Builder
+  TabBarBuilder(icon: Resource, label: ResourceStr, index: number) {
     Column() {
       SymbolGlyph(icon)
         .fontSize(24)
         .fontColor([this.currentIndex === index ? $r('app.color.og') : $r('app.color.gy')])
       Text(label)
-        .fontSize(10)
+        .fontSize(13)
         .fontColor(this.currentIndex === index ? $r('app.color.og') : $r('app.color.gy'))
     }
-    .padding({ top: 8, bottom: 4 })
+    .padding({ top: 6, bottom: 8 })
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }

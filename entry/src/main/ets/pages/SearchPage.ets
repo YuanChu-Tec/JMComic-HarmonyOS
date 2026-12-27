@@ -392,6 +392,8 @@ struct SearchPage {
                   })
                 }
                 .width('100%')
+                // 官方 bg-white w-full dark:bg-nbk：整块包裹，排间 my-3 露出同色故无可见间隔
+                .backgroundColor($r('app.color.white_nbk'))
               }
             }
             .width('100%')

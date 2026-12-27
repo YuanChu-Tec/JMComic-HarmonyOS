@@ -7,7 +7,6 @@
 
 import { ApiService } from '../network/ApiService';
 import { AlbumDao } from '../storage/AlbumDao';
-import { CacheManager } from '../services/CacheManager';
 import { MemoryCache } from '../services/MemoryCache';
 import { ComicAlbum, CommentInfo, parseCommentRaw } from '../models/ComicAlbum';
 import {
@@ -98,13 +97,9 @@ export class ResourceProvider implements DataProvider {
     }
   }
 
-  /** 清某前缀的进程内数据（comments: 同时清评论页缓存） */
+  /** 清某前缀的进程内数据 */
   async clear(prefix: string): Promise<void> {
     this.memory.invalidate(prefix);
-    if (prefix.startsWith('comments:') || prefix.length === 0) {
-      let cache = await CacheManager.getInstance();
-      cache.clearAllCommentPages();
-    }
   }
 
   // ─── 详情 ───
@@ -229,23 +224,18 @@ export class ResourceProvider implements DataProvider {
 
   // ─── 评论 ───
 
+  /** 评论只保留进程内内存态，对齐官方不做本地持久化 */
   private async readCommentPage(resource: DataResource): Promise<CommentPageSnapshot | null> {
-    let cache = await CacheManager.getInstance();
-    let entry = cache.loadCommentPageRaw(resource.kind, resource.ownerId, resource.page);
-    if (entry === null) {
-      return null;
-    }
-    let raws = JSON.parse(entry.data) as CommentInfoRaw[];
-    let comments = raws.map((raw: CommentInfoRaw) => parseCommentRaw(raw));
-    return { comments: comments, total: entry.total, page: resource.page } as CommentPageSnapshot;
+    return this.memory.get<CommentPageSnapshot>(resource.cacheKey());
   }
 
   private async fetchComments(resource: DataResource): Promise<void> {
     let owner = resource.ownerId === FORUM_OWNER_ID ? '' : resource.ownerId;
     let data = await this.api.forum(resource.kind, owner, resource.page);
     let list = data.list !== undefined && data.list !== null ? data.list : [];
-    let cache = await CacheManager.getInstance();
-    cache.saveCommentPage(resource.kind, resource.ownerId, resource.page,
-      JSON.stringify(list), data.total);
+    let comments = list.map((raw: CommentInfoRaw) => parseCommentRaw(raw));
+    this.memory.set(resource.cacheKey(), {
+      comments: comments, total: data.total, page: resource.page
+    } as CommentPageSnapshot, 0);
   }
 }

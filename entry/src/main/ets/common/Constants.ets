@@ -62,7 +62,7 @@ export const TIME_MONTH: string = 'm';
 export const TIME_ALL: string = 'a';
 
 // 分类
-export const CATEGORY_ALL: string = '0';
+export const CATEGORY_ALL: string = '';
 export const CATEGORY_DOUJIN: string = 'doujin';
 export const CATEGORY_SINGLE: string = 'single';
 export const CATEGORY_SHORT: string = 'short';
