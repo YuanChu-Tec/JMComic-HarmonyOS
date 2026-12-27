@@ -122,6 +122,9 @@ struct ImageViewerPage {
   private restorePageTarget: number = -1;
   // Swiper 初始显示索引：仅在挂载时生效，进入/切章时直接定位到目标页（无滑动动画）
   private swiperInitialIndex: number = 0;
+  // 显示页面宽高，用于判定点击翻页热区使用
+  private pageWidth:　number = 0;
+  private pageHeight: number = 0;
   // 翻转以强制 Swiper 在切章时重建（回到首页），避免沿用上一章索引
   @State swiperToggle: boolean = false;
 
@@ -1296,7 +1299,17 @@ struct ImageViewerPage {
         .onZoomStop(() => {
           this.onZoomStopped();
         })
-        .onClick(() => this.toggleControls())
+        .onClick((event: ClickEvent) => {
+          if (this.isClickShowNext(event.x, event.y)) {
+            this.showNextPage();
+            return;
+          }
+          this.toggleControls()
+        })
+        .onAreaChange((oldArea, newArea)=>{
+          this.pageWidth = newArea.width as number;
+          this.pageHeight = newArea.height as number;
+        })
 
         // ── 悬浮工具栏：顶/底玻璃圆角卡片同步显隐；中段透传点击(收起)与捏合缩放 ──
         if (this.showControls) {
@@ -1304,7 +1317,10 @@ struct ImageViewerPage {
             this.topBar()
             Blank()
               .layoutWeight(1)
-              .hitTestBehavior(HitTestMode.None)
+              .hitTestBehavior(HitTestMode.Block)
+              .onClick(() => {
+                this.toggleControls();
+              })
             this.bottomBar()
           }
           .width('100%')
@@ -1359,6 +1375,26 @@ struct ImageViewerPage {
     .onReady((ctx: NavDestinationContext) => {
       this.onPageReady(ctx);
     })
+  }
+
+  private isClickShowNext(x:number, y:number): boolean {
+    if (this.isPagedMode) {
+      return this.isRtl ? x <= this.pageWidth / 4 : x >= this.pageWidth * (3 / 4);
+    } else {
+      return y >= this.pageHeight * (3 / 4);
+    }
+  }
+
+
+  private showNextPage(): void {
+    if (this.isPagedMode) {
+      this.isRtl ? this.swiperController.showPrevious() : this.swiperController.showNext();
+    } else {
+      if (this.restoreGuard) {
+        return;
+      }
+      this.scrollListTo(this.currentVisibleIndex + 1, this.chapterGeneration);
+    }
   }
 }
 
