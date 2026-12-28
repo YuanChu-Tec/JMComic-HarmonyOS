@@ -66,6 +66,8 @@ struct ImageViewerPage {
   @State hasPrevChapter: boolean = false;
   @State hasNextChapter: boolean = false;
   @State isZoomed: boolean = false;
+  /** 热区引导：0 滚动 → 1 翻页（国漫 LTR）→ 2 翻页（日漫 RTL）→ 3 关闭；每次安装只展示一次 */
+  @State hotzoneHintStage: number = 3;
   // 阅读模式：'scroll' 竖向滚动(下) / 'paged_ltr' 横向从左往右(国漫) / 'paged_rtl' 横向从右往左(日漫)
   // 设置由 CacheManager 统一落库并镜像，这里只绑定镜像；写入仍走 setReaderMode()
   @StorageProp('reader_mode') readerMode: string = 'scroll';
@@ -122,6 +124,14 @@ struct ImageViewerPage {
   private restorePageTarget: number = -1;
   // Swiper 初始显示索引：仅在挂载时生效，进入/切章时直接定位到目标页（无滑动动画）
   private swiperInitialIndex: number = 0;
+  // 阅读区域宽高：用于判定单击翻页热区
+  private pageWidth: number = 0;
+  private pageHeight: number = 0;
+  // 单击判定（原始触摸，避免平滑滚动动画期间 click 手势被滚动手势吞掉）
+  private tapDownX: number = 0;
+  private tapDownY: number = 0;
+  private tapDownAt: number = 0;
+  private tapMoved: boolean = false;
   // 翻转以强制 Swiper 在切章时重建（回到首页），避免沿用上一章索引
   @State swiperToggle: boolean = false;
 
@@ -430,6 +440,8 @@ struct ImageViewerPage {
 
     try {
       this.cache = await CacheManager.getInstance();
+      // 热区引导：每次安装只展示一次（卸载重装 pref 清空后重新展示）
+      this.hotzoneHintStage = this.cache.hasSeenReaderHotzoneHint() ? 3 : 0;
       this.isPagedMode = (this.readerMode !== 'scroll');
       this.isRtl = (this.readerMode === 'paged_rtl');
       this.library = await ComicLibrary.getInstance();
@@ -742,7 +754,13 @@ struct ImageViewerPage {
         .onZoomStop(() => {
           this.onZoomStopped();
         })
-        .onClick(() => this.toggleControls())
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          this.pageWidth = Number(newArea.width);
+          this.pageHeight = Number(newArea.height);
+        })
+        .onTouch((event: TouchEvent) => {
+          this.handleReaderTouch(event);
+        })
 
         // ── 悬浮工具栏：顶/底玻璃圆角卡片同步显隐；中段透传点击(收起)与捏合缩放 ──
         if (this.showControls) {
@@ -794,6 +812,10 @@ struct ImageViewerPage {
           .height('100%')
           .hitTestBehavior(HitTestMode.Transparent)
           .transition(TransitionEffect.OPACITY.animation({ duration: 250, curve: Curve.EaseInOut }))
+        }
+
+        if (this.hotzoneHintStage < 3) {
+          this.HotzoneHint()
         }
       }
     }
@@ -1368,6 +1390,249 @@ struct ImageViewerPage {
       }
       this.isZoomed = this.zoomScale > 1.0;
     }
+  }
+
+  /** 热区标签：半透明黑底胶囊文字 */
+  @Builder
+  HotzoneLabel(label: string) {
+    Text(label)
+      .fontSize(14)
+      .fontWeight(FontWeight.Bold)
+      .fontColor('#FFFFFF')
+      .backgroundColor('#99000000')
+      .borderRadius(6)
+      .padding({
+        left: 10,
+        right: 10,
+        top: 4,
+        bottom: 4
+      })
+  }
+
+  /** 热区引导（测试用：每次启动展示）：滚动 → 国漫翻页 → 日漫翻页 → 点击关闭 */
+  @Builder
+  HotzoneHint() {
+    Stack({ alignContent: Alignment.Top }) {
+      if (this.hotzoneHintStage === 1 || this.hotzoneHintStage === 2) {
+        Row() {
+          Column() {
+            this.HotzoneLabel(this.hotzoneHintStage === 2 ? '下一页' : '上一页')
+          }
+          .layoutWeight(3)
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .backgroundColor('#33FF5A5F')
+          .border({ width: 1, color: '#80FFFFFF' })
+
+          Column() {
+            this.HotzoneLabel('菜单')
+          }
+          .layoutWeight(4)
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .backgroundColor('#3344CCFF')
+          .border({ width: 1, color: '#80FFFFFF' })
+
+          Column() {
+            this.HotzoneLabel(this.hotzoneHintStage === 2 ? '上一页' : '下一页')
+          }
+          .layoutWeight(3)
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .backgroundColor('#33FF5A5F')
+          .border({ width: 1, color: '#80FFFFFF' })
+        }
+        .width('100%')
+        .height('100%')
+      } else {
+        Column() {
+          Column() {
+            this.HotzoneLabel('上一屏')
+          }
+          .layoutWeight(3)
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 24 })
+          .backgroundColor('#33FF5A5F')
+          .border({ width: 1, color: '#80FFFFFF' })
+
+          Column() {
+            this.HotzoneLabel('菜单')
+          }
+          .layoutWeight(4)
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 24 })
+          .backgroundColor('#3344CCFF')
+          .border({ width: 1, color: '#80FFFFFF' })
+
+          Column() {
+            this.HotzoneLabel('下一屏')
+          }
+          .layoutWeight(3)
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 24 })
+          .backgroundColor('#33FF5A5F')
+          .border({ width: 1, color: '#80FFFFFF' })
+        }
+        .width('100%')
+        .height('100%')
+      }
+
+      Text(this.hotzoneModeTitle())
+        .fontSize(13)
+        .fontWeight(FontWeight.Bold)
+        .fontColor('#FFFFFF')
+        .backgroundColor('#99000000')
+        .borderRadius(14)
+        .padding({
+          left: 12,
+          right: 12,
+          top: 6,
+          bottom: 6
+        })
+        .margin({ top: this.topSafeHeight + 56 })
+
+      Text(this.hotzoneHintCaption())
+        .fontSize(12)
+        .fontColor('#FFFFFF')
+        .backgroundColor('#99000000')
+        .borderRadius(12)
+        .padding({
+          left: 10,
+          right: 10,
+          top: 4,
+          bottom: 4
+        })
+        .margin({ top: this.topSafeHeight + 96 })
+    }
+    .width('100%')
+    .height('100%')
+    .hitTestBehavior(HitTestMode.Block)
+    .zIndex(20)
+    .onClick(() => {
+      this.hotzoneHintStage++;
+      if (this.hotzoneHintStage >= 3) {
+        this.cache?.markReaderHotzoneHintSeen();
+      }
+    })
+  }
+
+  /** 原始触摸判定单击：避免平滑滚动动画期间 click 手势被滚动手势吞掉 */
+  private handleReaderTouch(event: TouchEvent): void {
+    if (event.touches.length > 1) {
+      this.tapMoved = true;
+      return;
+    }
+    if (event.type === TouchType.Down) {
+      let t = event.touches[0];
+      this.tapDownX = t.x;
+      this.tapDownY = t.y;
+      this.tapDownAt = Date.now();
+      this.tapMoved = false;
+    } else if (event.type === TouchType.Move) {
+      let t = event.touches[0];
+      if (Math.abs(t.x - this.tapDownX) > 10 || Math.abs(t.y - this.tapDownY) > 10) {
+        this.tapMoved = true;
+      }
+    } else if (event.type === TouchType.Up) {
+      if (this.tapMoved || Date.now() - this.tapDownAt > 350) {
+        return;
+      }
+      let t = event.changedTouches.length > 0 ? event.changedTouches[0] : null;
+      let x: number = t !== null ? t.x : this.tapDownX;
+      let y: number = t !== null ? t.y : this.tapDownY;
+      this.handleReaderTap(x, y);
+    }
+  }
+
+  private handleReaderTap(x: number, y: number): void {
+    // 缩放态严禁翻页热区，单击只切换工具栏
+    if (!this.isZoomed) {
+      let action: string = this.pageTurnAction(x, y);
+      if (action === 'next') {
+        this.turnPage(true);
+        return;
+      }
+      if (action === 'prev') {
+        this.turnPage(false);
+        return;
+      }
+    }
+    this.toggleControls();
+  }
+
+  /** 指示器阶段标题：0 滚动模式，1 翻页国漫(LTR)，2 翻页日漫(RTL) */
+  private hotzoneModeTitle(): string {
+    if (this.hotzoneHintStage === 0) {
+      return '滚动模式 · 上/下翻屏';
+    }
+    if (this.hotzoneHintStage === 1) {
+      return '翻页模式 · 国漫（LTR）';
+    }
+    return '翻页模式 · 日漫（RTL）';
+  }
+
+  private hotzoneHintCaption(): string {
+    if (this.hotzoneHintStage === 0) {
+      return '点击切换国漫翻页指示';
+    }
+    if (this.hotzoneHintStage === 1) {
+      return '点击切换日漫翻页指示';
+    }
+    return '点击关闭';
+  }
+
+  /**
+   * 单击热区（经典三区）：
+   * - 翻页模式：左/右各 30% 翻页（RTL 镜像），中间 40% 呼出/收起工具栏；
+   * - 滚动模式：上 30% 上一页、下 30% 下一页，中间 40% 工具栏；
+   * - 缩放态由调用方直接跳过，返回 'menu'。
+   */
+  private pageTurnAction(x: number, y: number): string {
+    if (this.pageWidth <= 0 || this.pageHeight <= 0) {
+      return 'menu';
+    }
+    if (this.isPagedMode) {
+      if (x < this.pageWidth * 0.3) {
+        return this.isRtl ? 'next' : 'prev';
+      }
+      if (x > this.pageWidth * 0.7) {
+        return this.isRtl ? 'prev' : 'next';
+      }
+      return 'menu';
+    }
+    if (y < this.pageHeight * 0.3) {
+      return 'prev';
+    }
+    if (y > this.pageHeight * 0.7) {
+      return 'next';
+    }
+    return 'menu';
+  }
+
+  private turnPage(next: boolean): void {
+    if (this.restoreGuard) {
+      return;
+    }
+    if (this.isPagedMode) {
+      // direction 镜像下索引即自然页号，showNext/showPrevious 与阅读方向一致
+      if (next) {
+        this.swiperController.showNext();
+      } else {
+        this.swiperController.showPrevious();
+      }
+      return;
+    }
+    // 官方 Scroller.scrollPage：按当前滚动位置翻一屏（相对滚动，连续调用自然累计）
+    this.listScroller.scrollPage({ next: next, animation: true });
   }
 }
 

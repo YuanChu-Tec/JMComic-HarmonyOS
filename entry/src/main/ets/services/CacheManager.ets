@@ -44,6 +44,8 @@ export class CacheManager {
   private static MAX_SEARCH_HISTORY = 9999;
   /** 「防失联」入口引导提示不再显示标记 */
   private static readonly ABOUT_HINT_KEY: string = 'pref_about_hint_seen';
+  /** 阅读页热区引导提示不再显示标记 */
+  private static readonly READER_HOTZONE_HINT_KEY: string = 'pref_reader_hotzone_hint_seen';
 
   private settings: SettingDao;
   private pages: PageCacheDao;
@@ -129,6 +131,15 @@ export class CacheManager {
 
   markAboutHintSeen(): void {
     this.put(CacheManager.ABOUT_HINT_KEY, '1');
+  }
+
+  /** 阅读页热区引导是否已看过（每次安装只展示一次） */
+  hasSeenReaderHotzoneHint(): boolean {
+    return this.getString(CacheManager.READER_HOTZONE_HINT_KEY) === '1';
+  }
+
+  markReaderHotzoneHintSeen(): void {
+    this.put(CacheManager.READER_HOTZONE_HINT_KEY, '1');
   }
 
   /** 设置写入的唯一路径：先落 RDB（持久真相），成功后同步同名 AppStorage 镜像 */
