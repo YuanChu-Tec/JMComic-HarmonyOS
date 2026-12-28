@@ -551,8 +551,8 @@ struct ImageViewerPage {
     this.isRtl = (next === 'paged_rtl');
     this.cache?.setReaderMode(next);
     if (next !== 'scroll') {
-      // 进入/切换横向翻页：按 RTL 映射设置初始索引，挂载时直接定位；翻转 swiperToggle 重建 Swiper
-      this.swiperInitialIndex = this.isRtl ? (this.totalImages - 1 - idx) : idx;
+      // 进入/切换横向翻页：Swiper 通过 direction(Rtl) 自动镜像，索引即自然页号
+      this.swiperInitialIndex = idx;
       // guard 期间锁定目标页，避免 Swiper 重建瞬间以 0 索引上报把页码冲回首页
       this.restorePageTarget = idx;
       this.restoreGuard = true;
@@ -587,6 +587,226 @@ struct ImageViewerPage {
     return '滚动模式';
   }
 
+  build() {
+    NavDestination() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.isLoading) {
+        Column() {
+          LoadingProgress()
+            .width(48)
+            .height(48)
+            .color('#FF5A5F')
+          Text('加载图片中...')
+            .fontSize(14)
+            .fontColor('#999999')
+            .margin({ top: 12 })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#1A1A1A')
+      } else if (this.errorText.length > 0) {
+        Column() {
+          Text(this.errorText)
+            .fontSize(16)
+            .fontColor('#FF5A5F')
+            .margin({ bottom: 16 })
+          Button('重试')
+            .fontSize(14)
+            .backgroundColor('#FF5A5F')
+            .fontColor('#FFFFFF')
+            .borderRadius(6)
+            .onClick(() => this.loadImagesWithCache())
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#1A1A1A')
+      } else if (this.images.length === 0) {
+        Column() {
+          Text('暂无图片')
+            .fontSize(16)
+            .fontColor('#999999')
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#1A1A1A')
+      } else {
+        Scroll(this.scrollScroller) {
+          if (this.isPagedMode) {
+            // 两个分支都渲染同一个 Swiper；借助 swiperToggle 翻转，可在切章时强制销毁并重建
+            // Swiper，使其回到首页(index=0)，避免沿用上一章索引导致恢复页码错乱/后退
+            if (this.swiperToggle) {
+              this.swiperContent();
+            } else {
+              this.swiperContent();
+            }
+          } else {
+            // 竖向滚动模式：List 连续纵向滚动
+            List({ scroller: this.listScroller }) {
+              LazyForEach(this.imageDataSource, (img: JmImageInfo, index: number) => {
+                ListItem() {
+                  if (this.decodedPixelMaps[index]) {
+                    Image(this.decodedPixelMaps[index])
+                      .width('100%')
+                      .objectFit(ImageFit.Contain)
+                      .backgroundColor('#FFFFFF')
+                  } else {
+                    Image($r('app.media.loading'))
+                      .width('100%')
+                      .objectFit(ImageFit.Contain)
+                      .backgroundColor('#FFFFFF')
+                  }
+                }
+                .width('100%')
+                .onAppear(() => {
+                  // 只负责加载：cachedCount(10) 会让屏外 ±10 项也触发 onAppear，
+                  // 用它算页码会偏很多，页码统一交给 List.onScrollIndex 上报
+                  this.loadPixelMap(index);
+                  this.preloadNearbyPixelMaps(index);
+                })
+                .onDisAppear(() => {
+                  let pm = this.decodedPixelMaps[index];
+                  if (pm) {
+                    pm.release();
+                    this.decodedPixelMaps.splice(index, 1, null);
+                  }
+                })
+              }, (img: JmImageInfo, index: number) => `${index}`)
+            }
+            .listDirection(Axis.Vertical)
+            // 未缩放时由 List 纵向滚动，滑条走内层；放大后交给外层 Scroll
+            .scrollBar(this.isZoomed ? BarState.Off : BarState.Auto)
+            .scrollBarColor('#BBBBBB')
+            .scrollBarWidth(6)
+            .cachedCount(10)
+            .onScrollIndex((start: number, end: number) => {
+              // 首可见项变化时回调，是当前页码唯一准确的来源
+              if (this.restoreGuard) {
+                return;
+              }
+              this.reportVisibleIndex(this.resolveVisibleIndex(start, end));
+            })
+            .onReachEnd(() => {
+              // 末页保底：isAtEnd 要到滚动的最后一帧才为真，onScrollIndex 可能来不及修正
+              if (!this.restoreGuard) {
+                this.reportVisibleIndex(this.totalImages - 1);
+              }
+              // 滚到底不自动切章：唤起工具栏由用户决定去向（参考 Cimoc 阅读器）
+              if (!this.showControls) {
+                this.toggleControls();
+              }
+            })
+            .width('100%')
+            .height('100%')
+            .nestedScroll({
+              scrollForward: NestedScrollMode.PARENT_FIRST,
+              scrollBackward: NestedScrollMode.PARENT_FIRST
+            })
+          }
+        }
+        .width('100%')
+        .height('100%')
+        // scrollable 必须始终为 FREE：Scroll 的双指捏合缩放由组件自身的触摸处理提供，
+        // 一旦在未缩放态置为 None，捏合会被完全禁用 → onDidZoom 不触发 → isZoomed 恒为 false
+        // → scrollable 恒为 None，形成"永远无法放大"的死锁。
+        // 未缩放时不会有抢手势问题：外层 Scroll 的内容就是内层 List/Swiper 本身（均 100% 宽高），
+        // 内容高度与视口等高，外层没有可滚动范围，滚动手势仍由内层 List/Swiper 正常处理。
+        .scrollable(ScrollDirection.FREE)
+        .maxZoomScale(3.0)
+        .minZoomScale(1.0)
+        .zoomScale(this.zoomScale)
+        .enableBouncesZoom(true)
+        .edgeEffect(EdgeEffect.None)
+        // 放大后由外层 Scroll 接管滚动（PARENT_FIRST），滑条走外层。
+        // 用 On 而不用 Auto：缩放态下拖拽是"平移"，Auto 常驻判定不稳定会不显示，
+        // 且 Auto 2 秒后自动隐藏，放大阅读时反而看不到进度。
+        .scrollBar(this.isZoomed ? BarState.On : BarState.Off)
+        .scrollBarColor('#BBBBBB')
+        .scrollBarWidth(6)
+        .onZoomStart(() => {
+          this.onZoomStarted();
+        })
+        .onDidZoom((scale: number) => {
+          this.zoomScale = scale;
+          let zoomed = scale > 1.0;
+          if (this.isZoomed !== zoomed) {
+            // 缩放触发重绘时 Swiper 的 .index 会被重新应用，先同步到当前页避免跳页
+            if (this.isPagedMode) {
+              this.swiperInitialIndex = this.currentVisibleIndex;
+            }
+            this.isZoomed = zoomed;
+          }
+        })
+        .onZoomStop(() => {
+          this.onZoomStopped();
+        })
+        .onClick(() => this.toggleControls())
+
+        // ── 悬浮工具栏：顶/底玻璃圆角卡片同步显隐；中段透传点击(收起)与捏合缩放 ──
+        if (this.showControls) {
+          Column() {
+            this.topBar()
+            Blank()
+              .layoutWeight(1)
+              .hitTestBehavior(HitTestMode.None)
+            this.bottomBar()
+          }
+          .width('100%')
+          .height('100%')
+          .hitTestBehavior(HitTestMode.None)
+
+          // 侧栏（与搜索页同一组件）：可拖动、松手左右吸附、位置持久化、跟随握姿换边；
+          // 纵向限制在顶栏与底栏之间的空白区（topBarHeight / bottomBarHeight 由两栏实测）。
+          // 与工具栏同受 showControls 驱动；包装层 Transparent 不拦截空白区点击。
+          Stack() {
+            SmartSideBar({
+              items: [
+                {
+                  label: this.isFavorited ? '已收藏' : '收藏',
+                  icon: this.isFavorited ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'),
+                  enabled: !this.favLoading
+                } as SideBarItemData,
+                { label: '下载', icon: $r('sys.symbol.download') } as SideBarItemData
+              ],
+              onItemClick: (index: number) => {
+                if (index === 0) {
+                  this.onToggleFavorite();
+                } else if (index === 1) {
+                  this.onDownloadFromReader();
+                }
+              },
+              defaultDock: 1,
+              allowDockBottom: false,
+              followGripOnMount: true,
+              topInset: this.topBarHeight,
+              bottomInset: this.bottomBarHeight,
+              storageKey: 'readerSideBar',
+              capsuleColor: '#59000000',
+              capsuleBorder: { width: 0.5, color: '#33FFFFFF' } as BorderOptions,
+              itemLabelColor: '#FFFFFF',
+              itemIconColor: '#FFFFFF',
+              itemDisabledColor: '#66FFFFFF'
+            })
+          }
+          .width('100%')
+          .height('100%')
+          .hitTestBehavior(HitTestMode.Transparent)
+          .transition(TransitionEffect.OPACITY.animation({ duration: 250, curve: Curve.EaseInOut }))
+        }
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#1A1A1A')
+    }
+    .hideTitleBar(true)
+    .onReady((ctx: NavDestinationContext) => {
+      this.onPageReady(ctx);
+    })
+  }
+
   /**
    * 滑杆跳页：滚动态直接 scrollToIndex；翻页态经 SwiperController.changeIndex 无动画直达，
    * 落点同步与进度保存由 Swiper.onChange 统一上报，此处仅即时刷新页码显示。
@@ -596,8 +816,9 @@ struct ImageViewerPage {
       return;
     }
     if (this.isPagedMode) {
-      this.swiperController.changeIndex(this.isRtl ? (this.totalImages - 1 - page) : page, false);
+      this.swiperController.changeIndex(page, false);
       this.currentVisibleIndex = page;
+      this.swiperInitialIndex = page;
     } else {
       this.currentVisibleIndex = page;
       this.listScroller.scrollToIndex(page, false, ScrollAlign.START);
@@ -605,27 +826,6 @@ struct ImageViewerPage {
       this.preloadNearbyPixelMaps(page);
       this.scheduleSavePosition(page);
     }
-  }
-
-  /**
-   * 横向翻页恢复定位。
-   * 本 SDK 的 SwiperController 无 changeTo，故利用 Swiper 的 index 初始索引：
-   * 加载期间 Swiper 未挂载（isLoading 为真时整页是加载界面），加载完成后 Swiper 以
-   * swiperInitialIndex 作为初始索引直接挂载到目标页，无滑动动画。
-   */
-  private beginSwiperRestore(target: number, gen: number): void {
-    // 自然页码 -> Swiper 下标（RTL 反转）。加载期间 Swiper 未挂载，加载后以此索引直接定位
-    this.swiperInitialIndex = this.isRtl ? (this.totalImages - 1 - target) : target;
-    this.restorePageTarget = target;
-    this.currentVisibleIndex = target;
-    this.restoreGuard = true;
-    // 挂载/落点稳定后再开放索引上报与写盘
-    setTimeout(() => {
-      if (gen === this.chapterGeneration) {
-        this.restoreGuard = false;
-        this.restorePageTarget = -1;
-      }
-    }, 400);
   }
 
   /**
@@ -686,6 +886,27 @@ struct ImageViewerPage {
   }
 
   /**
+   * 横向翻页恢复定位。
+   * 本 SDK 的 SwiperController 无 changeTo，故利用 Swiper 的 index 初始索引：
+   * 加载期间 Swiper 未挂载（isLoading 为真时整页是加载界面），加载完成后 Swiper 以
+   * swiperInitialIndex 作为初始索引直接挂载到目标页，无滑动动画。
+   */
+  private beginSwiperRestore(target: number, gen: number): void {
+    // Swiper 通过 direction(Rtl) 自动镜像，索引即自然页号；加载后以初始索引直接定位
+    this.swiperInitialIndex = target;
+    this.restorePageTarget = target;
+    this.currentVisibleIndex = target;
+    this.restoreGuard = true;
+    // 挂载/落点稳定后再开放索引上报与写盘
+    setTimeout(() => {
+      if (gen === this.chapterGeneration) {
+        this.restoreGuard = false;
+        this.restorePageTarget = -1;
+      }
+    }, 400);
+  }
+
+  /**
    * 横向翻页（Swiper）内容。抽成 @Builder 以便通过 swiperToggle 翻转在两个分支间切换，
    * 从而在切章时强制销毁并重建 Swiper（回到首页），避免沿用上一章索引。
    */
@@ -694,12 +915,14 @@ struct ImageViewerPage {
     Swiper(this.swiperController) {
       LazyForEach(this.imageDataSource, (img: JmImageInfo, index: number) => {
         this.swiperItem(index)
-      }, (img: JmImageInfo, index: number) => `${this.isRtl ? (this.totalImages - 1 - index) : index}`)
+      }, (img: JmImageInfo, index: number) => `${index}`)
     }
     .width('100%')
     .height('100%')
     .indicator(false)
     .loop(false)
+    // 日漫 RTL：通用 direction 镜像能力自动反转排列与滑动方向，索引保持自然页号
+    .direction(this.isRtl ? Direction.Rtl : Direction.Ltr)
     // 初始显示索引：仅挂载时生效，用于进入/切章时直接定位到目标页（无滑动动画）
     .index(this.swiperInitialIndex)
     .cachedCount(2)
@@ -707,8 +930,8 @@ struct ImageViewerPage {
     // 放大时禁用翻页，改由外层 Scroll 平移看图（避免手势冲突）
     .disableSwipe(this.isZoomed)
     .onChange((index: number) => {
-      // Swiper 下标 -> 自然页码（RTL 反转）
-      let natural = this.isRtl ? (this.totalImages - 1 - index) : index;
+      // direction 镜像下 Swiper 索引即自然页号
+      let natural = index;
       if (this.restoreGuard) {
         // 恢复阶段：定位由初始索引完成，期间只维持目标页，不采信重建瞬间的瞬时索引
         if (this.restorePageTarget >= 0) {
@@ -718,46 +941,8 @@ struct ImageViewerPage {
       }
       if (natural >= 0 && natural !== this.currentVisibleIndex) {
         this.currentVisibleIndex = natural;
+        this.swiperInitialIndex = natural;
         this.scheduleSavePosition(natural);
-      }
-    })
-  }
-
-  /**
-   * Swiper 单页内容（抽出为 @Builder，避免在 LazyForEach 生成函数体内写 let 触发 UI 语法限制）。
-   * 参数 index 为 Swiper 下标；RTL 模式下按 natural = total-1-index 映射回自然页号。
-   */
-  @Builder
-  private swiperItem(index: number) {
-    Column() {
-      if (this.decodedPixelMaps[this.isRtl ? (this.totalImages - 1 - index) : index]) {
-        Image(this.decodedPixelMaps[this.isRtl ? (this.totalImages - 1 - index) : index])
-          .width('100%')
-          .height('100%')
-          .objectFit(ImageFit.Contain)
-          .backgroundColor('#FFFFFF')
-      } else {
-        Image($r('app.media.loading'))
-          .width('100%')
-          .height('100%')
-          .objectFit(ImageFit.Contain)
-          .backgroundColor('#FFFFFF')
-      }
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .onAppear(() => {
-      let natural: number = this.isRtl ? (this.totalImages - 1 - index) : index;
-      this.loadPixelMap(natural);
-      this.preloadNearbyPixelMaps(natural);
-    })
-    .onDisAppear(() => {
-      let natural: number = this.isRtl ? (this.totalImages - 1 - index) : index;
-      let pm = this.decodedPixelMaps[natural];
-      if (pm) {
-        pm.release();
-        this.decodedPixelMaps.splice(natural, 1, null);
       }
     })
   }
@@ -1000,10 +1185,41 @@ struct ImageViewerPage {
   private onZoomStarted(): void {
   }
 
-  private onZoomStopped(): void {
-    if (this.isZoomed !== this.zoomScale > 1.0) {
-      this.isZoomed = this.zoomScale > 1.0;
+  /**
+   * Swiper 单页内容（抽出为 @Builder，避免在 LazyForEach 生成函数体内写 let 触发 UI 语法限制）。
+   * 参数 index 即自然页号（RTL 由通用 direction 镜像，不再手算反转）。
+   */
+  @Builder
+  private swiperItem(index: number) {
+    Column() {
+      if (this.decodedPixelMaps[index]) {
+        Image(this.decodedPixelMaps[index])
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Contain)
+          .backgroundColor('#FFFFFF')
+      } else {
+        Image($r('app.media.loading'))
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Contain)
+          .backgroundColor('#FFFFFF')
+      }
     }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .onAppear(() => {
+      this.loadPixelMap(index);
+      this.preloadNearbyPixelMaps(index);
+    })
+    .onDisAppear(() => {
+      let pm = this.decodedPixelMaps[index];
+      if (pm) {
+        pm.release();
+        this.decodedPixelMaps.splice(index, 1, null);
+      }
+    })
   }
 
   /** 顶栏：圆形返回钮 + 章节名 + 章节进度（玻璃圆角卡片，参考 Cimoc 阅读器顶栏） */
@@ -1145,220 +1361,13 @@ struct ImageViewerPage {
     })
   }
 
-  build() {
-    NavDestination() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      if (this.isLoading) {
-        Column() {
-          LoadingProgress()
-            .width(48)
-            .height(48)
-            .color('#FF5A5F')
-          Text('加载图片中...')
-            .fontSize(14)
-            .fontColor('#999999')
-            .margin({ top: 12 })
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor('#1A1A1A')
-      } else if (this.errorText.length > 0) {
-        Column() {
-          Text(this.errorText)
-            .fontSize(16)
-            .fontColor('#FF5A5F')
-            .margin({ bottom: 16 })
-          Button('重试')
-            .fontSize(14)
-            .backgroundColor('#FF5A5F')
-            .fontColor('#FFFFFF')
-            .borderRadius(6)
-            .onClick(() => this.loadImagesWithCache())
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor('#1A1A1A')
-      } else if (this.images.length === 0) {
-        Column() {
-          Text('暂无图片')
-            .fontSize(16)
-            .fontColor('#999999')
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor('#1A1A1A')
-      } else {
-        Scroll(this.scrollScroller) {
-          if (this.isPagedMode) {
-            // 两个分支都渲染同一个 Swiper；借助 swiperToggle 翻转，可在切章时强制销毁并重建
-            // Swiper，使其回到首页(index=0)，避免沿用上一章索引导致恢复页码错乱/后退
-            if (this.swiperToggle) {
-              this.swiperContent();
-            } else {
-              this.swiperContent();
-            }
-          } else {
-            // 竖向滚动模式：List 连续纵向滚动
-            List({ scroller: this.listScroller }) {
-              LazyForEach(this.imageDataSource, (img: JmImageInfo, index: number) => {
-                ListItem() {
-                  if (this.decodedPixelMaps[index]) {
-                    Image(this.decodedPixelMaps[index])
-                      .width('100%')
-                      .objectFit(ImageFit.Contain)
-                      .backgroundColor('#FFFFFF')
-                  } else {
-                    Image($r('app.media.loading'))
-                      .width('100%')
-                      .objectFit(ImageFit.Contain)
-                      .backgroundColor('#FFFFFF')
-                  }
-                }
-                .width('100%')
-                .onAppear(() => {
-                  // 只负责加载：cachedCount(10) 会让屏外 ±10 项也触发 onAppear，
-                  // 用它算页码会偏很多，页码统一交给 List.onScrollIndex 上报
-                  this.loadPixelMap(index);
-                  this.preloadNearbyPixelMaps(index);
-                })
-                .onDisAppear(() => {
-                  let pm = this.decodedPixelMaps[index];
-                  if (pm) {
-                    pm.release();
-                    this.decodedPixelMaps.splice(index, 1, null);
-                  }
-                })
-              }, (img: JmImageInfo, index: number) => `${index}`)
-            }
-            .listDirection(Axis.Vertical)
-            // 未缩放时由 List 纵向滚动，滑条走内层；放大后交给外层 Scroll
-            .scrollBar(this.isZoomed ? BarState.Off : BarState.Auto)
-            .scrollBarColor('#BBBBBB')
-            .scrollBarWidth(6)
-            .cachedCount(10)
-            .onScrollIndex((start: number, end: number) => {
-              // 首可见项变化时回调，是当前页码唯一准确的来源
-              if (this.restoreGuard) {
-                return;
-              }
-              this.reportVisibleIndex(this.resolveVisibleIndex(start, end));
-            })
-            .onReachEnd(() => {
-              // 末页保底：isAtEnd 要到滚动的最后一帧才为真，onScrollIndex 可能来不及修正
-              if (!this.restoreGuard) {
-                this.reportVisibleIndex(this.totalImages - 1);
-              }
-              // 滚到底不自动切章：唤起工具栏由用户决定去向（参考 Cimoc 阅读器）
-              if (!this.showControls) {
-                this.toggleControls();
-              }
-            })
-            .width('100%')
-            .height('100%')
-            .nestedScroll({
-              scrollForward: NestedScrollMode.PARENT_FIRST,
-              scrollBackward: NestedScrollMode.PARENT_FIRST
-            })
-          }
-        }
-        .width('100%')
-        .height('100%')
-        // scrollable 必须始终为 FREE：Scroll 的双指捏合缩放由组件自身的触摸处理提供，
-        // 一旦在未缩放态置为 None，捏合会被完全禁用 → onDidZoom 不触发 → isZoomed 恒为 false
-        // → scrollable 恒为 None，形成"永远无法放大"的死锁。
-        // 未缩放时不会有抢手势问题：外层 Scroll 的内容就是内层 List/Swiper 本身（均 100% 宽高），
-        // 内容高度与视口等高，外层没有可滚动范围，滚动手势仍由内层 List/Swiper 正常处理。
-        .scrollable(ScrollDirection.FREE)
-        .maxZoomScale(3.0)
-        .minZoomScale(1.0)
-        .zoomScale(this.zoomScale)
-        .enableBouncesZoom(true)
-        .edgeEffect(EdgeEffect.None)
-        // 放大后由外层 Scroll 接管滚动（PARENT_FIRST），滑条走外层。
-        // 用 On 而不用 Auto：缩放态下拖拽是"平移"，Auto 常驻判定不稳定会不显示，
-        // 且 Auto 2 秒后自动隐藏，放大阅读时反而看不到进度。
-        .scrollBar(this.isZoomed ? BarState.On : BarState.Off)
-        .scrollBarColor('#BBBBBB')
-        .scrollBarWidth(6)
-        .onZoomStart(() => {
-          this.onZoomStarted();
-        })
-        .onDidZoom((scale: number) => {
-          this.zoomScale = scale;
-          let zoomed = scale > 1.0;
-          if (this.isZoomed !== zoomed) {
-            this.isZoomed = zoomed;
-          }
-        })
-        .onZoomStop(() => {
-          this.onZoomStopped();
-        })
-        .onClick(() => this.toggleControls())
-
-        // ── 悬浮工具栏：顶/底玻璃圆角卡片同步显隐；中段透传点击(收起)与捏合缩放 ──
-        if (this.showControls) {
-          Column() {
-            this.topBar()
-            Blank()
-              .layoutWeight(1)
-              .hitTestBehavior(HitTestMode.None)
-            this.bottomBar()
-          }
-          .width('100%')
-          .height('100%')
-          .hitTestBehavior(HitTestMode.None)
-
-          // 侧栏（与搜索页同一组件）：可拖动、松手左右吸附、位置持久化、跟随握姿换边；
-          // 纵向限制在顶栏与底栏之间的空白区（topBarHeight / bottomBarHeight 由两栏实测）。
-          // 与工具栏同受 showControls 驱动；包装层 Transparent 不拦截空白区点击。
-          Stack() {
-            SmartSideBar({
-              items: [
-                {
-                  label: this.isFavorited ? '已收藏' : '收藏',
-                  icon: this.isFavorited ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'),
-                  enabled: !this.favLoading
-                } as SideBarItemData,
-                { label: '下载', icon: $r('sys.symbol.download') } as SideBarItemData
-              ],
-              onItemClick: (index: number) => {
-                if (index === 0) {
-                  this.onToggleFavorite();
-                } else if (index === 1) {
-                  this.onDownloadFromReader();
-                }
-              },
-              defaultDock: 1,
-              allowDockBottom: false,
-              followGripOnMount: true,
-              topInset: this.topBarHeight,
-              bottomInset: this.bottomBarHeight,
-              storageKey: 'readerSideBar',
-              capsuleColor: '#59000000',
-              capsuleBorder: { width: 0.5, color: '#33FFFFFF' } as BorderOptions,
-              itemLabelColor: '#FFFFFF',
-              itemIconColor: '#FFFFFF',
-              itemDisabledColor: '#66FFFFFF'
-            })
-          }
-          .width('100%')
-          .height('100%')
-          .hitTestBehavior(HitTestMode.Transparent)
-          .transition(TransitionEffect.OPACITY.animation({ duration: 250, curve: Curve.EaseInOut }))
-        }
+  private onZoomStopped(): void {
+    if (this.isZoomed !== this.zoomScale > 1.0) {
+      if (this.isPagedMode) {
+        this.swiperInitialIndex = this.currentVisibleIndex;
       }
+      this.isZoomed = this.zoomScale > 1.0;
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#1A1A1A')
-    }
-    .hideTitleBar(true)
-    .onReady((ctx: NavDestinationContext) => {
-      this.onPageReady(ctx);
-    })
   }
 }
 
