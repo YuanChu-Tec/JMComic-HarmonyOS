@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        提交前请阅读 [CONTRIBUTING.md](../../CONTRIBUTING.md)：**优先接受 UI 重新设计**，稳定页为首页 / 分类 / 漫画详情 / 小说 / 评论 / 搜索 / 防失联；其它页面与功能仍在演进，需先确认方向。**不接受大规模重构与未讨论的新功能。**
+        提交前请阅读 [CONTRIBUTING.md](../../CONTRIBUTING.md)：**优先接受 UI 重新设计**，稳定页为首页 / 分类 / 漫画详情 / 小说三页 / 评论 / 搜索 / 防失联；其它页面与功能仍在演进，需先确认方向。**不接受大规模重构与未讨论的新功能。**
   - type: textarea
     id: intent
     attributes:

@@ -15,7 +15,9 @@
 | 首页    | `entry/src/main/ets/pages/HomeView.ets`                                                         |
 | 分类页   | `entry/src/main/ets/pages/CategoryView.ets`                                                     |
 | 漫画详情页 | `entry/src/main/ets/pages/AlbumDetailPage.ets`                                                  |
-| 小说页   | `entry/src/main/ets/pages/NovelsView.ets`                                                       |
+| 小说列表页 | `entry/src/main/ets/pages/NovelsView.ets`                                                       |
+| 小说详情页 | `entry/src/main/ets/pages/NovelDetailPage.ets`                                                  |
+| 小说阅读页 | `entry/src/main/ets/pages/NovelReaderPage.ets`                                                  |
 | 评论页   | `entry/src/main/ets/pages/AlbumCommentPage.ets`、`entry/src/main/ets/components/CommentItem.ets` |
 | 搜索页   | `entry/src/main/ets/pages/SearchPage.ets`                                                       |
 | 防失联页  | `entry/src/main/ets/pages/AboutPage.ets`                                                        |
@@ -32,7 +34,7 @@ Issue 讨论并获得确认，再写 PR。
 
 以下页面仍在演进，架构与数据链路会继续变动，**不接受直接按个人审美重做 UI 或顺手重构**；如确有必要，先在 Issue 里对齐设计方向：
 
-- 阅读页 `ImageViewerPage.ets`
+- 漫画阅读页 `ImageViewerPage.ets`
 - 个人中心 `ProfileView.ets`
 - 讨论区 `ForumView.ets`
 - 游戏 / 小电影 `GamesPage.ets`、`MoviesPage.ets`
