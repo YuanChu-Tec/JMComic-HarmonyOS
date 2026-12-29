@@ -86,7 +86,7 @@ export interface CleanupResult {
  * 因此 filesDir 里稳定只有 PNG、meta.json、封面三类。
  */
 export class ComicLibrary {
-  private static instance: ComicLibrary | null = null;
+  private static initPromise: Promise<ComicLibrary> | null = null;
   private static staticBaseDir: string = '';
   private baseDir: string = '';
   /** 可重建的中间产物（服务器原始图）放这里：系统或「清理缓存」随时可删，删了不影响阅读 */
@@ -105,12 +105,21 @@ export class ComicLibrary {
   }
 
   static async getInstance(): Promise<ComicLibrary> {
-    if (ComicLibrary.instance === null) {
-      let lib = new ComicLibrary();
-      await lib.init();
-      ComicLibrary.instance = lib;
+    // 扫描期间可能进入阅读页，共享同一次索引重建和旧数据迁移。
+    if (ComicLibrary.initPromise !== null) return ComicLibrary.initPromise;
+    ComicLibrary.initPromise = ComicLibrary.createInstance();
+    try {
+      return await ComicLibrary.initPromise;
+    } catch (e) {
+      ComicLibrary.initPromise = null;
+      throw e as Error;
     }
-    return ComicLibrary.instance;
+  }
+
+  private static async createInstance(): Promise<ComicLibrary> {
+    let lib: ComicLibrary = new ComicLibrary();
+    await lib.init();
+    return lib;
   }
 
   static sanitizeFileName(name: string): string {
@@ -392,7 +401,7 @@ export class ComicLibrary {
             // 旧版本把原始图放在 filesDir，现已移到 cacheDir：扫到就清，避免仓库体积虚高
             ComicLibrary.removeLegacyOriginals(dir);
             ComicLibrary.removeTmpFiles(dir);
-            this.indexChapter(albumId, photoId, dirName, dir, legacy.get(photoId));
+            await this.indexChapter(albumId, photoId, dirName, dir, legacy.get(photoId));
           }
         }
         // 旧版一章一个 json 的清单目录：信息已并入 meta.json，迁移后删除
@@ -448,16 +457,17 @@ export class ComicLibrary {
    * 索引一个章节目录。有 meta.json 就是提交记录；没有则是下载中断，
    * 只依据目录名建一条未提交记录（不写 meta.json，否则会伪造「已对齐」）。
    */
-  private indexChapter(albumId: number, photoId: string, dirName: string,
-    dir: string, legacy: ChapterMeta | undefined): void {
+  private async indexChapter(albumId: number, photoId: string, dirName: string,
+    dir: string, legacy: ChapterMeta | undefined): Promise<void> {
     let meta: ChapterMeta | null = null;
-    let metaPath = `${dir}/meta.json`;
-    if (fileIo.accessSync(metaPath)) {
-      try {
-        meta = ComicLibrary.normalizeMeta(JSON.parse(fileIo.readTextSync(metaPath)) as ChapterMeta);
-      } catch (e) {
-        console.warn(`[ComicLibrary] bad meta ${dir}: ${JSON.stringify(e)}`);
+    let metaPath: string = `${dir}/meta.json`;
+    try {
+      if (await fileIo.access(metaPath)) {
+        let content: string = await fileIo.readText(metaPath);
+        meta = ComicLibrary.normalizeMeta(JSON.parse(content) as ChapterMeta);
       }
+    } catch (e) {
+      console.warn(`[ComicLibrary] bad meta ${dir}: ${JSON.stringify(e)}`);
     }
     if (meta === null || meta.fingerprint === '') {
       this.metaCache.set(photoId, {
