@@ -26,12 +26,6 @@ export interface ImageViewerParams {
   currentChapterIndex?: number;
 }
 
-/** AlbumCommentPage */
-export interface CommentPageParams {
-  albumId: number;
-  albumName: string;
-}
-
 /** 官方 /comic?id=&title= 页：promote 类型分区的「查看更多」 */
 export interface SectionMoreParams {
   id: string;

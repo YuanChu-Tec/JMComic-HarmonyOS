@@ -10,17 +10,17 @@
 欢迎对界面做视觉、布局与交互层面的重新设计，尤其是下列**已稳定、基本不会再演进**的页面——这些页面的 UI
 可以安全重做，不需要担心与后续功能演进冲突：
 
-| 页面    | 源码                                                                                              |
-|-------|-------------------------------------------------------------------------------------------------|
-| 首页    | `entry/src/main/ets/pages/HomeView.ets`                                                         |
-| 分类页   | `entry/src/main/ets/pages/CategoryView.ets`                                                     |
-| 漫画详情页 | `entry/src/main/ets/pages/AlbumDetailPage.ets`                                                  |
-| 小说列表页 | `entry/src/main/ets/pages/NovelsView.ets`                                                       |
-| 小说详情页 | `entry/src/main/ets/pages/NovelDetailPage.ets`                                                  |
-| 小说阅读页 | `entry/src/main/ets/pages/NovelReaderPage.ets`                                                  |
-| 评论页   | `entry/src/main/ets/pages/AlbumCommentPage.ets`、`entry/src/main/ets/components/CommentItem.ets` |
-| 搜索页   | `entry/src/main/ets/pages/SearchPage.ets`                                                       |
-| 防失联页  | `entry/src/main/ets/pages/AboutPage.ets`                                                        |
+| 页面    | 源码                                              |
+|-------|-------------------------------------------------|
+| 首页    | `entry/src/main/ets/pages/HomeView.ets`         |
+| 分类页   | `entry/src/main/ets/pages/CategoryView.ets`     |
+| 漫画详情页 | `entry/src/main/ets/pages/AlbumDetailPage.ets`  |
+| 小说列表页 | `entry/src/main/ets/pages/NovelsView.ets`       |
+| 小说详情页 | `entry/src/main/ets/pages/NovelDetailPage.ets`  |
+| 小说阅读页 | `entry/src/main/ets/pages/NovelReaderPage.ets`  |
+| 评论组件  | `entry/src/main/ets/components/CommentItem.ets` |
+| 搜索页   | `entry/src/main/ets/pages/SearchPage.ets`       |
+| 防失联页  | `entry/src/main/ets/pages/AboutPage.ets`        |
 
 上述页面相关组件（`entry/src/main/ets/components/`）、颜色/字符串资源（`entry/src/main/resources/base/element/`
 ）的配套调整，只要服务于同一份 UI 设计，同样欢迎。

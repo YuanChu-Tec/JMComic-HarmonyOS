@@ -26,11 +26,6 @@
       "buildFunction": "DownloadPageBuilder"
     },
     {
-      "name": "AlbumCommentPage",
-      "pageSourceFile": "src/main/ets/pages/AlbumCommentPage.ets",
-      "buildFunction": "AlbumCommentPageBuilder"
-    },
-    {
       "name": "AboutPage",
       "pageSourceFile": "src/main/ets/pages/AboutPage.ets",
       "buildFunction": "AboutPageBuilder"

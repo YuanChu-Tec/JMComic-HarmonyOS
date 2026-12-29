@@ -54,7 +54,7 @@ struct AlbumDetailPage {
   /** 官方目录：默认展开第 0 组，按 10 话分组 */
   @State expandedEpisode: number = 0;
   @State activeChapterId: number = -1;
-  /** 评论分页：复用 AlbumCommentPage 的数据源与 CommentItemComponent */
+  /** 评论分页：复用 CommentItemComponent 与 comments 资源 */
   @State comments: CommentInfo[] = [];
   @State commentPage: number = 1;
   @State commentTotal: number = 0;
@@ -877,7 +877,7 @@ struct AlbumDetailPage {
     .alignItems(HorizontalAlign.Start)
   }
 
-  /** 与 AlbumCommentPage 完全一致的卡片调用 */
+  /** 评论卡片调用 */
   @Builder
   CommentItemView(comment: CommentInfo, index: number) {
     CommentItemComponent({
@@ -893,7 +893,7 @@ struct AlbumDetailPage {
       .margin({ top: 8, left: 12, right: 12 })
   }
 
-  /** 与 AlbumCommentPage 一致的首屏空态 / 加载中 / 加载失败 */
+  /** 首屏空态 / 加载中 / 加载失败 */
   @Builder
   CommentEmpty() {
     if (this.commentLoading && this.comments.length === 0) {
@@ -933,7 +933,7 @@ struct AlbumDetailPage {
     }
   }
 
-  /** 与 AlbumCommentPage 一致的加载更多 / 失败 / 没有更多 */
+  /** 加载更多 / 失败 / 没有更多 */
   @Builder
   CommentFooter() {
     if (this.commentLoading) {
@@ -1187,7 +1187,7 @@ struct AlbumDetailPage {
     .onShown(() => this.onPageShow())
   }
 
-  /** 评论首屏：与 AlbumCommentPage 同源（DataResource.comments + RefreshBlocking） */
+  /** 评论首屏：DataResource.comments + LoadIfMissing */
   private async loadComments(): Promise<void> {
     if (this.commentsLoading) {
       return;
@@ -1273,7 +1273,7 @@ struct AlbumDetailPage {
     }
   }
 
-  /** 评论回复：与 AlbumCommentPage 同款登录检查 + 发送 + 清空本地评论页重载 */
+  /** 评论回复：登录检查 + 发送 + 清空本地评论页重载 */
   private async handleSendReply(commentId: string, _albumId: string, text: string): Promise<void> {
     if (this.isSendingReply) {
       return;
@@ -1925,7 +1925,7 @@ struct AlbumDetailPage {
     }
   }
 
-  /** 开启新话题：与 AlbumCommentPage.onSendComment 同源 */
+  /** 开启新话题：发表后清空本地评论页重载 */
   private async onSendNewTopic(): Promise<void> {
     let text = this.newTopicText.trim();
     if (!text || this.isSendingReply) {

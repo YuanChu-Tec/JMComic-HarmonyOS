@@ -32,7 +32,7 @@ body:
         - 小说列表页 (NovelsView)
         - 小说详情页 (NovelDetailPage)
         - 小说阅读页 (NovelReaderPage)
-        - 评论页 (AlbumCommentPage / CommentItem)
+        - 评论组件 (CommentItem)
         - 搜索页 (SearchPage)
         - 防失联页 (AboutPage)
         - 其它页面（仍在演进，需先确认方向）
