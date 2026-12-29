@@ -10,12 +10,13 @@ import { AlbumDao } from '../storage/AlbumDao';
 import { NovelDao } from '../storage/NovelDao';
 import { MemoryCache } from '../services/MemoryCache';
 import { ComicAlbum, CommentInfo, parseCommentRaw } from '../models/ComicAlbum';
-import { Novel } from '../models/Novel';
+import { Novel, novelPatchFromDetail } from '../models/Novel';
 import {
   CommentInfoRaw,
   FavoriteAlbumItem,
   JmAlbumDetail,
   JmPromoteSection,
+  NovelDetailRaw,
   NovelItemRaw,
   NovelListData,
   RespJmAlbumInfo,
@@ -59,6 +60,11 @@ export class NovelPage implements DataEntry {
   cached: boolean = false;
 }
 
+/** 小说详情快照 */
+export interface NovelDetailSnapshot extends DataEntry {
+  novel: Novel;
+}
+
 /** 论坛评论固定 ownerId */
 export const FORUM_OWNER_ID: string = 'forum';
 
@@ -82,7 +88,12 @@ export class ResourceProvider implements DataProvider {
         return sections === null ? null : { sections: sections } as PromoteSnapshot;
       }
       case ResourceType.Comments:
+      case ResourceType.NovelComments:
         return await this.readCommentPage(resource);
+      case ResourceType.NovelDetail: {
+        let novel: Novel | null = (await NovelDao.getInstance()).get(resource.novelId);
+        return novel === null ? null : { novel: novel } as NovelDetailSnapshot;
+      }
       case ResourceType.NovelList:
       case ResourceType.NovelSearch: {
         let page = this.memory.get<NovelPage>(resource.cacheKey());
@@ -115,7 +126,11 @@ export class ResourceProvider implements DataProvider {
         await this.fetchAlbum(resource);
         return;
       case ResourceType.Comments:
+      case ResourceType.NovelComments:
         await this.fetchComments(resource);
+        return;
+      case ResourceType.NovelDetail:
+        await this.fetchNovelDetail(resource);
         return;
       case ResourceType.NovelList:
       case ResourceType.NovelSearch:
@@ -283,6 +298,20 @@ export class ResourceProvider implements DataProvider {
     this.memory.set(resource.cacheKey(), page, FEED_TTL_MS);
   }
 
+  /** 详情接口 /novel → 列级增量落 novel / novel_chapter 表，再读回实体 */
+  private async fetchNovelDetail(resource: DataResource): Promise<void> {
+    if (resource.novelId <= 0) {
+      return;
+    }
+    let data = dataOf(await this.api.novelDetail({ 'nid': `${resource.novelId}` }));
+    if (data === null) {
+      return;
+    }
+    let dto = data as Object as NovelDetailRaw;
+    let dao = await NovelDao.getInstance();
+    dao.updateNovel(resource.novelId, novelPatchFromDetail(dto));
+  }
+
   // ─── 评论 ───
 
   /** 评论只保留进程内内存态，对齐官方不做本地持久化 */
@@ -291,8 +320,10 @@ export class ResourceProvider implements DataProvider {
   }
 
   private async fetchComments(resource: DataResource): Promise<void> {
-    let owner = resource.ownerId === FORUM_OWNER_ID ? '' : resource.ownerId;
-    let data = await this.api.forum(resource.kind, owner, resource.page);
+    let isNovel: boolean = resource.type === ResourceType.NovelComments;
+    let owner = isNovel || resource.ownerId === FORUM_OWNER_ID ? '' : resource.ownerId;
+    let data = await this.api.forum(
+      isNovel ? 'novel' : resource.kind, owner, resource.page, '', isNovel ? resource.ownerId : '');
     let list = data.list !== undefined && data.list !== null ? data.list : [];
     let comments = list.map((raw: CommentInfoRaw) => parseCommentRaw(raw));
     this.memory.set(resource.cacheKey(), {

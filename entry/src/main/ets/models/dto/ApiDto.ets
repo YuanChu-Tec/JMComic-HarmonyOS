@@ -233,13 +233,19 @@ export interface JmUserData {
 export interface CommentInfoRaw {
   CID: string;
   UID: string;
-  username: string;
+  username?: string;
+
+  /** 小说评论用昵称字段 */
+  nickname?: string;
   content: string;
   likes: number;
   addtime: string;
   photo: string;
   name: string;
   AID: string;
+
+  /** 小说 id（小说评论返回 NID） */
+  NID?: string | number;
   expinfo: CommentExpInfo;
   replys: CommentInfoRaw[];
 }

@@ -1,7 +1,8 @@
 import { ApiService } from '../network/ApiService';
 import { CacheManager } from '../services/CacheManager';
 import { ErrorCenter } from '../common/ErrorCenter';
-import { navPush, openInBrowser } from '../common/NavHelper';
+import { navPush } from '../common/NavHelper';
+import { NovelDetailParams } from '../common/RouteParams';
 import {
   FavoriteFolderItem, NovelActionData, NovelFavoritesData,
 } from '../models/dto/ApiDto';
@@ -57,6 +58,8 @@ export struct NovelsView {
   @State filter: string = '';
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   @StorageProp('isLoggedIn') loggedIn: boolean = false;
+  /** 详情页标签/作者点击后请求小说 Tab 搜索该关键字 */
+  @StorageProp('novelsTabFilterTick') @Watch('onTabFilterRequest') novelsTabFilterTick: number = 0;
 
   private api: ApiService = ApiService.getInstance();
   private cache: CacheManager | null = null;
@@ -598,12 +601,25 @@ export struct NovelsView {
     }
   }
 
-  /** 官方卡片跳转 /novels/detail?nid=&filter=：本端未迁详情页，交系统浏览器打开官方网页 */
+  /** 官方卡片跳转 /novels/detail?nid=&filter= */
   private openDetail(item: Novel): void {
-    let host: string = this.api.getMainWebHost();
-    if (host.length === 0) {
+    navPush('NovelDetailPage', {
+      nid: `${item.id}`,
+      filter: this.filter
+    } as NovelDetailParams);
+  }
+
+  /** 消费详情页的标签/作者筛选请求，消费后复位 */
+  private onTabFilterRequest(): void {
+    let tick: number = AppStorage.get<number>('novelsTabFilterTick') ?? 0;
+    if (tick <= 0) {
       return;
     }
-    openInBrowser(`${host}/novels/detail?nid=${item.id}&filter=${encodeURIComponent(this.filter)}`);
+    AppStorage.setOrCreate('novelsTabFilterTick', 0);
+    let keyword: string = AppStorage.get<string>('novelsTabFilter') ?? '';
+    AppStorage.setOrCreate('novelsTabFilter', '');
+    if (keyword.length > 0) {
+      this.searchNovel(keyword);
+    }
   }
 }

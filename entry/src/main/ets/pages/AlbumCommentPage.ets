@@ -155,7 +155,9 @@ struct AlbumCommentPage {
                 CommentItemComponent({
                   comment: comment,
                   index: index + 1,
-                  onSendReply: this.handleSendReply,
+                  onSendReply: (commentId: string, text: string): void => {
+                    this.handleSendReply(commentId, comment.linkBookId, text);
+                  },
                   onDeleteComment: this.handleDeleteComment,
                   currentAlbumId: this.albumId,
                   linkClickable: false,  // 评论页关联漫画不可点击

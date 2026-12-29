@@ -988,7 +988,8 @@ export class ApiService {
    * @param page 页码 (从1开始)
    * @returns 评论列表和总数
    */
-  async forum(mode: string = 'manhua', albumId: string = '', page: number = 1, uid: string = ''): Promise<CommentPageData> {
+  async forum(mode: string = 'manhua', albumId: string = '', page: number = 1,
+    uid: string = '', novelId: string = ''): Promise<CommentPageData> {
     let params: Record<string, string> = {
       'mode': mode,
       'page': page.toString(),
@@ -998,6 +999,9 @@ export class ApiService {
     }
     if (uid) {
       params['uid'] = uid;
+    }
+    if (novelId) {
+      params['nid'] = novelId;
     }
 
     let resp = await this.executeGet<CommentPageData>(API_FORUM_LIST, params);

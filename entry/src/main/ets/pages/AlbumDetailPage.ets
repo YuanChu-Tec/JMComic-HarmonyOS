@@ -30,7 +30,6 @@ import { AlbumDetailSnapshot, CommentPageSnapshot } from '../repository/Resource
 import { DataResource } from '../repository/Resource';
 import { ErrorCenter } from '../common/ErrorCenter';
 import { CommentItemComponent } from '../components/CommentItem';
-import { PagedGridList } from '../components/PagedGridList';
 import { ShareSheet } from '../components/ShareSheet';
 import { NewTopicSheet } from '../components/NewTopicSheet';
 import { getDialogMaterial } from '../utils/UiEffects';
@@ -55,16 +54,14 @@ struct AlbumDetailPage {
   /** 官方目录：默认展开第 0 组，按 10 话分组 */
   @State expandedEpisode: number = 0;
   @State activeChapterId: number = -1;
-  /** 评论分页：复用 AlbumCommentPage 的数据源与 PagedGridList 容器 */
+  /** 评论分页：复用 AlbumCommentPage 的数据源与 CommentItemComponent */
   @State comments: CommentInfo[] = [];
-  @State commentCount: number = 0;
   @State commentPage: number = 1;
   @State commentTotal: number = 0;
   @State commentLoading: boolean = false;
   @State commentLoadFailed: boolean = false;
-  @State commentDataVersion: number = 0;
-  @State commentLoadMoreTrigger: number = 0;
-  @State commentScrollAtEnd: boolean = false;
+  /** 评论触底加载单次锁：离开底部后重新武装 */
+  private commentLoadArmed: boolean = true;
   @State newTopicText: string = '';
   @State showAllTags: boolean = false;
   /** 官方本地 likedItems 去重 + 相关作品点赞/收藏态 */
@@ -660,9 +657,9 @@ struct AlbumDetailPage {
     .height(this.bannerHeightValue)
   }
 
-  /** 官方 nav：三等分，选中项橙色 2px 下划线；作为 ListItemGroup 的 sticky header */
+  /** 官方 nav：三等分，选中项橙色 2px 下划线；floating=true 为吸顶副本，不参与吸顶判定 */
   @Builder
-  TabBarHeader() {
+  TabBarHeader(floating: boolean = false) {
     Row() {
       ForEach([
         this.resourceText($r('app.string.detail_menu_items_0')),
@@ -694,9 +691,11 @@ struct AlbumDetailPage {
     .height(40)
     .backgroundColor($r('app.color.default_bg'))
     .onAreaChange((_oldArea: Area, newArea: Area) => {
-      // 用窗口绝对坐标判断 header 是否已吸顶到 topSafeHeight
-      // 去掉 +1 容差：header 顶边未贴合 topSafeHeight 前不显示，避免露出细缝
-      this.headerStuck = Number(newArea.globalPosition.y) <= this.topSafeHeight;
+      if (!floating) {
+        // 用窗口绝对坐标判断 header 是否已吸顶到 topSafeHeight
+        // 去掉 +1 容差：header 顶边未贴合 topSafeHeight 前不显示，避免露出细缝
+        this.headerStuck = Number(newArea.globalPosition.y) <= this.topSafeHeight;
+      }
     })
   }
 
@@ -743,9 +742,9 @@ struct AlbumDetailPage {
     }
   }
 
-  /** 官方评论分页：遵守社区规范提示行 + 开启新话题行 + CommentItemComponent + PagedGridList */
+  /** 官方评论分页头部：遵守社区规范提示行 + 开启新话题行 */
   @Builder
-  CommentsPage() {
+  CommentsHeader() {
     Column() {
       // 官方：bg-white flex justify-center text-bbk py-4，
       // 按官方 [0,3) / [3,9) / [9,30) 切片 common_q.communityGuidelines，中间橙色加粗可点
@@ -804,35 +803,6 @@ struct AlbumDetailPage {
       .height(64)
       .justifyContent(FlexAlign.Center)
       .backgroundColor($r('app.color.bbk'))
-
-      PagedGridList({
-        itemCount: this.commentCount,
-        dataVersion: this.commentDataVersion,
-        columnsTemplate: '1fr',
-        rowsGap: 0,
-        contentLeft: 0,
-        contentRight: 0,
-        contentTop: 0,
-        contentBottom: 0,
-        scrollMode: true,
-        useOwnScroll: false,
-        loadMoreLocked: this.commentLoading,
-        loadMoreTrigger: this.commentLoadMoreTrigger,
-        scrollAtEnd: this.commentScrollAtEnd,
-        itemBuilder: (index: number) => {
-          this.CommentItemView(index)
-        },
-        emptyBuilder: () => {
-          this.CommentEmpty()
-        },
-        footerBuilder: () => {
-          this.CommentFooter()
-        },
-        keyBuilder: (index: number) => this.comments[index]?.id ?? `${index}`,
-        onLoadMore: () => {
-          this.loadMoreComments();
-        }
-      })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -909,11 +879,13 @@ struct AlbumDetailPage {
 
   /** 与 AlbumCommentPage 完全一致的卡片调用 */
   @Builder
-  CommentItemView(index: number) {
+  CommentItemView(comment: CommentInfo, index: number) {
     CommentItemComponent({
-      comment: this.comments[index],
+      comment: comment,
       index: index + 1,
-      onSendReply: this.handleSendReply,
+      onSendReply: (commentId: string, text: string): void => {
+        this.handleSendReply(commentId, comment.linkBookId, text);
+      },
       onDeleteComment: this.handleDeleteComment,
       currentAlbumId: this.albumId,
       linkClickable: false
@@ -984,7 +956,9 @@ struct AlbumDetailPage {
       .width('100%')
       .justifyContent(FlexAlign.Center)
       .padding({ top: 16, bottom: 16 })
-      .onClick(() => this.loadMoreComments())
+      .onClick(() => {
+        this.loadMoreComments(true);
+      })
     } else if (this.comments.length < this.commentTotal) {
       Text($r('app.string.setting_pagination_infinite'))
         .fontSize(13)
@@ -1080,16 +1054,11 @@ struct AlbumDetailPage {
             .layoutWeight(1)
           } else if (this.album) {
             Refresh({ refreshing: $$this.isRefreshing }) {
-              List({ scroller: this.resultScroller }) {
-                ListItem() {
-                  // 抵消 contentStartOffset，让大图继续延伸进状态栏
-                  Column() {
-                    this.DetailBanner()
-                  }
-                  .margin({ top: -this.topSafeHeight })
-                }
+              Scroll(this.resultScroller) {
+                Column() {
+                  // 大图从屏幕顶部开始，延伸进状态栏
+                  this.DetailBanner()
 
-                ListItem() {
                   // 官方：图片区外紧接通栏「开始阅读/继续阅读」，直角
                   if (this.album) {
                     Button(this.hasRead
@@ -1102,37 +1071,44 @@ struct AlbumDetailPage {
                       .backgroundColor($r('app.color.og'))
                       .onClick(() => this.readCurrentChapter())
                   }
-                }
 
-                ListItemGroup({ header: this.TabBarHeader() }) {
-                  ListItem() {
-                    if (this.activeTab === 0) {
-                      this.IntroPage()
-                    } else if (this.activeTab === 1) {
-                      this.CatalogPage()
+                  this.TabBarHeader()
+
+                  if (this.activeTab === 0) {
+                    this.IntroPage()
+                  } else if (this.activeTab === 1) {
+                    this.CatalogPage()
+                  } else {
+                    this.CommentsHeader()
+                    // 评论追加时 Scroll 的 yOffset 不变，新页自然落在下方
+                    ForEach(this.comments, (comment: CommentInfo, index: number) => {
+                      this.CommentItemView(comment, index)
+                    }, (comment: CommentInfo) => comment.id)
+                    if (this.comments.length === 0) {
+                      this.CommentEmpty()
                     } else {
-                      this.CommentsPage()
+                      this.CommentFooter()
                     }
                   }
-                }
 
-                ListItem() {
                   Column().height(this.bottomSafeHeight + 24)
                 }
+                .width('100%')
+                .constraintSize({ minHeight: '100%' })
+                .justifyContent(FlexAlign.Start)
               }
               .width('100%')
               .height('100%')
               .scrollBar(BarState.Off)
-              .sticky(StickyStyle.Header)
-              .contentStartOffset(this.topSafeHeight)
               .onDidScroll(() => {
-                // 离开底部时复位 PagedGridList 的 loadMoreArmed，下一次触底才能继续翻页
-                this.commentScrollAtEnd = this.activeTab === 2 && this.resultScroller.isAtEnd();
+                // 离开底部时解锁下一次触底加载
+                if (this.activeTab === 2 && !this.resultScroller.isAtEnd()) {
+                  this.commentLoadArmed = true;
+                }
               })
               .onReachEnd(() => {
                 if (this.activeTab === 2) {
-                  this.commentScrollAtEnd = true;
-                  this.commentLoadMoreTrigger++;
+                  this.loadMoreComments();
                 }
               })
             }
@@ -1170,14 +1146,19 @@ struct AlbumDetailPage {
         .height('100%')
         .backgroundColor($r('app.color.default_bg'))
 
-        // 仅补状态栏背景缺口：不承载 Tab 文字/点击
-        Row()
+        // 吸顶态：补状态栏缺口并固定 TabBar（替代 List.sticky）
+        if (this.headerStuck) {
+          Column() {
+            Row()
+              .width('100%')
+              .height(this.topSafeHeight)
+              .backgroundColor($r('app.color.default_bg'))
+              .hitTestBehavior(HitTestMode.None)
+            this.TabBarHeader(true)
+          }
           .width('100%')
-          .height(this.topSafeHeight)
-          .backgroundColor($r('app.color.default_bg'))
-          .hitTestBehavior(HitTestMode.None)
-          .visibility(this.headerStuck ? Visibility.Visible : Visibility.Hidden)
           .position({ x: 0, y: 0 })
+        }
         ShareSheet({ isShow: $showShareSheet, shareUrl: $shareUrl })
         NewTopicSheet({
           isShow: $showNewTopicSheet,
@@ -1219,10 +1200,9 @@ struct AlbumDetailPage {
         DataResource.comments('manhua', this.albumId.toString(), 1), DataPolicy.LoadIfMissing);
       if (snap !== null) {
         this.comments = snap.comments;
-        this.commentCount = snap.comments.length;
         this.commentTotal = snap.total;
         this.commentPage = 1;
-        this.commentDataVersion++;
+        this.commentLoadArmed = true;
         this.commentsLoaded = true;
       }
     } catch (err) {
@@ -1234,11 +1214,12 @@ struct AlbumDetailPage {
     }
   }
 
-  /** 评论翻页：追加到现有列表 */
-  private async loadMoreComments(): Promise<void> {
-    if (this.commentsLoading || this.comments.length >= this.commentTotal) {
+  /** 评论翻页：追加到评论列表，Scroll 的 yOffset 不变，新页自然落在下方 */
+  private async loadMoreComments(force: boolean = false): Promise<void> {
+    if ((!this.commentLoadArmed && !force) || this.commentsLoading || this.comments.length >= this.commentTotal) {
       return;
     }
+    this.commentLoadArmed = false;
     let next = this.commentPage + 1;
     this.commentsLoading = true;
     this.commentLoading = true;
@@ -1248,10 +1229,16 @@ struct AlbumDetailPage {
         DataResource.comments('manhua', this.albumId.toString(), next), DataPolicy.LoadIfMissing);
       if (snap !== null) {
         this.comments = this.comments.concat(snap.comments);
-        this.commentCount = this.comments.length;
         this.commentTotal = snap.total;
         this.commentPage = next;
-        this.commentDataVersion++;
+        // 布局更新后再解锁；加载完成瞬间仍贴底时不解锁，避免同一次触底连发下一页
+        setTimeout(() => {
+          if (this.activeTab !== 2 || !this.resultScroller.isAtEnd()) {
+            this.commentLoadArmed = true;
+          }
+        }, 0);
+      } else {
+        this.commentLoadArmed = true;
       }
     } catch (err) {
       console.error('[AlbumDetailPage] loadMoreComments error:', JSON.stringify(err));

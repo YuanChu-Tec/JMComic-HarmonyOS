@@ -38,3 +38,9 @@ export interface SectionMoreParams {
   title: string;
 }
 
+/** 官方 /novels/detail?nid=&filter= 页：小说详情 */
+export interface NovelDetailParams {
+  nid: string;
+  filter: string;
+}
+

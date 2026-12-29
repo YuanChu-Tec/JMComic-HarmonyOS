@@ -17,7 +17,9 @@ export enum ResourceType {
   FeedWeekly = 8,
   Comments = 9,
   NovelList = 10,
-  NovelSearch = 11
+  NovelSearch = 11,
+  NovelDetail = 12,
+  NovelComments = 13
 }
 
 export class DataResource {
@@ -56,6 +58,8 @@ export class DataResource {
 
   /** NovelList：时间筛选 t */
   novelDate: string = '';
+  /** NovelDetail */
+  novelId: number = 0;
 
   static album(albumId: number): DataResource {
     let r = new DataResource();
@@ -156,6 +160,21 @@ export class DataResource {
     return r;
   }
 
+  static novelDetail(novelId: number): DataResource {
+    let r = new DataResource();
+    r.type = ResourceType.NovelDetail;
+    r.novelId = novelId;
+    return r;
+  }
+
+  static novelComments(novelId: string, page: number): DataResource {
+    let r = new DataResource();
+    r.type = ResourceType.NovelComments;
+    r.ownerId = novelId;
+    r.page = page;
+    return r;
+  }
+
   /** 缓存 key 的唯一生成入口 */
   cacheKey(): string {
     switch (this.type) {
@@ -184,6 +203,10 @@ export class DataResource {
         return `novel:list:${this.order}:${this.novelDate}`;
       case ResourceType.NovelSearch:
         return `novel:search:${this.keyword}`;
+      case ResourceType.NovelDetail:
+        return `novel:detail:${this.novelId}`;
+      case ResourceType.NovelComments:
+        return `comments:novel:${this.ownerId}:p${this.page}`;
       default:
         return 'unknown';
     }

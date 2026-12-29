@@ -92,7 +92,7 @@ export struct CommentItemComponent {
     headUrl: '', like: 0, linkBookId: '', linkBookName: '', subComments: [],
   };
   index: number = 0;
-  onSendReply: (commentId: string, albumId: string, text: string) => void = () => {};
+  linkClickable: boolean = true; // 默认页脚关联漫画是否可点击
   @Prop currentAlbumId: number = 0;
 
   onDeleteComment: (commentId: string, aid: string) => void = () => {
@@ -104,7 +104,57 @@ export struct CommentItemComponent {
   @State recommendBns: string[] = [];
   @State bookError: string = '';
   @State pressedControl: string = '';
-  linkClickable: boolean = true;  // 关联漫画是否可点击
+  /** 回复表单展开时是否用 currentAlbumId 预填荐书号（漫画形态默认开启） */
+  prefillBookId: boolean = true;
+  /** 差异插槽：右上角动作 / 右下角信息 / 正文渲染 / 回复表单附加区 */
+  @BuilderParam headerActionBuilder: (comment: CommentInfo) => void = this.ComicHeaderAction;
+  @BuilderParam footerBuilder: (comment: CommentInfo) => void = this.DefaultFooter;
+  @BuilderParam contentBuilder: (comment: CommentInfo, fontSize: number, fontColor: Resource,
+    lineHeight: number, marginTop: number) => void = this.ComicContent;
+  @BuilderParam replyExtraBuilder: () => void = this.ComicReplyExtra;
+
+  /** 统一回复回调：关联作品 id 由调用方在闭包里捕获 */
+  onSendReply: (commentId: string, text: string) => void = () => {
+  };
+
+  /** 漫画默认右上角动作：删除自己的评论 */
+  @Builder
+  ComicHeaderAction(comment: CommentInfo) {
+    if (this.isOwn(comment.uid)) {
+      Row({ space: 2 }) {
+        SymbolGlyph($r('sys.symbol.minus_circle'))
+          .fontSize(16)
+          .fontColor([$r('app.color.og')])
+        Text($r('app.string.member_delete'))
+          .fontSize(12)
+          .fontColor($r('app.color.og'))
+      }
+      .onClick(() => this.confirmDelete(comment.id, comment.linkBookId))
+    }
+  }
+
+  @Builder
+  DefaultFooter(comment: CommentInfo) {
+    // 评论右下角关联漫画 JM 号：右边界与评论正文对齐（同一内容列宽度）
+    Row() {
+      if (comment.linkBookName) {
+        Text(comment.linkBookName)
+          .fontSize(14)
+          .fontColor($r('app.color.gy'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .onClick(() => {
+            if (this.linkClickable) {
+              this.onLinkClick();
+            }
+          })
+      }
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.End)
+    .margin({ top: 6 })
+  }
+
   private apiService: ApiService = ApiService.getInstance();
 
   buildHeadUrl(): string {
@@ -127,15 +177,16 @@ export struct CommentItemComponent {
     console.info(
       `[CommentItem] doSendReply cid=${this.comment.id} aid=${this.comment.linkBookId} textLen=${this.replyText.length}`);
     if (!this.replyText.trim()) return;
-    this.onSendReply(this.comment.id, this.comment.linkBookId, this.replyText.trim());
+    this.onSendReply(this.comment.id, this.replyText.trim());
     this.replyText = '';
   }
 
   /** 官方 CardHeader.subheader：日期下方 expinfo.badges 圆形徽章行（w-8 h-8 rounded-full mr-1） */
   @Builder
   CommentBadges(badges?: CommentBadge[]) {
-    if (badges && badges.length > 0) {
-      Row({ space: 4 }) {
+    // 官方徽章行有无徽章高度一致：恒定 32vp（徽章 w-8 h-8）+ 8vp 上间距
+    Row({ space: 4 }) {
+      if (badges && badges.length > 0) {
         ForEach(badges, (badge: CommentBadge) => {
           Image(`https://${this.apiService.getImageDomain()}${badge.content}`)
             .width(32)
@@ -145,15 +196,18 @@ export struct CommentItemComponent {
             .alt(badge.name)
         }, (badge: CommentBadge) => badge.content)
       }
-      .margin({ top: 8 })
     }
+    .width('100%')
+    .height(32)
+    .margin({ top: 8 })
   }
 
-  /** 官方 Se()：推荐书号标记橙色可点跳转详情，其余正文全文显示 */
+  /** 官方 Se()：推荐书号标记橙色可点跳转详情，其余正文全文显示（漫画默认正文） */
   @Builder
-  CommentContent(content: string, fontSize: number, fontColor: Resource, lineHeight: number, marginTop: number) {
+  ComicContent(comment: CommentInfo, fontSize: number, fontColor: Resource,
+    lineHeight: number, marginTop: number) {
     Column() {
-      ForEach(splitContentByLines(content), (line: RecommendSegment[], lineIdx: number) => {
+      ForEach(splitContentByLines(comment.content), (line: RecommendSegment[], lineIdx: number) => {
         Text() {
           ForEach(line, (seg: RecommendSegment, idx: number) => {
             if (seg.bookId.length > 0) {
@@ -181,6 +235,51 @@ export struct CommentItemComponent {
     }
     .width('100%')
     .margin({ top: marginTop })
+  }
+
+  /** 漫画回复表单附加区：荐书号输入与校验 */
+  @Builder
+  ComicReplyExtra() {
+    Row({ space: 8 }) {
+      TextInput({ placeholder: $r('app.string.detail_enter_BN'), text: this.bookInput })
+        .width('66%')
+        .height(44)
+        .maxLength(10)
+        .fontSize(14)
+        .fontColor($r('app.color.lgy'))
+        .backgroundColor($r('app.color.white_bbk'))
+        .border({ width: 2, color: $r('app.color.tgy') })
+        .borderRadius(4)
+        .padding({ left: 8, right: 8 })
+        .onChange((value: string) => this.onBookInputChange(value))
+
+      Button($r('app.string.detail_add_BN'))
+        .height(44)
+        .fontSize(14)
+        .fontColor($r('app.color.on_og'))
+        .backgroundColor(this.pressedControl === 'addBN' ? '#CC6200' : $r('app.color.og'))
+        .borderRadius(4)
+        .padding({ left: 16, right: 16 })
+        .stateEffect(false)
+        .animation({ duration: 200, curve: Curve.EaseInOut })
+        .onTouch((event: TouchEvent) => {
+          if (event.type === TouchType.Down) {
+            this.setPressed('addBN', true);
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            this.setPressed('addBN', false);
+          }
+        })
+        .onClick(() => this.addRecommendBook())
+    }
+    .width('100%')
+    .margin({ top: 8 })
+
+    if (this.bookError.length > 0) {
+      Text(this.bookError)
+        .fontSize(12)
+        .fontColor($r('app.color.red_500'))
+        .margin({ top: 4, left: 4 })
+    }
   }
 
   build() {
@@ -237,47 +336,25 @@ export struct CommentItemComponent {
 
             Blank()
 
-            // 官方 CardHeader.action：RemoveCircle 图标 + 删除（仅自己的评论）
-            if (this.isOwn(this.comment.uid)) {
-              Row({ space: 2 }) {
-                SymbolGlyph($r('sys.symbol.minus_circle'))
-                  .fontSize(16)
-                  .fontColor([$r('app.color.og')])
-                Text($r('app.string.member_delete'))
-                  .fontSize(12)
-                  .fontColor($r('app.color.og'))
-              }
-              .onClick(() => this.confirmDelete(this.comment.id, this.comment.linkBookId))
-            }
+            this.headerActionBuilder(this.comment)
           }
           .width('100%')
 
           // 官方 CardHeader.subheader：日期在用户名下方，dark:text-tgy
           Text(this.comment.date ? this.comment.date.substring(0, 10) : '')
             .fontSize(10)
+            // 官方 html line-height 1.5：日期行按 14px×1.5=21vp 恒定占位
+            .lineHeight(21)
             .fontColor($r('app.color.fg_tgy'))
             .margin({ top: 2 })
 
           this.CommentBadges(this.comment.badges)
 
           // 评论内容：官方 text-gy dark:text-tgy
-          this.CommentContent(this.comment.content, 14, $r('app.color.gy'), 22, 6)
+          // 官方 CardHeader pb-0 + 正文 py-0：徽章行与正文之间不额外加间距
+          this.contentBuilder(this.comment, 14, $r('app.color.gy'), 22, 0)
 
-          // 关联漫画显示在右下角（官方 text-gy dark:text-tgy）
-          Row() {
-            Blank()
-
-            if (this.comment.linkBookId && this.comment.linkBookName) {
-              Text(this.comment.linkBookName)
-                .fontSize(10)
-                .fontColor($r('app.color.gy'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .onClick(this.linkClickable ? () => this.onLinkClick() : undefined)
-            }
-          }
-          .width('100%')
-          .margin({ top: 6 })
+          this.footerBuilder(this.comment)
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
@@ -426,7 +503,7 @@ export struct CommentItemComponent {
                 this.CommentBadges(sub.badges)
 
                 // 评论内容：官方 text-gy dark:text-tgy
-                this.CommentContent(sub.content, 13, $r('app.color.gy'), 20, 4)
+                this.contentBuilder(sub, 13, $r('app.color.gy'), 20, 0)
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
@@ -467,46 +544,7 @@ export struct CommentItemComponent {
             .padding(8)
             .onChange((value: string) => this.onReplyTextChange(value))
 
-          Row({ space: 8 }) {
-            TextInput({ placeholder: $r('app.string.detail_enter_BN'), text: this.bookInput })
-              .width('66%')
-              .height(44)
-              .maxLength(10)
-              .fontSize(14)
-              .fontColor($r('app.color.lgy'))
-              .backgroundColor($r('app.color.white_bbk'))
-              .border({ width: 2, color: $r('app.color.tgy') })
-              .borderRadius(4)
-              .padding({ left: 8, right: 8 })
-              .onChange((value: string) => this.onBookInputChange(value))
-
-            Button($r('app.string.detail_add_BN'))
-              .height(44)
-              .fontSize(14)
-              .fontColor($r('app.color.on_og'))
-              .backgroundColor(this.pressedControl === 'addBN' ? '#CC6200' : $r('app.color.og'))
-              .borderRadius(4)
-              .padding({ left: 16, right: 16 })
-              .stateEffect(false)
-              .animation({ duration: 200, curve: Curve.EaseInOut })
-              .onTouch((event: TouchEvent) => {
-                if (event.type === TouchType.Down) {
-                  this.setPressed('addBN', true);
-                } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-                  this.setPressed('addBN', false);
-                }
-              })
-              .onClick(() => this.addRecommendBook())
-          }
-          .width('100%')
-          .margin({ top: 8 })
-
-          if (this.bookError.length > 0) {
-            Text(this.bookError)
-              .fontSize(12)
-              .fontColor($r('app.color.red_500'))
-              .margin({ top: 4, left: 4 })
-          }
+          this.replyExtraBuilder()
 
           Row() {
             Blank()
@@ -572,7 +610,7 @@ export struct CommentItemComponent {
       if (willExpand) {
         this.bookError = '';
         // 官方 M.A useEffect：queryId 预填推荐书号输入框
-        if (this.currentAlbumId > 0) {
+        if (this.prefillBookId && this.currentAlbumId > 0) {
           this.bookInput = String(this.currentAlbumId);
         }
       }

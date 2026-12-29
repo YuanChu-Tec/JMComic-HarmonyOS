@@ -226,7 +226,9 @@ export struct ForumView {
               CommentItemComponent({
                 comment: comment,
                 index: index + 1,
-                onSendReply: this.handleSendReply,
+                onSendReply: (commentId: string, text: string): void => {
+                  this.handleSendReply(commentId, comment.linkBookId, text);
+                },
                 onDeleteComment: this.handleDeleteComment
               })
                 .margin({ top: 8, left: 12, right: 12 })

@@ -477,7 +477,7 @@ export function parseCommentRaw(raw: CommentInfoRaw): CommentInfo {
   let info: CommentInfo = {
     id: raw.CID || '',
     uid: raw.UID || '',
-    name: raw.username || '',
+    name: raw.username || raw.nickname || '',
     level: raw.expinfo?.level || '',
     title: raw.expinfo?.level_name || '',
     badges: (raw.expinfo?.badges ?? []).map((b: CommentBadge): CommentBadge => ({
