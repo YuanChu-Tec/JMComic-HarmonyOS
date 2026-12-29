@@ -268,3 +268,31 @@ export interface SendCommentData {
   cid?: number;
   spoiler?: string;
 }
+
+// ─── 小说 /novels ───
+
+export interface NovelItemRaw {
+  id: string | number;
+  name: string;
+  image: string;
+  last_chapter_title: string;
+  author: string;
+}
+
+export interface NovelListData {
+  list: NovelItemRaw[];
+  total: number;
+}
+
+export interface NovelActionData {
+  status?: string;
+  msg?: string;
+  type?: string;
+  code?: number;
+}
+
+export interface NovelFavoritesData {
+  folder_list?: FavoriteFolderItem[];
+  total?: number;
+  count?: number;
+}

@@ -15,6 +15,7 @@ import { navPush, setActiveNavPathStack } from '../common/NavHelper';
 import { ProfileView } from './ProfileView';
 import { HomeView } from './HomeView';
 import { CategoryView } from './CategoryView';
+import { NovelsView } from './NovelsView';
 import { ForumView } from './ForumView';
 import { LoadingDialog } from '../components/LoadingDialog';
 
@@ -450,17 +451,23 @@ struct Index {
           }
           .tabBar(this.TabBarBuilder($r('sys.symbol.square_grid_2x2'), $r('app.string.nav_categories'), 1))
 
+          // ── 小说 ──
+          TabContent() {
+            NovelsView()
+          }
+          .tabBar(this.TabBarBuilder($r('sys.symbol.book'), $r('app.string.novel_novel'), 2))
+
           // ── 讨论区 ──
           TabContent() {
             ForumView()
           }
-          .tabBar(this.TabBarBuilder($r('sys.symbol.message'), $r('app.string.nav_forum'), 2))
+          .tabBar(this.TabBarBuilder($r('sys.symbol.message'), $r('app.string.nav_forum'), 3))
 
           // ── 个人中心 ──
           TabContent() {
             ProfileView()
           }
-          .tabBar(this.TabBarBuilder($r('sys.symbol.person'), $r('app.string.nav_member'), 3))
+          .tabBar(this.TabBarBuilder($r('sys.symbol.person'), $r('app.string.nav_member'), 4))
         }
         .id('HdsTabsBottom')
         .barPosition(BarPosition.End)

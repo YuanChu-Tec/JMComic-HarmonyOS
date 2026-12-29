@@ -10,6 +10,9 @@ export struct CoverContentCardView {
   @Require title: string = '';
   description: string = '';
   imageAlt: string = '';
+  /** 标题 / 简介文字色：不同页面卡片形态配色不同时由调用方传入，默认继承 fg / gy */
+  titleColor?: ResourceColor;
+  descriptionColor?: ResourceColor;
   onCoverClick?: () => void;
   onTitleClick?: () => void;
   onDescriptionClick?: () => void;
@@ -28,6 +31,8 @@ export struct CoverContentCardView {
     this.title = params.title as string;
     this.description = params.description as string;
     this.imageAlt = params.imageAlt as string;
+    this.titleColor = params.titleColor as ResourceColor | undefined;
+    this.descriptionColor = params.descriptionColor as ResourceColor | undefined;
     this.onCoverClick = params.onCoverClick as (() => void) | undefined;
     this.onTitleClick = params.onTitleClick as (() => void) | undefined;
     this.onDescriptionClick = params.onDescriptionClick as (() => void) | undefined;
@@ -36,6 +41,8 @@ export struct CoverContentCardView {
   }
 
   aboutToRecycle(): void {
+    this.titleColor = undefined;
+    this.descriptionColor = undefined;
     this.onCoverClick = undefined;
     this.onTitleClick = undefined;
     this.onDescriptionClick = undefined;
@@ -63,20 +70,18 @@ export struct CoverContentCardView {
       }
       .width(this.viewWidth)
       .height(this.viewHeight)
-      .borderRadius(8)
+      .borderRadius(6) // 官方 rounded-md
       .clip(true)
       .backgroundColor($r('app.color.page_alt'))
 
       Text(this.title)
-        .fontSize(16)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.fg'))
+        .fontSize(14)
+        .fontColor(this.titleColor ?? $r('app.color.fg'))
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .maxLines(2)
-        .lineHeight(24)
-        .margin({ top: 8 })
+        .maxLines(1)
+        .lineHeight(20)
+        .margin({ top: 4 })
         .width(this.viewWidth)
-        .constraintSize({ minHeight: 48 })
         .onClick(() => {
           if (this.onTitleClick !== undefined) {
             this.onTitleClick();
@@ -85,12 +90,11 @@ export struct CoverContentCardView {
 
       if (this.description.length > 0) {
         Text(this.description)
-          .fontSize(14)
-          .fontColor($r('app.color.fg'))
+          .fontSize(13)
+          .fontColor(this.descriptionColor ?? $r('app.color.gy'))
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .maxLines(2)
+          .maxLines(1)
           .lineHeight(20)
-          .margin({ top: 4 })
           .width(this.viewWidth)
           .onClick(() => {
             if (this.onDescriptionClick !== undefined) {

@@ -506,7 +506,8 @@ hdc install entry/build/default/outputs/default/entry-default-signed.hap
 
 ## 反馈
 
-如果您在使用过程中遇到问题，或有改进建议，欢迎提交 Issue 或 PR。
+如果您在使用过程中遇到问题，或有改进建议，欢迎提交 Issue 或 PR。提交前请先阅读 [贡献指南](./CONTRIBUTING.md)：优先接受稳定页面的
+UI 重新设计，所有 PR 须绑定已讨论通过的 Issue 并说明来意。
 
 - Telegram 交流群：https://t.me/HMTGchannel 、 https://t.me/HMTGchat
 - QQ 群：1075753335

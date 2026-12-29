@@ -145,6 +145,18 @@
       "value": "#9F9E9E"
     },
     {
+      "name": "gy_white",
+      "value": "#757575"
+    },
+    {
+      "name": "gy_lgy",
+      "value": "#757575"
+    },
+    {
+      "name": "btn_gray",
+      "value": "#DDDDDD"
+    },
+    {
       "name": "fg_tgy",
       "value": "#232323"
     },

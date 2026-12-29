@@ -9,7 +9,7 @@ import { DataResource } from '../repository/Resource';
 import { navPop, navPush } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
-import { AlbumList, AlbumListVariant } from '../components/AlbumList';
+import { AlbumList } from '../components/AlbumList';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 const SEARCH_ORDER_OPTIONS: string[] = ['', 'mv', 'mp', 'tf', 'old'];
@@ -371,7 +371,6 @@ struct SearchPage {
                   AlbumList({
                     items: this.albums,
                     sectionBg: $r('app.color.white_nbk'),
-                    variant: AlbumListVariant.Grid,
                     dataVersion: this.dataVersion,
                     useOwnScroll: false,
                     scrollMode: this.scrollMode,
@@ -636,7 +635,6 @@ struct SearchPage {
           AlbumList({
             items: this.randomRecommends,
             sectionBg: $r('app.color.white_nbk'),
-            variant: AlbumListVariant.Grid,
             coverHeight: 150,
             onItemClick: (album: AlbumViewModel) => this.onAlbumClick(album)
           })

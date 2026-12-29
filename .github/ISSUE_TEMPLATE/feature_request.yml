@@ -1,0 +1,48 @@
+name: 改进 / UI 重设计提案
+description: 提议 UI 重新设计或功能改动；动手写代码前先在这里对齐方向
+title: "[Proposal] "
+labels: [ "enhancement" ]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请阅读 [CONTRIBUTING.md](../../CONTRIBUTING.md)：**优先接受 UI 重新设计**，稳定页为首页 / 分类 / 漫画详情 / 小说 / 评论 / 搜索 / 防失联；其它页面与功能仍在演进，需先确认方向。**不接受大规模重构与未讨论的新功能。**
+  - type: textarea
+    id: intent
+    attributes:
+      label: 来意 / 要解决的问题
+      description: 为什么需要这个改动，希望达成什么效果
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 改动类型
+      options:
+        - UI 重新设计（视觉/布局/交互）
+        - Bug 修复
+        - 特定模块功能增强
+        - 文档 / 资源改进
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 涉及页面 / 模块与提议方案
+      description: 写明具体文件/页面，UI 重设计请附设计稿、截图或官方对位说明
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 怎样算完成、如何验证（便于判断是否为 good first issue）
+  - type: dropdown
+    id: willing
+    attributes:
+      label: 是否愿意自己提交 PR
+      options:
+        - "愿意，确认方向后提交"
+        - "暂不愿意，仅提议"
+    validations:
+      required: true

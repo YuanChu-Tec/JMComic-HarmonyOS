@@ -1,3 +1,6 @@
+import { common, Want } from '@kit.AbilityKit';
+import { ErrorCenter } from './ErrorCenter';
+
 /**
  * Navigation 路由辅助：全局经 AppStorage 单例获取 NavPathStack。
  * 依据 docs/Navigation路由规范.md §3「子页获取 NavPathStack 方式2」：
@@ -60,4 +63,19 @@ export function getRelatedQuery(): string {
 
 export function clearRelatedQuery(): void {
   AppStorage.delete(RELATED_QUERY_KEY);
+}
+
+/** 打开官方站内/站外链接（对标官方 <a target="_blank">，鸿蒙侧由系统浏览器承接） */
+export function openInBrowser(url: string): void {
+  if (url.length === 0) {
+    return;
+  }
+  let want: Want = {
+    action: 'ohos.want.action.viewData',
+    entities: ['entity.system.browser'],
+    uri: url
+  };
+  (getContext() as common.UIAbilityContext).startAbility(want).catch((err: Error) => {
+    ErrorCenter.report(err, '打开链接失败');
+  });
 }

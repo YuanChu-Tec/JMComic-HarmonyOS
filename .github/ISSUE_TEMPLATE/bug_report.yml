@@ -1,0 +1,48 @@
+name: Bug 反馈
+description: 报告可复现的问题；使用咨询请去 Discussions 或交流群
+title: "[Bug] "
+labels: [ "bug" ]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请阅读 [CONTRIBUTING.md](../../CONTRIBUTING.md)。所有修复需先在本 Issue 对齐方案，再提交关联 PR。
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 实际发生了什么，与预期有何差异
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 设备/系统版本、进入路径、操作步骤
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: 涉及页面 / 模块
+      options:
+        - 首页 (HomeView)
+        - 分类页 (CategoryView)
+        - 漫画详情页 (AlbumDetailPage)
+        - 小说页 (NovelsView)
+        - 评论页 (AlbumCommentPage / CommentItem)
+        - 搜索页 (SearchPage)
+        - 防失联页 (AboutPage)
+        - 其它页面（仍在演进，需先确认方向）
+        - 基础层（网络/存储/解码/导航）
+    validations:
+      required: true
+  - type: dropdown
+    id: willing
+    attributes:
+      label: 是否愿意自己提交 PR
+      options:
+        - "愿意"
+        - "暂不愿意，仅反馈问题"
+    validations:
+      required: true

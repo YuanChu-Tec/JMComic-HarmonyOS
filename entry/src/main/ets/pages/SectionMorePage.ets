@@ -5,7 +5,7 @@ import { AlbumPage } from '../repository/ResourceProvider';
 import { DataResource } from '../repository/Resource';
 import { AlbumViewModel } from '../models/Album';
 import { CoverInfoView } from '../components/CoverInfoView';
-import { AlbumList, AlbumListVariant } from '../components/AlbumList';
+import { AlbumList } from '../components/AlbumList';
 import { navPop, navPush } from '../common/NavHelper';
 import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 
@@ -160,7 +160,6 @@ struct SectionMorePage {
                   AlbumList({
                     items: this.albums,
                     sectionBg: $r('app.color.white_bbk'),
-                    variant: AlbumListVariant.Grid,
                     dataVersion: this.dataVersion,
                     useOwnScroll: false,
                     scrollMode: true,

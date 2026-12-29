@@ -9,7 +9,7 @@ import { AlbumPage } from '../repository/ResourceProvider';
 import { DataResource } from '../repository/Resource';
 import { CATEGORY_ALL, ORDER_BY_LATEST } from '../common/Constants';
 import { CoverInfoView } from '../components/CoverInfoView';
-import { AlbumList, AlbumListVariant } from '../components/AlbumList';
+import { AlbumList } from '../components/AlbumList';
 import { navPush } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 
@@ -511,7 +511,6 @@ export struct CategoryView {
                 AlbumList({
                   items: this.albums,
                   sectionBg: $r('app.color.white_bbk'),
-                  variant: AlbumListVariant.Grid,
                   dataVersion: this.dataVersion,
                   useOwnScroll: false,
                   scrollMode: true,

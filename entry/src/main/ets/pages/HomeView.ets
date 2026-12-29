@@ -9,7 +9,7 @@ import { DataResource } from '../repository/Resource';
 import { MemoryCache } from '../services/MemoryCache';
 import { AlbumDao } from '../storage/AlbumDao';
 import { CoverInfoView } from '../components/CoverInfoView';
-import { AlbumList, AlbumListVariant } from '../components/AlbumList';
+import { AlbumList } from '../components/AlbumList';
 import { navPush } from '../common/NavHelper';
 import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 import { CacheManager } from '../services/CacheManager';
@@ -228,11 +228,7 @@ export struct HomeView {
           this.BannerCapsule($r('app.media.banner_single_import_contacts'), $r('app.string.banner_single_book'),
             $r('app.color.teal_500'), () => this.jumpCategory('single', 'mr'))
           this.BannerCapsule($r('app.media.banner_novel_auto_stories'), $r('app.string.novel_novel'),
-            $r('app.color.orange_600'), () => ErrorCenter.toast('小说功能未接入'))
-          this.BannerCapsule($r('app.media.banner_game_videogame_asset'), $r('app.string.banner_games'),
-            $r('app.color.blue_500'), () => ErrorCenter.toast('游戏功能未接入'))
-          this.BannerCapsule($r('app.media.banner_movie_videocam'), $r('app.string.banner_movies'),
-            $r('app.color.neutral_500'), () => ErrorCenter.toast('影视功能未接入'))
+            $r('app.color.orange_600'), () => AppStorage.setOrCreate('tabJumpTo', 2))
           Column() {
             Image($r('app.media.banner_sponsor_coin'))
               .width(24)
@@ -445,7 +441,6 @@ export struct HomeView {
                   AlbumList({
                     items: this.cardsOf(this.latestAlbums),
                     sectionBg: $r('app.color.white_nbk'),
-                    variant: AlbumListVariant.Grid,
                     title: $r('app.string.comic_latest_uploads'),
                     dataVersion: this.latestDataVersion,
                     useOwnScroll: false,
@@ -466,7 +461,6 @@ export struct HomeView {
                     favoritedIds: Array.from(this.favoritedIds),
                     showLike: true,
                     likedIds: Array.from(this.likedIds),
-                    updatedIds: Array.from(this.updatedIds),
                     onLikeClick: (album: AlbumViewModel) => this.handleLike(album),
                     onFavoriteClick: (album: AlbumViewModel) => this.handleFavorite(album)
                   })

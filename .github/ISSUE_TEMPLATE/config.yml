@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用咨询与讨论（Discussions）
+    url: https://github.com/YuanChu-Tec/JMComic-HarmonyOS/discussions
+    about: 安装、使用咨询或非改动类问题请发到 Discussions，Issue 区只保留可行动的 Bug 与改动提案
+  - name: Telegram 交流群
+    url: https://t.me/HMTGchat
+    about: 实时交流与想法讨论
