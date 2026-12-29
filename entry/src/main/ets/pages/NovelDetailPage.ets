@@ -48,7 +48,7 @@ struct NovelDetailPage {
   private cache: CacheManager | null = null;
   private nid: string = '';
   private filter: string = '';
-  private novelReadMap: Record<string, string[]> = {};
+  @State novelReadMap: Record<string, string[]> = {};
   private pendingMarkAid: string = '';
   private buyChapterNcid: string = '';
   private folderDialogController: CustomDialogController | null = null;
@@ -610,6 +610,10 @@ struct NovelDetailPage {
     .onReady((ctx: NavDestinationContext) => {
       this.onPageReady(ctx);
     })
+    .onShown(() => {
+      // 从阅读页返回时重读阅读记录，高亮与「继续阅读」跟随上次阅读章节
+      this.readNovelReadMap();
+    })
   }
 
   private coverUrl(): string {
@@ -727,12 +731,25 @@ struct NovelDetailPage {
 
   private saveReadingNcid(ncid: string): void {
     let list: string[] = this.novelReadMap[this.nid] ?? [];
-    if (!list.includes(ncid)) {
-      list = list.concat([ncid]);
-      this.novelReadMap[this.nid] = list;
-      this.cache?.putStringPref(NOVEL_READ_PREF, JSON.stringify(this.novelReadMap));
-      this.readNcids = new Set<string>(list);
+    if (list.length > 0 && list[list.length - 1] === ncid) {
+      return;
     }
+    // 末尾始终是最近阅读章节；重读旧章时移到末尾
+    let next: string[] = [];
+    for (let item of list) {
+      if (item !== ncid) {
+        next.push(item);
+      }
+    }
+    next.push(ncid);
+    let updated: Record<string, string[]> = {};
+    for (let key of Object.keys(this.novelReadMap)) {
+      updated[key] = this.novelReadMap[key];
+    }
+    updated[this.nid] = next;
+    this.novelReadMap = updated;
+    this.cache?.putStringPref(NOVEL_READ_PREF, JSON.stringify(updated));
+    this.readNcids = new Set<string>(next);
   }
 
   private async loadDetail(showLoading: boolean = true): Promise<void> {

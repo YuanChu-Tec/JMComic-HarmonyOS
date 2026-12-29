@@ -533,6 +533,7 @@ struct NovelReaderPage {
     this.fontSizeValue = Number(this.cache.getStringPref(NOVEL_FONT_SIZE_PREF, '50')) || 50;
     this.lang = this.cache.getStringPref(NOVEL_LANG_PREF, 'cn');
     this.readNovelReadMap();
+    this.saveReadingNcid(this.ncid);
     this.resetCaptcha();
     await this.loadDetail(false);
     await this.loadChapter(false);
@@ -568,13 +569,24 @@ struct NovelReaderPage {
   }
 
   private saveReadingNcid(ncid: string): void {
-    let list: string[] = this.novelReadMap[this.nid] ?? [];
-    if (!list.includes(ncid)) {
-      list = list.concat([ncid]);
-      this.novelReadMap[this.nid] = list;
-      this.cache?.putStringPref(NOVEL_READ_PREF, JSON.stringify(this.novelReadMap));
-      this.readNcids = new Set<string>(list);
+    if (ncid.length === 0) {
+      return;
     }
+    let list: string[] = this.novelReadMap[this.nid] ?? [];
+    if (list.length > 0 && list[list.length - 1] === ncid) {
+      return;
+    }
+    // 末尾始终是最近阅读章节；重读旧章时移到末尾
+    let next: string[] = [];
+    for (let item of list) {
+      if (item !== ncid) {
+        next.push(item);
+      }
+    }
+    next.push(ncid);
+    this.novelReadMap[this.nid] = next;
+    this.cache?.putStringPref(NOVEL_READ_PREF, JSON.stringify(this.novelReadMap));
+    this.readNcids = new Set<string>(next);
   }
 
   private async loadDetail(refresh: boolean): Promise<void> {
