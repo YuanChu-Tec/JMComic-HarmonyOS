@@ -6,6 +6,7 @@ import { DataResource } from '../repository/Resource';
 import { AlbumViewModel } from '../models/Album';
 import { CoverInfoView } from '../components/CoverInfoView';
 import { AlbumList } from '../components/AlbumList';
+import { LoadingDialog } from '../components/LoadingDialog';
 import { navPop, navPush } from '../common/NavHelper';
 import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 
@@ -163,26 +164,15 @@ struct SectionMorePage {
                     dataVersion: this.dataVersion,
                     useOwnScroll: false,
                     scrollMode: true,
+                    footerLoading: this.isLoading,
+                    footerFailed: this.loadFailed,
+                    onFooterRetry: (): void => {
+                      this.loadPage();
+                    },
                     onItemClick: (album: AlbumViewModel) => this.onAlbumClick(album)
                   })
                     .margin({ top: 0, bottom: 12 })
                     .backgroundColor($r('app.color.white_bbk'))
-
-                  if (this.loadFailed) {
-                    Row() {
-                      Text('加载失败')
-                        .fontSize(13)
-                        .fontColor($r('app.color.gy'))
-                      Text('重新加载')
-                        .fontSize(13)
-                        .fontColor($r('app.color.og'))
-                        .margin({ left: 12 })
-                    }
-                    .width('100%')
-                    .height(48)
-                    .justifyContent(FlexAlign.Center)
-                    .onClick(() => this.loadPage())
-                  }
                 }
                 .width('100%')
               }
@@ -206,18 +196,10 @@ struct SectionMorePage {
       .height('100%')
       .backgroundColor($r('app.color.default_bg'))
 
-        // 官方加载态（模块 25764）：fixed 居中浮层，gif 80 + 文案，z-40
-        // 下拉刷新由 Refresh 自身的指示器承担，不再叠浮层
+        // 官方加载态（模块 25764）：复用 LoadingDialog 覆盖层；下拉刷新由 Refresh 指示器承担
         if (this.albums.length === 0 && this.isLoading && !this.isRefreshing) {
           Column() {
-            Image($r('app.media.loading'))
-              .width(80)
-              .height(80)
-              .objectFit(ImageFit.Contain)
-            Text($r('app.string.comic_loading'))
-              .fontSize(14)
-              .fontColor($r('app.color.gy'))
-              .margin({ top: 4 })
+            LoadingDialog()
           }
           .width('100%')
           .height('100%')
@@ -307,7 +289,8 @@ struct SectionMorePage {
     if (this.sectionId.length === 0) {
       return;
     }
-    this.isLoading = this.albums.length === 0;
+    // 首屏（空列表）或触底追加（page > 0）都进入加载态：首屏用浮层，追加用底部 footer
+    this.isLoading = this.albums.length === 0 || this.page > 0;
     this.loadFailed = false;
     try {
       let key = this.sectionId === '26'

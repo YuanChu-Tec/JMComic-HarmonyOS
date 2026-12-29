@@ -10,6 +10,7 @@ import { MemoryCache } from '../services/MemoryCache';
 import { AlbumDao } from '../storage/AlbumDao';
 import { CoverInfoView } from '../components/CoverInfoView';
 import { AlbumList } from '../components/AlbumList';
+import { LoadingDialog } from '../components/LoadingDialog';
 import { navPush } from '../common/NavHelper';
 import { AlbumDetailParams, SectionMoreParams } from '../common/RouteParams';
 import { CacheManager } from '../services/CacheManager';
@@ -60,6 +61,8 @@ export struct HomeView {
   @State swiperWidth: number = 0;
   /** 官方 5169 ie：滚动超过 100px 时右下角两按钮切换为收起 + 随机漫画 */
   @State homeScrolled: boolean = false;
+  /** 智感握姿落位（Index 全局策略层写入）：2=左手 → 浮层按钮换到左侧；0=右手/未握持 → 右侧 */
+  @StorageProp('gripBtnPos') gripBtnPos: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
   /** 全局列表模式：false 翻页，true 滑动 */
   @StorageProp('pref_list_scroll_mode') @Watch('onListModeChanged') listScrollMode: boolean = false;
@@ -291,7 +294,7 @@ export struct HomeView {
       .borderRadius(23)
       .backgroundColor($r('app.color.nbk'))
       .justifyContent(FlexAlign.Center)
-      .position({ right: 10, bottom: 230 })
+      .position(this.floatingPosition(230))
       .onClick(() => {
         // 官方 ie：bs() = window.scrollTo({ top: 0, behavior: 'smooth' })
         this.mainScroller.scrollTo({
@@ -311,7 +314,7 @@ export struct HomeView {
       .borderRadius(23)
       .backgroundColor($r('app.color.nbk'))
       .justifyContent(FlexAlign.Center)
-      .position({ right: 10, bottom: 179 })
+      .position(this.floatingPosition(179))
       .onClick(() => this.openRandomAlbum())
     } else {
       Column() {
@@ -324,7 +327,7 @@ export struct HomeView {
       .borderRadius(23)
       .backgroundColor($r('app.color.og'))
       .justifyContent(FlexAlign.Center)
-      .position({ right: 10, bottom: 230 })
+      .position(this.floatingPosition(230))
       .onClick(() => ErrorCenter.toast('赞助功能未接入'))
 
       Column() {
@@ -337,7 +340,7 @@ export struct HomeView {
       .borderRadius(23)
       .backgroundColor($r('app.color.og'))
       .justifyContent(FlexAlign.Center)
-      .position({ right: 10, bottom: 179 })
+      .position(this.floatingPosition(179))
       .onClick(() => ErrorCenter.toast('每日签到未接入'))
     }
   }
@@ -354,19 +357,10 @@ export struct HomeView {
           ListItem() {
             Column() {
               if (this.isLoading) {
-                Column() {
-                  LoadingProgress()
-                    .width(40)
-                    .height(40)
-                    .color($r('app.color.og'))
-                  Text($r('app.string.comic_loading'))
-                    .fontSize(14)
-                    .fontColor($r('app.color.lgy'))
-                    .margin({ top: 12 })
-                }
-                .width('100%')
-                .height(300)
-                .justifyContent(FlexAlign.Center)
+                // 整页首屏加载由外层 LoadingDialog 覆盖层承担，这里仅占位避免列表跳动
+                Column()
+                  .width('100%')
+                  .height(300)
               } else if (this.loadFailed && this.sections.length === 0 && this.latestAlbums.length === 0) {
                 Column() {
                   Text($r('app.string.crash_title'))
@@ -502,9 +496,30 @@ export struct HomeView {
       .height('100%')
 
       this.FloatingButtons()
+
+      // 官方 5169 首屏/整页加载：复用 LoadingDialog（对应模块 25764 覆盖层）
+      if (this.isLoading) {
+        Column() {
+          LoadingDialog()
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .zIndex(40)
+        .hitTestBehavior(HitTestMode.None)
+      }
     }
     .width('100%')
     .height('100%')
+  }
+
+  /** 浮层按钮落位：默认右下；智感握姿左手握持（gripBtnPos=2）时换到左下 */
+  private floatingPosition(bottomValue: number): Edges {
+    if (this.gripBtnPos === 2) {
+      return { left: 10, bottom: bottomValue } as Edges;
+    }
+    return { right: 10, bottom: bottomValue } as Edges;
   }
 
   private cardsOf(list: JmAlbumInfo[]): AlbumViewModel[] {

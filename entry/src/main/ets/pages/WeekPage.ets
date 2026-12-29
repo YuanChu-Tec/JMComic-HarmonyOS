@@ -10,6 +10,7 @@ import { AlbumPage, WeekMetaSnapshot } from '../repository/ResourceProvider';
 import { MemoryCache } from '../services/MemoryCache';
 import { AlbumList } from '../components/AlbumList';
 import { LoadingDialog } from '../components/LoadingDialog';
+import { BackTopButton } from '../components/BackTopButton';
 
 /** 官方每页 20 条 */
 const WEEK_PAGE_SIZE: number = 20;
@@ -35,6 +36,8 @@ struct WeekPage {
   @State favoritedIds: Set<number> = new Set<number>();
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  /** 官方 77397：滚动超过 500 显示回顶浮层按钮 */
+  @State showBackTop: boolean = false;
 
   private api: ApiService = ApiService.getInstance();
   private repo: DataRepository = DataRepository.getInstance();
@@ -130,6 +133,7 @@ struct WeekPage {
                   dataVersion: this.dataVersion,
                   useOwnScroll: false,
                   scrollMode: false,
+                  loadMoreLocked: this.isLoading,
                   currentPage: this.page,
                   totalPages: this.totalPages,
                   showMark: true,
@@ -179,6 +183,9 @@ struct WeekPage {
           .layoutWeight(1)
           .width('100%')
           .scrollBar(BarState.Off)
+          .onDidScroll(() => {
+            this.showBackTop = this.scroller.currentOffset().yOffset > 500;
+          })
         }
         .width('100%')
         .height('100%')
@@ -196,6 +203,17 @@ struct WeekPage {
           .zIndex(40)
           .hitTestBehavior(HitTestMode.None)
         }
+
+        BackTopButton({
+          visible: this.showBackTop,
+          onTap: () => {
+            this.scroller.scrollTo({
+              xOffset: 0,
+              yOffset: 0,
+              animation: { duration: 300, curve: Curve.EaseInOut }
+            });
+          }
+        })
       }
       .width('100%')
       .height('100%')

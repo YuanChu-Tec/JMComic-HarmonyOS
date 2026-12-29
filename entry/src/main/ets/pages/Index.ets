@@ -266,7 +266,8 @@ struct Index {
       if (target === (AppStorage.get<number>('gripBtnPos') ?? 0)) {
         return;
       }
-      this.getUIContext().animateTo({ duration: 350, curve: curves.springMotion() }, () => {
+      // 握姿换边：短响应 + 低阻尼弹簧，按钮落位带 Q 弹回弹
+      this.getUIContext().animateTo({ curve: curves.springMotion(0.4, 0.6) }, () => {
         AppStorage.setOrCreate('gripBtnPos', target);
       });
     }, HOLDING_STABLE_MS);

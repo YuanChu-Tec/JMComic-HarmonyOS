@@ -10,6 +10,8 @@ import { DataResource } from '../repository/Resource';
 import { CATEGORY_ALL, ORDER_BY_LATEST } from '../common/Constants';
 import { CoverInfoView } from '../components/CoverInfoView';
 import { AlbumList } from '../components/AlbumList';
+import { LoadingDialog } from '../components/LoadingDialog';
+import { BackTopButton } from '../components/BackTopButton';
 import { navPush } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 
@@ -70,6 +72,9 @@ export struct CategoryView {
   /** 列表数据版本：通知 PagedGridList 刷新槽内内容 */
   @State dataVersion: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  /** 官方 77397：滚动超过 500 显示回顶浮层按钮 */
+  @State showBackTop: boolean = false;
+  private mainScroller: Scroller = new Scroller();
   /** 首页查看更多请求切到某个分类（slug），消费后复位为空串 */
   @StorageProp('categoryJumpSlug') @Watch('onCategoryJumpRequest') categoryJumpSlug: string = '';
   /** 首页胶囊等入口请求跳分类并指定排序（配合 categoryJumpTick 触发） */
@@ -447,7 +452,8 @@ export struct CategoryView {
   }
 
   build() {
-    Column() {
+    Stack() {
+      Column() {
       // 顶部固定区（对齐官方 sticky top-0）：分类行 / 排序行 / 热门标签 / 我的收藏
       // 官方 41937：k.cat.length > 0 时才渲染整个分类+排序容器，两者同时出现
       Column() {
@@ -462,23 +468,14 @@ export struct CategoryView {
 
       // 只有下面的列表滚动
       Refresh({ refreshing: $$this.isRefreshing }) {
-        Scroll() {
+        Scroll(this.mainScroller) {
           Column() {
 
             if (this.albums.length === 0 && this.isLoading) {
-              Column() {
-                LoadingProgress()
-                  .width(40)
-                  .height(40)
-                  .color($r('app.color.og'))
-                Text($r('app.string.comic_loading'))
-                  .fontSize(14)
-                  .fontColor($r('app.color.gy'))
-                  .margin({ top: 12 })
-              }
-              .width('100%')
-              .padding({ top: 60, bottom: 60 })
-              .justifyContent(FlexAlign.Center)
+              // 首屏加载由外层 LoadingDialog 覆盖层承担，这里仅占位
+              Column()
+                .width('100%')
+                .height(160)
             } else if (this.albums.length === 0 && this.loadFailed) {
               Column() {
                 Text('加载失败')
@@ -514,39 +511,13 @@ export struct CategoryView {
                   dataVersion: this.dataVersion,
                   useOwnScroll: false,
                   scrollMode: true,
+                  footerLoading: this.isLoading,
+                  footerFailed: this.loadFailed,
+                  onFooterRetry: (): void => {
+                    this.loadAlbums();
+                  },
                   onItemClick: (album: AlbumViewModel) => this.onAlbumClick(album)
                 })
-
-                // 加载更多失败时给出重试入口
-                if (this.loadFailed) {
-                  Row() {
-                    Text('加载失败')
-                      .fontSize(13)
-                      .fontColor($r('app.color.gy'))
-                    Text('重新加载')
-                      .fontSize(13)
-                      .fontColor($r('app.color.og'))
-                      .margin({ left: 12 })
-                  }
-                  .width('100%')
-                  .height(48)
-                  .justifyContent(FlexAlign.Center)
-                  .onClick(() => this.loadAlbums())
-                } else if (this.isLoading) {
-                  Row() {
-                    LoadingProgress()
-                      .width(20)
-                      .height(20)
-                      .color($r('app.color.og'))
-                    Text($r('app.string.comic_loading'))
-                      .fontSize(13)
-                      .fontColor($r('app.color.gy'))
-                      .margin({ left: 8 })
-                  }
-                  .width('100%')
-                  .height(48)
-                  .justifyContent(FlexAlign.Center)
-                }
               }
               .width('100%')
               .margin({ top: 12, bottom: 12 }) // 官方 my-3
@@ -560,6 +531,9 @@ export struct CategoryView {
         .height('100%')
         .align(Alignment.Top)
         .scrollBar(BarState.Off)
+        .onDidScroll(() => {
+          this.showBackTop = this.mainScroller.currentOffset().yOffset > 500;
+        })
         .onReachEnd(() => this.loadMore())
       }
       .onRefreshing(() => {
@@ -569,9 +543,36 @@ export struct CategoryView {
       .width('100%')
       .backgroundColor($r('app.color.white_bbk'))
     }
+      .width('100%')
+      .height('100%')
+      .backgroundColor($r('app.color.default_bg'))
+
+      // 首屏整页加载：复用 LoadingDialog（对应官方 25764 覆盖层）
+      if (this.albums.length === 0 && this.isLoading) {
+        Column() {
+          LoadingDialog()
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .zIndex(40)
+        .hitTestBehavior(HitTestMode.None)
+      }
+
+      BackTopButton({
+        visible: this.showBackTop,
+        onTap: () => {
+          this.mainScroller.scrollTo({
+            xOffset: 0,
+            yOffset: 0,
+            animation: { duration: 300, curve: Curve.EaseInOut }
+          });
+        }
+      })
+    }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.default_bg'))
   }
 
   /** 官方排序行：在分类下方 */

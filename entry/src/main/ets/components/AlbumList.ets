@@ -29,13 +29,16 @@ export struct AlbumList {
   @Prop cardKind: number = 0;
   /** 网格底部加载中（代替 footerBuilder，避免同样的 this 绑定问题） */
   @Prop footerLoading: boolean = false;
+  /** 网格底部加载失败：显示「加载失败 / 重新加载」重试行 */
+  @Prop footerFailed: boolean = false;
 
   // ── Grid 引擎参数 ──
   @Prop dataVersion: number = 0;
   @Prop useOwnScroll: boolean = false;
   @Prop scrollMode: boolean = true;
   @Prop currentPage: number = 1;
-  @Prop totalPages: number = 1;
+  /** 0 = 调用方未声明总页数：滑动模式不显示「没有更多了」，避免误显；翻页模式由分页器承担 */
+  @Prop totalPages: number = 0;
   @Prop loadMoreTrigger: number = 0;
   @Prop loadMoreLocked: boolean = false;
   @Prop scrollAtEnd: boolean = false;
@@ -47,6 +50,8 @@ export struct AlbumList {
   onItemClick?: (album: AlbumViewModel) => void;
   onLikeClick?: (album: AlbumViewModel) => void;
   onFavoriteClick?: (album: AlbumViewModel) => void;
+  /** 底部加载失败重试 */
+  onFooterRetry?: () => void;
 
   @Builder
   EmptySlot() {
@@ -178,16 +183,16 @@ export struct AlbumList {
     }
   }
 
-  /** 官方列表块外底部：加载中 / 没有更多了 */
+  /** 官方列表块外底部：加载中 / 加载失败重试 / 没有更多了（翻页模式交给分页器） */
   @Builder
   FooterLoading() {
     if (this.footerLoading) {
       Row() {
         LoadingProgress()
-          .width(20)
-          .height(20)
-          .color($r('app.color.og'))
-        Text($r('app.string.comic_loading'))
+          .width(12)
+          .height(12)
+          .color($r('app.color.lgy'))
+        Text($r('app.string.comic_pull_to_load'))
           .fontSize(12)
           .fontColor($r('app.color.lgy'))
           .margin({ left: 8 })
@@ -195,7 +200,25 @@ export struct AlbumList {
       .width('100%')
       .justifyContent(FlexAlign.Center)
       .padding({ top: 8, bottom: 8 })
-    } else if (this.currentPage >= Math.max(1, this.totalPages)) {
+    } else if (this.footerFailed) {
+      Row() {
+        Text('加载失败')
+          .fontSize(12)
+          .fontColor($r('app.color.gy'))
+        Text($r('app.string.crash_reload'))
+          .fontSize(12)
+          .fontColor($r('app.color.og'))
+          .margin({ left: 12 })
+      }
+      .width('100%')
+      .height(48)
+      .justifyContent(FlexAlign.Center)
+      .onClick(() => {
+        if (this.onFooterRetry !== undefined) {
+          this.onFooterRetry();
+        }
+      })
+    } else if (this.scrollMode && this.totalPages > 0 && this.currentPage >= this.totalPages) {
       Text($r('app.string.comic_no_more'))
         .fontSize(12)
         .fontColor($r('app.color.fg'))

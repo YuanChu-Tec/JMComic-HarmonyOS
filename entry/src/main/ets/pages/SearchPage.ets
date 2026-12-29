@@ -10,6 +10,8 @@ import { navPop, navPush } from '../common/NavHelper';
 import { AlbumDetailParams } from '../common/RouteParams';
 import { HAIRLINE_BORDER } from '../utils/UiEffects';
 import { AlbumList } from '../components/AlbumList';
+import { LoadingDialog } from '../components/LoadingDialog';
+import { BackTopButton } from '../components/BackTopButton';
 import { ErrorCenter } from '../common/ErrorCenter';
 
 const SEARCH_ORDER_OPTIONS: string[] = ['', 'mv', 'mp', 'tf', 'old'];
@@ -72,6 +74,8 @@ struct SearchPage {
   @StorageProp('pref_list_scroll_mode') @Watch('onScrollModeChanged') scrollMode: boolean = false;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  /** 官方 77397：滚动超过 500 显示回顶浮层按钮 */
+  @State showBackTop: boolean = false;
 
   private apiService: ApiService = ApiService.getInstance();
   private cache: CacheManager | null = null;
@@ -353,12 +357,25 @@ struct SearchPage {
   build() {
     NavDestination() {
       Stack() {
+        // 首屏/换词加载：复用 LoadingDialog 覆盖层（对应官方 25764）
+        if (this.isLoading && this.visibleCount() === 0) {
+          Column() {
+            LoadingDialog()
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .zIndex(40)
+          .hitTestBehavior(HitTestMode.None)
+        }
         Refresh({ refreshing: $$this.isRefreshing }) {
           Scroll(this.resultScroller) {
             Column() {
               this.SearchTopBar()
               if (this.isLoading && this.visibleCount() === 0) {
-                this.SearchLoadingState()
+                // 加载由外层 LoadingDialog 覆盖层承担，这里仅占位
+                Column().width('100%').height(200)
               } else if (this.searchFailed && this.hasSearched && this.visibleCount() === 0) {
                 this.SearchFailedState()
               } else if (this.hasSearched && this.resultLoaded && this.visibleCount() === 0) {
@@ -421,6 +438,7 @@ struct SearchPage {
           })
           .onDidScroll(() => {
             this.scrollAtEnd = this.resultScroller.isAtEnd();
+            this.showBackTop = this.resultScroller.currentOffset().yOffset > 500;
           })
           .onReachEnd(() => {
             if (!this.scrollMode) {
@@ -437,6 +455,17 @@ struct SearchPage {
         .backgroundColor($r('app.color.og'))
         .width('100%')
         .height('100%')
+
+        BackTopButton({
+          visible: this.showBackTop,
+          onTap: () => {
+            this.resultScroller.scrollTo({
+              xOffset: 0,
+              yOffset: 0,
+              animation: { duration: 300, curve: Curve.EaseInOut }
+            });
+          }
+        })
       }
       .width('100%')
       .height('100%')
@@ -450,25 +479,6 @@ struct SearchPage {
       this.onPageShown();
     })
     .onBackPressed(() => this.onBackPress())
-  }
-
-  @Builder
-  SearchLoadingState() {
-    Column() {
-      LoadingProgress()
-        .width(40)
-        .height(40)
-        .color($r('app.color.og'))
-      Text('搜索中...')
-        .fontSize(14)
-        .fontColor($r('app.color.lgy'))
-        .margin({ top: 12 })
-    }
-    .width('100%')
-    .height(200)
-    .padding({ top: 24 })
-    .justifyContent(FlexAlign.Start)
-    .alignItems(HorizontalAlign.Center)
   }
 
   @Builder

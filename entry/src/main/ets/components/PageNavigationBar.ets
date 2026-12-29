@@ -14,6 +14,8 @@ interface PageItem {
 export struct PageNavigationBar {
   @Prop @Watch('onCurrentPagePropChanged') currentPage: number = 1;
   @Prop totalPages: number = 1;
+  /** 加载中：禁用页码与跳页（对齐官方 disabled={loading}） */
+  @Prop loading: boolean = false;
   @State displayPage: number = 1;
   @State jumpInput: string = '';
   @State jumpError: boolean = false;
@@ -44,7 +46,12 @@ export struct PageNavigationBar {
         .textAlign(TextAlign.Center)
         .backgroundColor(item.page === this.displayPage
           ? $r('app.color.og') : Color.Transparent)
-        .onClick(() => this.goPage(item.page))
+        .opacity(this.loading ? 0.5 : 1)
+        .onClick(() => {
+          if (!this.loading) {
+            this.goPage(item.page);
+          }
+        })
     }
   }
 
@@ -60,9 +67,9 @@ export struct PageNavigationBar {
         .height(30)
         .borderRadius(15)
         .backgroundColor($r('app.color.page_alt'))
-        .opacity(this.displayPage > 1 ? 1 : 0.4)
+        .opacity(this.loading || this.displayPage <= 1 ? 0.4 : 1)
         .onClick(() => {
-          if (this.displayPage > 1) {
+          if (!this.loading && this.displayPage > 1) {
             this.goPage(this.displayPage - 1);
           }
         })
@@ -80,9 +87,9 @@ export struct PageNavigationBar {
         .height(30)
         .borderRadius(15)
         .backgroundColor($r('app.color.page_alt'))
-        .opacity(this.displayPage < Math.max(1, this.totalPages) ? 1 : 0.4)
+        .opacity(this.loading || this.displayPage >= Math.max(1, this.totalPages) ? 0.4 : 1)
         .onClick(() => {
-          if (this.displayPage < Math.max(1, this.totalPages)) {
+          if (!this.loading && this.displayPage < Math.max(1, this.totalPages)) {
             this.goPage(this.displayPage + 1);
           }
         })
@@ -99,20 +106,33 @@ export struct PageNavigationBar {
           .textAlign(TextAlign.Center)
           .backgroundColor($r('app.color.page_alt'))
           .borderRadius(6)
+          .enabled(!this.jumpDisabled())
+          .opacity(this.jumpDisabled() ? 0.5 : 1)
           .onChange((value: string) => {
             this.jumpInput = value;
             this.jumpError = false;
           })
           .onSubmit(() => this.submitJump())
 
-        Button($r('app.string.comic_go'))
-          .fontSize(13)
-          .height(32)
-          .width(64)
-          .backgroundColor($r('app.color.og'))
-          .fontColor($r('app.color.on_og'))
-          .borderRadius(6)
-          .onClick(() => this.submitJump())
+        Button() {
+          if (this.loading) {
+            LoadingProgress()
+              .width(16)
+              .height(16)
+              .color($r('app.color.on_og'))
+          } else {
+            Text($r('app.string.comic_go'))
+              .fontSize(13)
+              .fontColor($r('app.color.on_og'))
+          }
+        }
+        .height(32)
+        .width(64)
+        .backgroundColor($r('app.color.og'))
+        .borderRadius(6)
+        .enabled(!this.jumpDisabled())
+        .opacity(this.jumpDisabled() ? 0.7 : 1)
+        .onClick(() => this.submitJump())
       }
       .width('100%')
       .justifyContent(FlexAlign.Center)
@@ -131,6 +151,11 @@ export struct PageNavigationBar {
 
   private onCurrentPagePropChanged(): void {
     this.displayPage = Math.max(1, this.currentPage);
+  }
+
+  /** 跳页禁用：官方 loading || pageLimit <= 1（不足一页仍显示页码 1，跳页输入与前往置灰不可点） */
+  private jumpDisabled(): boolean {
+    return this.loading || Math.max(1, this.totalPages) <= 1;
   }
 
   /** 对齐官方 comic.page_out_of_range（{{max}} 占位符替换） */
@@ -195,6 +220,9 @@ export struct PageNavigationBar {
   }
 
   private goPage(page: number): void {
+    if (this.loading) {
+      return;
+    }
     let pages = Math.max(1, this.totalPages);
     let target = Math.max(1, Math.min(pages, page));
     this.jumpInput = '';
@@ -206,6 +234,9 @@ export struct PageNavigationBar {
   }
 
   private submitJump(): void {
+    if (this.jumpDisabled()) {
+      return;
+    }
     let pages = Math.max(1, this.totalPages);
     let trimmed = this.jumpInput.trim();
     let value = Number(trimmed);

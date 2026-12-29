@@ -11,6 +11,7 @@ import { CommentItemComponent } from '../components/CommentItem';
 import { CoverImageView } from '../components/CoverImageView';
 import { FolderSelectDialog } from '../components/FolderSelectDialog';
 import { LoadingDialog } from '../components/LoadingDialog';
+import { BackTopButton } from '../components/BackTopButton';
 import { Novel, NovelChapter, NovelChapterText, NovelRelatedRef } from '../models/Novel';
 import { DataPolicy, DataRepository } from '../repository/DataRepository';
 import { DataResource } from '../repository/Resource';
@@ -55,6 +56,8 @@ struct NovelReaderPage {
   @State captchaError: boolean = false;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  /** 官方 77397：滚动超过 500 显示回顶浮层按钮 */
+  @State showBackTop: boolean = false;
   @StorageProp('isLoggedIn') loggedIn: boolean = false;
 
   private api: ApiService = ApiService.getInstance();
@@ -438,6 +441,9 @@ struct NovelReaderPage {
             .width('100%')
             .height('100%')
             .scrollBar(BarState.Off)
+            .onDidScroll(() => {
+              this.showBackTop = this.scroller.currentOffset().yOffset > 500;
+            })
             .onAreaChange((_oldArea: Area, newArea: Area) => {
               this.scrollViewportY = Number(newArea.globalPosition.y);
             })
@@ -465,6 +471,17 @@ struct NovelReaderPage {
           .zIndex(40)
           .hitTestBehavior(HitTestMode.None)
         }
+
+        BackTopButton({
+          visible: this.showBackTop,
+          onTap: () => {
+            this.scroller.scrollTo({
+              xOffset: 0,
+              yOffset: 0,
+              animation: { duration: 300, curve: Curve.EaseInOut }
+            });
+          }
+        })
       }
       .width('100%')
       .height('100%')

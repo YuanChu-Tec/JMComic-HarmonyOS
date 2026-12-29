@@ -11,6 +11,8 @@ import { CommentPageSnapshot, FORUM_OWNER_ID } from '../repository/ResourceProvi
 import { DataResource } from '../repository/Resource';
 import { CommentItemComponent } from '../components/CommentItem';
 import { LoadingDialog } from '../components/LoadingDialog';
+import { PagedGridList } from '../components/PagedGridList';
+import { BackTopButton } from '../components/BackTopButton';
 
 interface ForumModeItem {
   key: string;
@@ -31,9 +33,17 @@ export struct ForumView {
   @State hasMore: boolean = true;
   @State currentMode: string = COMMENT_MODE_ALL;
   @State loadFailed: boolean = false;
+  /** 评论列表内容版本：驱动 PagedGridList 增量刷新 */
+  @State commentDataVersion: number = 0;
+  /** 评论每页条数：按第一页实际返回条数对齐服务端分页 */
+  @State commentPageSize: number = 10;
+  /** 全局列表模式：false 翻页，true 滑动（设置页统一控制，评论区同口径） */
+  @StorageProp('pref_list_scroll_mode') @Watch('onListModeChanged') listScrollMode: boolean = false;
   /** 下拉刷新指示器：用户显式拉取，与首屏 isLoading 分开 */
   @State isRefreshing: boolean = false;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  /** 官方 77397：滚动超过 500 显示回顶浮层按钮 */
+  @State showBackTop: boolean = false;
   /** 切回讨论区时递增，按新的 TTL 重新判断 */
   @StorageProp('feedRefreshTick') @Watch('onFeedRefreshTick') feedRefreshTick: number = 0;
   /** 官方 9630 的 chat 模式固定新话题输入行 + 新话题弹窗 */
@@ -53,6 +63,8 @@ export struct ForumView {
   private repo: DataRepository = DataRepository.getInstance();
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
+  private commentsLoading: boolean = false;
+  private forumScroller: Scroller = new Scroller();
 
   async aboutToAppear(): Promise<void> {
     await this.loadComments();
@@ -65,6 +77,10 @@ export struct ForumView {
 
   /** 对齐官方：进程内内存态复用，内存缺失才从服务端拉第 1 页 */
   async loadComments(showLoading: boolean = false, forceRefresh: boolean = false): Promise<void> {
+    if (this.commentsLoading) {
+      return;
+    }
+    this.commentsLoading = true;
     this.loadFailed = false;
     this.isLoading = showLoading || this.comments.length === 0;
     this.currentPage = 1;
@@ -75,18 +91,25 @@ export struct ForumView {
       if (snap !== null) {
         this.totalComments = snap.total;
         this.comments = snap.comments;
+        this.commentPageSize = snap.comments.length > 0 && snap.total > snap.comments.length
+          ? snap.comments.length : Math.max(1, snap.total);
+        this.commentDataVersion++;
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {
       console.error('[ForumView] loadComments error:', JSON.stringify(err));
       this.loadFailed = true;
     } finally {
+      this.commentsLoading = false;
       this.isLoading = false;
     }
   }
 
+  /** 滑动模式：追加下一页评论（官方 1681 触底 button / IntersectionObserver） */
   async loadMoreComments(): Promise<void> {
-    if (!this.hasMore || this.isLoadingMore) return;
+    if (!this.hasMore || this.isLoadingMore || this.commentsLoading) {
+      return;
+    }
     this.loadFailed = false;
     let page = this.currentPage + 1;
     this.isLoadingMore = true;
@@ -100,46 +123,13 @@ export struct ForumView {
       this.comments = this.comments.concat(snap.comments);
       this.totalComments = snap.total;
       this.hasMore = this.comments.length < this.totalComments;
+      this.commentDataVersion++;
     } catch (err) {
       console.error('[ForumView] loadMoreComments error:', JSON.stringify(err));
       this.loadFailed = true;
     } finally {
       this.isLoadingMore = false;
     }
-  }
-
-  async onModeChange(mode: string): Promise<void> {
-    if (this.currentMode === mode) return;
-    this.currentMode = mode;
-    this.currentPage = 1;
-    // 不清 comments：旧模式的评论留在屏上，新模式服务端返回后整体替换
-    this.hasMore = true;
-    // 官方 9630：切 tab 立即显示加载覆盖层并强制请求服务端，不复用内存
-    await this.loadComments(true, true);
-  }
-
-  /** 官方 9630 chat 模式的社区规范提示行（与详情页相同切片） */
-  @Builder
-  CommunityGuidelinesRow() {
-    Row() {
-      Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(0, 3))
-        .fontSize(13)
-        .fontColor($r('app.color.fg'))
-      Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(3, 9))
-        .fontSize(13)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.og'))
-        .margin({ left: 2 })
-        .onClick(() => this.openCommunityRulesDialog())
-      Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(9, 30))
-        .fontSize(13)
-        .fontColor($r('app.color.fg'))
-    }
-    .width('100%')
-    .justifyContent(FlexAlign.Center)
-    .padding({ top: 16, bottom: 16 })
-    .margin({ top: 12, left: 10, right: 10 })
-    .backgroundColor($r('app.color.white_bbk'))
   }
 
   build() {
@@ -183,124 +173,51 @@ export struct ForumView {
         this.CommunityGuidelinesRow()
       }
 
-      // ── 评论列表 ──
-      if (this.isLoading) {
-        Column() {
-          LoadingDialog()
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.comments.length === 0 && this.loadFailed) {
-        Column() {
-          Text('加载失败')
-            .fontSize(16)
-            .fontColor($r('app.color.lgy'))
-          Button('重新加载')
-            .fontSize(14)
-            .fontColor($r('app.color.on_og'))
-            .backgroundColor($r('app.color.og'))
-            .borderRadius(18)
-            .padding({ left: 24, right: 24 })
-            .height(36)
-            .margin({ top: 16 })
-            .onClick(() => this.loadComments())
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.comments.length === 0) {
-        Column() {
-          Text($r('app.string.forum_no_comments_yet'))
-            .fontSize(16)
-            .fontColor($r('app.color.lgy'))
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else {
-        Refresh({ refreshing: $$this.isRefreshing }) {
-        Scroll() {
-          Column() {
-            ForEach(this.comments, (comment: CommentInfo, index: number) => {
-              CommentItemComponent({
-                comment: comment,
-                index: index + 1,
-                onSendReply: (commentId: string, text: string): void => {
-                  this.handleSendReply(commentId, comment.linkBookId, text);
-                },
-                onDeleteComment: this.handleDeleteComment
-              })
-                .margin({ top: 8, left: 12, right: 12 })
-            }, (comment: CommentInfo) => comment.id)
-
-            if (this.isLoadingMore) {
-              Row() {
-                LoadingProgress()
-                  .width(24)
-                  .height(24)
-                  .color($r('app.color.og'))
-                Text('加载更多...')
-                  .fontSize(13)
-                  .fontColor($r('app.color.lgy'))
-                  .margin({ left: 8 })
-              }
-              .width('100%')
-              .justifyContent(FlexAlign.Center)
-              .padding({ top: 16, bottom: 16 })
-            } else if (this.loadFailed) {
-              Row() {
-                Text('加载失败')
-                  .fontSize(13)
-                  .fontColor($r('app.color.lgy'))
-                Text('重新加载')
-                  .fontSize(13)
-                  .fontColor($r('app.color.og'))
-                  .margin({ left: 12 })
-              }
-              .width('100%')
-              .justifyContent(FlexAlign.Center)
-              .padding({ top: 16, bottom: 16 })
-              .onClick(() => this.loadMoreComments())
-            } else if (this.hasMore) {
-              Text($r('app.string.comic_pull_to_load'))
-                .fontSize(13)
-                .fontColor($r('app.color.fg_disabled'))
-                .width('100%')
-                .textAlign(TextAlign.Center)
-                .padding({ top: 16, bottom: 16 })
-            } else {
-              Text($r('app.string.comic_no_more'))
-                .fontSize(13)
-                .fontColor($r('app.color.fg_disabled'))
-                .width('100%')
-                .textAlign(TextAlign.Center)
-                .padding({ top: 16, bottom: 16 })
-            }
-          }
+      // ── 评论列表：复用 PagedGridList，滑动/翻页跟随全局设置 ──
+      Refresh({ refreshing: $$this.isRefreshing }) {
+        PagedGridList({
+          scroller: this.forumScroller,
+          onScrollOffset: (offset: number) => {
+            this.showBackTop = offset > 500;
+          },
+          itemCount: this.comments.length,
+          dataVersion: this.commentDataVersion,
+          columnsTemplate: '1fr',
+          rowsGap: 0,
+          contentLeft: 0,
+          contentRight: 0,
+          contentTop: 0,
+          contentBottom: 0,
+          scrollMode: this.listScrollMode,
           // 内容尾部留白：视口撑满全屏（延伸到悬浮 TabBar/导航条背后），chat 模式再避让底部新话题栏
-          .padding({
-            bottom: this.bottomSafeHeight
-              + (this.currentMode === COMMENT_MODE_CHAT ? 164 : 100)
-          })
-        }
-        .layoutWeight(1)
-        .width('100%')
-        // 评论只有一两条时不足一屏，Scroll 会垂直居中，这里显式顶部对齐
-        .align(Alignment.Top)
-        .scrollBar(BarState.Off)
-        .onReachEnd(() => {
-          if (!this.isLoadingMore && this.hasMore) {
+          scrollBottomPadding: this.bottomSafeHeight
+            + (this.currentMode === COMMENT_MODE_CHAT ? 164 : 100),
+          loadMoreLocked: this.isLoading || this.isLoadingMore,
+          currentPage: this.currentPage,
+          totalPages: this.commentPages(),
+          itemBuilder: (index: number) => {
+            this.ForumCommentItem(this.comments[index], index);
+          },
+          emptyBuilder: () => {
+            this.ForumEmpty();
+          },
+          footerBuilder: () => {
+            this.ForumFooter();
+          },
+          keyBuilder: (index: number) => this.comments[index]?.id ?? `${index}`,
+          onLoadMore: () => {
             this.loadMoreComments();
+          },
+          onPageChange: (page: number): void => {
+            this.loadCommentPage(page);
           }
         })
-        }
-        .onRefreshing(() => {
-          this.pullRefresh();
-        })
-        .layoutWeight(1)
-        .width('100%')
       }
+      .onRefreshing(() => {
+        this.pullRefresh();
+      })
+      .layoutWeight(1)
+      .width('100%')
     }
     .width('100%')
     .height('100%')
@@ -353,9 +270,217 @@ export struct ForumView {
           this.onSendNewTopic(text);
         }
       })
+
+      // 官方 9630：整页加载浮层（模块 25764），section="forum" 评论组件本身不显示 gif
+      if (this.isLoading) {
+        Column() {
+          LoadingDialog()
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .zIndex(40)
+        .hitTestBehavior(HitTestMode.None)
+      }
+
+      BackTopButton({
+        visible: this.showBackTop,
+        onTap: () => {
+          this.forumScroller.scrollTo({
+            xOffset: 0,
+            yOffset: 0,
+            animation: { duration: 300, curve: Curve.EaseInOut }
+          });
+        }
+      })
     }
     .width('100%')
     .height('100%')
+  }
+
+  @Builder
+  ForumCommentItem(comment: CommentInfo, index: number) {
+    CommentItemComponent({
+      comment: comment,
+      index: index + 1,
+      onSendReply: (commentId: string, text: string): void => {
+        this.handleSendReply(commentId, comment.linkBookId, text);
+      },
+      onDeleteComment: this.handleDeleteComment
+    })
+      .margin({ top: 8, left: 12, right: 12 })
+  }
+
+  /** 空态：加载中由根 Stack 的 LoadingDialog 覆盖层承担，这里留空 */
+  @Builder
+  ForumEmpty() {
+    if (!this.isLoading) {
+      if (this.loadFailed && this.comments.length === 0) {
+        Column() {
+          Text('加载失败')
+            .fontSize(16)
+            .fontColor($r('app.color.lgy'))
+          Button($r('app.string.crash_reload'))
+            .fontSize(14)
+            .fontColor($r('app.color.on_og'))
+            .backgroundColor($r('app.color.og'))
+            .borderRadius(18)
+            .padding({ left: 24, right: 24 })
+            .height(36)
+            .margin({ top: 16 })
+            .onClick(() => this.loadComments())
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 40 })
+      } else {
+        Text($r('app.string.forum_no_comments_yet'))
+          .fontSize(16)
+          .fontColor($r('app.color.lgy'))
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .padding({ top: 40 })
+      }
+    }
+  }
+
+  async onModeChange(mode: string): Promise<void> {
+    if (this.currentMode === mode) return;
+    this.currentMode = mode;
+    this.currentPage = 1;
+    // 不清 comments：旧模式的评论留在屏上，新模式服务端返回后整体替换
+    this.hasMore = true;
+    // 官方 9630：切 tab 立即显示加载覆盖层并强制请求服务端，不复用内存
+    await this.loadComments(true, true);
+  }
+
+  /** 官方 9630 chat 模式的社区规范提示行（与详情页相同切片） */
+  @Builder
+  CommunityGuidelinesRow() {
+    Row() {
+      Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(0, 3))
+        .fontSize(13)
+        .fontColor($r('app.color.fg'))
+      Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(3, 9))
+        .fontSize(13)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.og'))
+        .margin({ left: 2 })
+        .onClick(() => this.openCommunityRulesDialog())
+      Text(this.resourceText($r('app.string.common_q_communityGuidelines')).slice(9, 30))
+        .fontSize(13)
+        .fontColor($r('app.color.fg'))
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+    .padding({ top: 16, bottom: 16 })
+    .margin({ top: 12, left: 10, right: 10 })
+    .backgroundColor($r('app.color.white_bbk'))
+  }
+
+  /** 翻页模式分页器由 PagedGridList 内置；滑动模式按官方 1681 显示 spinner + 上拉加载/没有更多 */
+  @Builder
+  ForumFooter() {
+    if (!this.listScrollMode) {
+      if (this.loadFailed) {
+        Row() {
+          Text('加载失败')
+            .fontSize(13)
+            .fontColor($r('app.color.lgy'))
+          Text($r('app.string.crash_reload'))
+            .fontSize(13)
+            .fontColor($r('app.color.og'))
+            .margin({ left: 12 })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 16, bottom: 16 })
+        .onClick(() => this.loadCommentPage(this.currentPage, true))
+      }
+    } else if (this.isLoadingMore) {
+      Row() {
+        LoadingProgress()
+          .width(12)
+          .height(12)
+          .color($r('app.color.lgy'))
+        Text($r('app.string.comic_pull_to_load'))
+          .fontSize(13)
+          .fontColor($r('app.color.lgy'))
+          .margin({ left: 8 })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .padding({ top: 16, bottom: 16 })
+    } else if (this.loadFailed) {
+      Row() {
+        Text('加载失败')
+          .fontSize(13)
+          .fontColor($r('app.color.lgy'))
+        Text($r('app.string.crash_reload'))
+          .fontSize(13)
+          .fontColor($r('app.color.og'))
+          .margin({ left: 12 })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .padding({ top: 16, bottom: 16 })
+      .onClick(() => this.loadMoreComments())
+    } else if (this.hasMore) {
+      Text($r('app.string.comic_pull_to_load'))
+        .fontSize(13)
+        .fontColor($r('app.color.fg_disabled'))
+        .width('100%')
+        .textAlign(TextAlign.Center)
+        .padding({ top: 16, bottom: 16 })
+    } else {
+      Text($r('app.string.comic_no_more'))
+        .fontSize(13)
+        .fontColor($r('app.color.fg_disabled'))
+        .width('100%')
+        .textAlign(TextAlign.Center)
+        .padding({ top: 16, bottom: 16 })
+    }
+  }
+
+  /** 评论总页数（官方 ceil(total / pageSize)） */
+  private commentPages(): number {
+    return Math.max(1, Math.ceil(this.totalComments / Math.max(1, this.commentPageSize)));
+  }
+
+  /** 翻页模式：加载指定页并整体替换评论列表（官方 1681 onChange + loadList） */
+  private async loadCommentPage(page: number, force: boolean = false): Promise<void> {
+    let target = Math.min(Math.max(page, 1), this.commentPages());
+    if ((target === this.currentPage && !force) || this.commentsLoading) {
+      return;
+    }
+    this.commentsLoading = true;
+    this.loadFailed = false;
+    this.isLoading = true;
+    try {
+      let snap = await this.repo.get<CommentPageSnapshot>(
+        DataResource.comments(this.currentMode, FORUM_OWNER_ID, target), DataPolicy.LoadIfMissing);
+      if (snap !== null) {
+        this.totalComments = snap.total;
+        this.comments = snap.comments;
+        this.currentPage = target;
+        this.hasMore = target < this.commentPages();
+        this.commentDataVersion++;
+      }
+    } catch (err) {
+      console.error('[ForumView] loadCommentPage error:', JSON.stringify(err));
+      this.loadFailed = true;
+    } finally {
+      this.commentsLoading = false;
+      this.isLoading = false;
+    }
+  }
+
+  /** 设置页切换「翻页 / 滑动」：重置到第 1 页重载当前模式评论区 */
+  private onListModeChanged(): void {
+    this.currentPage = 1;
+    this.hasMore = true;
+    this.loadComments();
   }
 
   @Builder
@@ -425,6 +550,9 @@ export struct ForumView {
       if (snap !== null) {
         this.totalComments = snap.total;
         this.comments = snap.comments;
+        this.commentPageSize = snap.comments.length > 0 && snap.total > snap.comments.length
+          ? snap.comments.length : Math.max(1, snap.total);
+        this.commentDataVersion++;
         this.hasMore = this.comments.length < this.totalComments;
       }
     } catch (err) {

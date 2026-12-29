@@ -15,6 +15,7 @@ import { CommentPageSnapshot, NovelDetailSnapshot } from '../repository/Resource
 import { CoverImageView } from '../components/CoverImageView';
 import { FolderSelectDialog } from '../components/FolderSelectDialog';
 import { LoadingDialog } from '../components/LoadingDialog';
+import { BackTopButton } from '../components/BackTopButton';
 
 const NOVEL_LIKE_PREF: string = 'pref_novel_like_items';
 const NOVEL_MARK_PREF: string = 'pref_novel_mark_items';
@@ -42,6 +43,8 @@ struct NovelDetailPage {
   @State captchaError: boolean = false;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  /** 官方 77397：滚动超过 500 显示回顶浮层按钮 */
+  @State showBackTop: boolean = false;
   @StorageProp('isLoggedIn') loggedIn: boolean = false;
 
   private api: ApiService = ApiService.getInstance();
@@ -577,6 +580,9 @@ struct NovelDetailPage {
             .width('100%')
             .height('100%')
             .scrollBar(BarState.Off)
+            .onDidScroll(() => {
+              this.showBackTop = this.scroller.currentOffset().yOffset > 500;
+            })
             .onAreaChange((_oldArea: Area, newArea: Area) => {
               this.scrollViewportY = Number(newArea.globalPosition.y);
             })
@@ -602,6 +608,17 @@ struct NovelDetailPage {
           .zIndex(40)
           .hitTestBehavior(HitTestMode.None)
         }
+
+        BackTopButton({
+          visible: this.showBackTop,
+          onTap: () => {
+            this.scroller.scrollTo({
+              xOffset: 0,
+              yOffset: 0,
+              animation: { duration: 300, curve: Curve.EaseInOut }
+            });
+          }
+        })
       }
       .width('100%')
       .height('100%')

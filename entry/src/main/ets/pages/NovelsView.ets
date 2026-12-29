@@ -13,6 +13,7 @@ import { DataResource } from '../repository/Resource';
 import { CoverContentCardView } from '../components/CoverContentCardView';
 import { FolderSelectDialog } from '../components/FolderSelectDialog';
 import { LoadingDialog } from '../components/LoadingDialog';
+import { BackTopButton } from '../components/BackTopButton';
 import { PagedGridList } from '../components/PagedGridList';
 
 /** 官方 /novels 排序菜单项：前 4 项为时间筛选（t），后 4 项为排序（o） */
@@ -57,6 +58,9 @@ export struct NovelsView {
   @State markedIds: Set<string> = new Set<string>();
   @State filter: string = '';
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  /** 官方 77397：滚动超过 500 显示回顶浮层按钮 */
+  @State showBackTop: boolean = false;
+  private mainScroller: Scroller = new Scroller();
   @StorageProp('isLoggedIn') loggedIn: boolean = false;
   /** 详情页标签/作者点击后请求小说 Tab 搜索该关键字 */
   @StorageProp('novelsTabFilterTick') @Watch('onTabFilterRequest') novelsTabFilterTick: number = 0;
@@ -304,7 +308,7 @@ export struct NovelsView {
         })
 
         Refresh({ refreshing: $$this.isRefreshing }) {
-          Scroll() {
+          Scroll(this.mainScroller) {
             Column() {
               if (this.books.length > 0) {
                 PagedGridList({
@@ -340,6 +344,9 @@ export struct NovelsView {
           .width('100%')
           .height('100%')
           .scrollBar(BarState.Off)
+          .onDidScroll(() => {
+            this.showBackTop = this.mainScroller.currentOffset().yOffset > 500;
+          })
         }
         .onRefreshing(() => {
           this.pullRefresh();
@@ -362,6 +369,17 @@ export struct NovelsView {
         .zIndex(40)
         .hitTestBehavior(HitTestMode.None)
       }
+
+      BackTopButton({
+        visible: this.showBackTop,
+        onTap: () => {
+          this.mainScroller.scrollTo({
+            xOffset: 0,
+            yOffset: 0,
+            animation: { duration: 300, curve: Curve.EaseInOut }
+          });
+        }
+      })
     }
     .width('100%')
     .height('100%')

@@ -30,9 +30,15 @@ import { AlbumDetailSnapshot, CommentPageSnapshot } from '../repository/Resource
 import { DataResource } from '../repository/Resource';
 import { ErrorCenter } from '../common/ErrorCenter';
 import { CommentItemComponent } from '../components/CommentItem';
+import { LoadingDialog } from '../components/LoadingDialog';
+import { BackTopButton } from '../components/BackTopButton';
+import { PagedGridList } from '../components/PagedGridList';
 import { ShareSheet } from '../components/ShareSheet';
 import { NewTopicSheet } from '../components/NewTopicSheet';
 import { getDialogMaterial } from '../utils/UiEffects';
+
+/** 官方评论分页器每页条数（模块 1681 默认 pageSize = 10） */
+const COMMENT_PAGE_SIZE: number = 10;
 
 interface SeriesItem {
   id: number;
@@ -60,6 +66,12 @@ struct AlbumDetailPage {
   @State commentTotal: number = 0;
   @State commentLoading: boolean = false;
   @State commentLoadFailed: boolean = false;
+  /** 评论区列表内容版本：驱动 PagedGridList 增量刷新 */
+  @State commentDataVersion: number = 0;
+  /** 评论每页条数：按第一页实际返回条数对齐服务端分页 */
+  @State commentPageSize: number = COMMENT_PAGE_SIZE;
+  /** 全局列表模式：false 翻页，true 滑动（设置页统一控制，评论区同口径） */
+  @StorageProp('pref_list_scroll_mode') @Watch('onListModeChanged') listScrollMode: boolean = false;
   /** 评论触底加载单次锁：离开底部后重新武装 */
   private commentLoadArmed: boolean = true;
   @State newTopicText: string = '';
@@ -92,12 +104,17 @@ struct AlbumDetailPage {
   @State isRefreshing: boolean = false;
   @StorageProp('topSafeHeight') topSafeHeight: number = 0;
   @StorageProp('bottomSafeHeight') bottomSafeHeight: number = 0;
+  /** 官方 77397：滚动超过 500 显示回顶浮层按钮 */
+  @State showBackTop: boolean = false;
   @StorageProp('isLoggedIn') isLoggedIn: boolean = false;
   @State hasRead: boolean = false;
   /** 首次使用下载功能时的引导半模态 */
   @State showDownloadGuideSheet: boolean = false;
   private communityDialogId: number = -1;
   private resultScroller: Scroller = new Scroller();
+  /** 评论区入口定位：翻页后滚回评论区顶部（对齐官方 scrollIntoView） */
+  private scrollViewportY: number = 0;
+  private tabRowGlobalY: number = 0;
   private tabsController: TabsController = new TabsController();
   /** 收藏夹选择弹窗控制器（NavDestination 页必须可空并在回调中创建） */
   private favFolderDialog: CustomDialogController | null = null;
@@ -692,6 +709,7 @@ struct AlbumDetailPage {
     .backgroundColor($r('app.color.default_bg'))
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       if (!floating) {
+        this.tabRowGlobalY = Number(newArea.globalPosition.y);
         // 用窗口绝对坐标判断 header 是否已吸顶到 topSafeHeight
         // 去掉 +1 容差：header 顶边未贴合 topSafeHeight 前不显示，避免露出细缝
         this.headerStuck = Number(newArea.globalPosition.y) <= this.topSafeHeight;
@@ -896,16 +914,17 @@ struct AlbumDetailPage {
   /** 首屏空态 / 加载中 / 加载失败 */
   @Builder
   CommentEmpty() {
-    if (this.commentLoading && this.comments.length === 0) {
-      Column() {
-        LoadingProgress()
-          .width(40).height(40).color($r('app.color.og'))
-        Text($r('app.string.comic_loading'))
-          .fontSize(14).fontColor($r('app.color.lgy')).margin({ top: 12 })
+    if (this.commentLoading && this.listScrollMode) {
+      // 官方 1681 非 click 模式：列表下方居中显示 80px loading.gif（无文案）
+      Row() {
+        Image($r('app.media.loading'))
+          .width(80)
+          .height(80)
+          .objectFit(ImageFit.Contain)
       }
       .width('100%')
       .justifyContent(FlexAlign.Center)
-      .padding({ top: 40 })
+      .padding({ top: 24, bottom: 24 })
     } else if (this.commentLoadFailed && this.comments.length === 0) {
       Column() {
         Text('加载失败')
@@ -923,7 +942,7 @@ struct AlbumDetailPage {
       .width('100%')
       .justifyContent(FlexAlign.Center)
       .padding({ top: 40 })
-    } else {
+    } else if (!this.commentLoading) {
       Text($r('app.string.forum_no_comments_yet'))
         .fontSize(16)
         .fontColor($r('app.color.lgy'))
@@ -933,14 +952,32 @@ struct AlbumDetailPage {
     }
   }
 
-  /** 加载更多 / 失败 / 没有更多 */
+  /** 加载更多 / 失败 / 没有更多：滑动模式显示底部提示；翻页模式仅失败时显示重试 */
   @Builder
   CommentFooter() {
-    if (this.commentLoading) {
+    if (!this.listScrollMode) {
+      if (this.commentLoadFailed) {
+        Row() {
+          Text('加载失败')
+            .fontSize(13).fontColor($r('app.color.lgy'))
+          Text($r('app.string.crash_reload'))
+            .fontSize(13).fontColor($r('app.color.og')).margin({ left: 12 })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 16, bottom: 16 })
+        .onClick(() => {
+          this.loadCommentPage(this.commentPage, true);
+        })
+      }
+    } else if (this.commentLoading) {
+      // 官方 1681 滑动模式底部：小 spinner + comic.pull_to_load
       Row() {
         LoadingProgress()
-          .width(24).height(24).color($r('app.color.og'))
-        Text($r('app.string.comic_load_more'))
+          .width(12)
+          .height(12)
+          .color($r('app.color.lgy'))
+        Text($r('app.string.comic_pull_to_load'))
           .fontSize(13).fontColor($r('app.color.lgy')).margin({ left: 8 })
       }
       .width('100%')
@@ -960,7 +997,7 @@ struct AlbumDetailPage {
         this.loadMoreComments(true);
       })
     } else if (this.comments.length < this.commentTotal) {
-      Text($r('app.string.setting_pagination_infinite'))
+      Text($r('app.string.comic_pull_to_load'))
         .fontSize(13)
         .fontColor($r('app.color.fg_disabled'))
         .width('100%')
@@ -974,6 +1011,217 @@ struct AlbumDetailPage {
         .textAlign(TextAlign.Center)
         .padding({ top: 16, bottom: 16 })
     }
+  }
+
+  build() {
+    NavDestination() {
+      Stack() {
+        Column() {
+          // ── 全屏内容 ──
+          if (this.isLoading) {
+            Column() {
+              this.DetailNavTitle()
+              // 首屏加载由外层 LoadingDialog 覆盖层承担，这里仅占位
+              Column()
+                .width('100%')
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .layoutWeight(1)
+          } else if (this.album) {
+            Refresh({ refreshing: $$this.isRefreshing }) {
+              Scroll(this.resultScroller) {
+                Column() {
+                  // 大图从屏幕顶部开始，延伸进状态栏
+                  this.DetailBanner()
+
+                  // 官方：图片区外紧接通栏「开始阅读/继续阅读」，直角
+                  if (this.album) {
+                    Button(this.hasRead
+                      ? $r('app.string.detail_continue_reading') : $r('app.string.detail_start_reading'))
+                      .width('100%')
+                      .height(56)
+                      .borderRadius(0)
+                      .fontSize(18)
+                      .fontColor($r('app.color.on_og'))
+                      .backgroundColor($r('app.color.og'))
+                      .onClick(() => this.readCurrentChapter())
+                  }
+
+                  this.TabBarHeader()
+
+                  if (this.activeTab === 0) {
+                    this.IntroPage()
+                  } else if (this.activeTab === 1) {
+                    this.CatalogPage()
+                  } else {
+                    this.CommentsHeader()
+                    // 官方 click 模式：列表上方居中显示 loading.gif（80px）
+                    if (!this.listScrollMode && this.commentLoading) {
+                      Row() {
+                        Image($r('app.media.loading'))
+                          .width(80)
+                          .height(80)
+                          .objectFit(ImageFit.Contain)
+                      }
+                      .width('100%')
+                      .justifyContent(FlexAlign.Center)
+                      .padding({ top: 24, bottom: 24 })
+                    }
+                    // 评论区复用 PagedGridList：scrollMode 跟随全局翻页设置，
+                    // 翻页模式内置 PageNavigationBar；滑动模式由外层 Scroll 触底加载
+                    PagedGridList({
+                      itemCount: this.comments.length,
+                      dataVersion: this.commentDataVersion,
+                      columnsTemplate: '1fr',
+                      rowsGap: 0,
+                      contentLeft: 0,
+                      contentRight: 0,
+                      contentTop: 0,
+                      contentBottom: 0,
+                      scrollMode: this.listScrollMode,
+                      useOwnScroll: false,
+                      loadMoreLocked: this.commentLoading,
+                      currentPage: this.commentPage,
+                      totalPages: this.commentPages(),
+                      itemBuilder: (index: number) => {
+                        this.CommentItemView(this.comments[index], index)
+                      },
+                      emptyBuilder: () => {
+                        this.CommentEmpty()
+                      },
+                      footerBuilder: () => {
+                        this.CommentFooter()
+                      },
+                      keyBuilder: (index: number) => this.comments[index]?.id ?? `${index}`,
+                      onPageChange: (page: number): void => {
+                        this.loadCommentPage(page);
+                      }
+                    })
+                  }
+
+                  Column().height(this.bottomSafeHeight + 24)
+                }
+                .width('100%')
+                .constraintSize({ minHeight: '100%' })
+                .justifyContent(FlexAlign.Start)
+              }
+              .width('100%')
+              .height('100%')
+              .scrollBar(BarState.Off)
+              .onAreaChange((_oldArea: Area, newArea: Area) => {
+                this.scrollViewportY = Number(newArea.globalPosition.y);
+              })
+              .onDidScroll(() => {
+                // 离开底部时解锁下一次触底加载
+                if (this.activeTab === 2 && !this.resultScroller.isAtEnd()) {
+                  this.commentLoadArmed = true;
+                }
+                this.showBackTop = this.resultScroller.currentOffset().yOffset > 500;
+              })
+              .onReachEnd(() => {
+                if (this.activeTab === 2 && this.listScrollMode) {
+                  this.loadMoreComments();
+                }
+              })
+            }
+            .onRefreshing(() => {
+              this.pullRefresh();
+            })
+            .width('100%')
+            .layoutWeight(1)
+          } else {
+            Column() {
+              this.DetailNavTitle()
+              Column() {
+                Text('加载失败')
+                  .fontSize(16)
+                  .fontColor($r('app.color.lgy'))
+                Button($r('app.string.crash_reload'))
+                  .fontSize(14)
+                  .fontColor($r('app.color.on_og'))
+                  .backgroundColor($r('app.color.og'))
+                  .borderRadius(18)
+                  .padding({ left: 24, right: 24 })
+                  .height(36)
+                  .margin({ top: 16 })
+                  .onClick(() => this.loadDetail())
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .justifyContent(FlexAlign.Center)
+            }
+            .width('100%')
+            .layoutWeight(1)
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.default_bg'))
+
+        // 首屏加载：复用 LoadingDialog 覆盖层（对应官方 25764）
+        if (this.isLoading) {
+          Column() {
+            LoadingDialog()
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .zIndex(40)
+          .hitTestBehavior(HitTestMode.None)
+        }
+
+        // 吸顶态：补状态栏缺口并固定 TabBar（替代 List.sticky）
+        if (this.headerStuck) {
+          Column() {
+            Row()
+              .width('100%')
+              .height(this.topSafeHeight)
+              .backgroundColor($r('app.color.default_bg'))
+              .hitTestBehavior(HitTestMode.None)
+            this.TabBarHeader(true)
+          }
+          .width('100%')
+          .position({ x: 0, y: 0 })
+        }
+        ShareSheet({ isShow: $showShareSheet, shareUrl: $shareUrl })
+        NewTopicSheet({
+          isShow: $showNewTopicSheet,
+          queryId: this.albumId,
+          onPublish: (text: string) => {
+            this.newTopicText = text;
+            this.onSendNewTopic();
+          }
+        })
+
+        BackTopButton({
+          visible: this.showBackTop,
+          onTap: () => {
+            this.resultScroller.scrollTo({
+              xOffset: 0,
+              yOffset: 0,
+              animation: { duration: 300, curve: Curve.EaseInOut }
+            });
+          }
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .bindSheet(this.showDownloadGuideSheet!!, this.DownloadGuideSheetBuilder(), {
+        height: SheetSize.FIT_CONTENT,
+        dragBar: false,
+        showClose: true,
+        preferType: SheetType.BOTTOM,
+        backgroundColor: Color.Transparent,
+        systemMaterial: this.dialogMaterial
+      })
+    }
+    .hideTitleBar(true)
+    .onReady((ctx: NavDestinationContext) => {
+      this.onPageReady(ctx);
+    })
+    .onShown(() => this.onPageShow())
   }
 
   onBack(): void {
@@ -1028,163 +1276,17 @@ struct AlbumDetailPage {
     .backgroundColor($r('app.color.nbk'))
   }
 
-  build() {
-    NavDestination() {
-      Stack() {
-        Column() {
-          // ── 全屏内容 ──
-          if (this.isLoading) {
-            Column() {
-              this.DetailNavTitle()
-              Column() {
-                LoadingProgress()
-                  .width(40)
-                  .height(40)
-                  .color($r('app.color.og'))
-                Text($r('app.string.comic_loading'))
-                  .fontSize(14)
-                  .fontColor($r('app.color.lgy'))
-                  .margin({ top: 12 })
-              }
-              .width('100%')
-              .layoutWeight(1)
-              .justifyContent(FlexAlign.Center)
-            }
-            .width('100%')
-            .layoutWeight(1)
-          } else if (this.album) {
-            Refresh({ refreshing: $$this.isRefreshing }) {
-              Scroll(this.resultScroller) {
-                Column() {
-                  // 大图从屏幕顶部开始，延伸进状态栏
-                  this.DetailBanner()
-
-                  // 官方：图片区外紧接通栏「开始阅读/继续阅读」，直角
-                  if (this.album) {
-                    Button(this.hasRead
-                      ? $r('app.string.detail_continue_reading') : $r('app.string.detail_start_reading'))
-                      .width('100%')
-                      .height(56)
-                      .borderRadius(0)
-                      .fontSize(18)
-                      .fontColor($r('app.color.on_og'))
-                      .backgroundColor($r('app.color.og'))
-                      .onClick(() => this.readCurrentChapter())
-                  }
-
-                  this.TabBarHeader()
-
-                  if (this.activeTab === 0) {
-                    this.IntroPage()
-                  } else if (this.activeTab === 1) {
-                    this.CatalogPage()
-                  } else {
-                    this.CommentsHeader()
-                    // 评论追加时 Scroll 的 yOffset 不变，新页自然落在下方
-                    ForEach(this.comments, (comment: CommentInfo, index: number) => {
-                      this.CommentItemView(comment, index)
-                    }, (comment: CommentInfo) => comment.id)
-                    if (this.comments.length === 0) {
-                      this.CommentEmpty()
-                    } else {
-                      this.CommentFooter()
-                    }
-                  }
-
-                  Column().height(this.bottomSafeHeight + 24)
-                }
-                .width('100%')
-                .constraintSize({ minHeight: '100%' })
-                .justifyContent(FlexAlign.Start)
-              }
-              .width('100%')
-              .height('100%')
-              .scrollBar(BarState.Off)
-              .onDidScroll(() => {
-                // 离开底部时解锁下一次触底加载
-                if (this.activeTab === 2 && !this.resultScroller.isAtEnd()) {
-                  this.commentLoadArmed = true;
-                }
-              })
-              .onReachEnd(() => {
-                if (this.activeTab === 2) {
-                  this.loadMoreComments();
-                }
-              })
-            }
-            .onRefreshing(() => {
-              this.pullRefresh();
-            })
-            .width('100%')
-            .layoutWeight(1)
-          } else {
-            Column() {
-              this.DetailNavTitle()
-              Column() {
-                Text('加载失败')
-                  .fontSize(16)
-                  .fontColor($r('app.color.lgy'))
-                Button($r('app.string.crash_reload'))
-                  .fontSize(14)
-                  .fontColor($r('app.color.on_og'))
-                  .backgroundColor($r('app.color.og'))
-                  .borderRadius(18)
-                  .padding({ left: 24, right: 24 })
-                  .height(36)
-                  .margin({ top: 16 })
-                  .onClick(() => this.loadDetail())
-              }
-              .width('100%')
-              .layoutWeight(1)
-              .justifyContent(FlexAlign.Center)
-            }
-            .width('100%')
-            .layoutWeight(1)
-          }
-        }
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.default_bg'))
-
-        // 吸顶态：补状态栏缺口并固定 TabBar（替代 List.sticky）
-        if (this.headerStuck) {
-          Column() {
-            Row()
-              .width('100%')
-              .height(this.topSafeHeight)
-              .backgroundColor($r('app.color.default_bg'))
-              .hitTestBehavior(HitTestMode.None)
-            this.TabBarHeader(true)
-          }
-          .width('100%')
-          .position({ x: 0, y: 0 })
-        }
-        ShareSheet({ isShow: $showShareSheet, shareUrl: $shareUrl })
-        NewTopicSheet({
-          isShow: $showNewTopicSheet,
-          queryId: this.albumId,
-          onPublish: (text: string) => {
-            this.newTopicText = text;
-            this.onSendNewTopic();
-          }
-        })
-      }
-      .width('100%')
-      .height('100%')
-      .bindSheet(this.showDownloadGuideSheet!!, this.DownloadGuideSheetBuilder(), {
-        height: SheetSize.FIT_CONTENT,
-        dragBar: false,
-        showClose: true,
-        preferType: SheetType.BOTTOM,
-        backgroundColor: Color.Transparent,
-        systemMaterial: this.dialogMaterial
-      })
+  /** 翻页后回到评论区入口顶部（对齐官方 scrollIntoView） */
+  private jumpToComments(): void {
+    let targetY: number = this.tabRowGlobalY - this.scrollViewportY
+      + this.resultScroller.currentOffset().yOffset;
+    if (targetY > 0) {
+      this.resultScroller.scrollTo({
+        xOffset: 0,
+        yOffset: targetY,
+        animation: { duration: 300, curve: Curve.EaseInOut }
+      });
     }
-    .hideTitleBar(true)
-    .onReady((ctx: NavDestinationContext) => {
-      this.onPageReady(ctx);
-    })
-    .onShown(() => this.onPageShow())
   }
 
   /** 评论首屏：DataResource.comments + LoadIfMissing */
@@ -1202,6 +1304,10 @@ struct AlbumDetailPage {
         this.comments = snap.comments;
         this.commentTotal = snap.total;
         this.commentPage = 1;
+        // 每页条数按第一页实际返回对齐服务端分页；单页时直接取总数
+        this.commentPageSize = snap.comments.length > 0 && snap.total > snap.comments.length
+          ? snap.comments.length : Math.max(1, snap.total);
+        this.commentDataVersion++;
         this.commentLoadArmed = true;
         this.commentsLoaded = true;
       }
@@ -1214,7 +1320,50 @@ struct AlbumDetailPage {
     }
   }
 
-  /** 评论翻页：追加到评论列表，Scroll 的 yOffset 不变，新页自然落在下方 */
+  /** 评论总页数（官方 ceil(total / pageSize)） */
+  private commentPages(): number {
+    return Math.max(1, Math.ceil(this.commentTotal / Math.max(1, this.commentPageSize)));
+  }
+
+  /** 翻页模式：加载指定页并整体替换评论列表；切换后回到评论区入口 */
+  private async loadCommentPage(page: number, force: boolean = false): Promise<void> {
+    let target: number = Math.min(Math.max(page, 1), this.commentPages());
+    if ((target === this.commentPage && !force) || this.commentsLoading) {
+      return;
+    }
+    this.commentsLoading = true;
+    this.commentLoading = true;
+    this.commentLoadFailed = false;
+    try {
+      let snap = await this.repo.get<CommentPageSnapshot>(
+        DataResource.comments('manhua', this.albumId.toString(), target), DataPolicy.LoadIfMissing);
+      if (snap !== null) {
+        this.comments = snap.comments;
+        this.commentTotal = snap.total;
+        this.commentPage = target;
+        this.commentDataVersion++;
+        this.jumpToComments();
+      }
+    } catch (err) {
+      console.error('[AlbumDetailPage] loadCommentPage error:', JSON.stringify(err));
+      this.commentLoadFailed = true;
+    } finally {
+      this.commentsLoading = false;
+      this.commentLoading = false;
+    }
+  }
+
+  /** 设置页切换「翻页 / 滑动」：重置到第 1 页重载评论区 */
+  private onListModeChanged(): void {
+    if (!this.commentsLoaded) {
+      return;
+    }
+    this.commentPage = 1;
+    this.commentLoadArmed = true;
+    this.loadComments();
+  }
+
+  /** 滑动模式：追加下一页到评论列表，Scroll 的 yOffset 不变，新页自然落在下方 */
   private async loadMoreComments(force: boolean = false): Promise<void> {
     if ((!this.commentLoadArmed && !force) || this.commentsLoading || this.comments.length >= this.commentTotal) {
       return;
@@ -1231,6 +1380,7 @@ struct AlbumDetailPage {
         this.comments = this.comments.concat(snap.comments);
         this.commentTotal = snap.total;
         this.commentPage = next;
+        this.commentDataVersion++;
         // 布局更新后再解锁；加载完成瞬间仍贴底时不解锁，避免同一次触底连发下一页
         setTimeout(() => {
           if (this.activeTab !== 2 || !this.resultScroller.isAtEnd()) {

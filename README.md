@@ -259,13 +259,14 @@ JMComic/
 
 ### components/ — 通用组件层
 
-| 文件                                                                                                                   | 职责                                                      |
-|----------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------|
-| `CommentItem.ets`                                                                                                    | 漫画 / 小说共用的评论项，以 `@BuilderParam` 插槽区分各页右上角动作、页脚、正文与回复附加区 |
-| `AlbumList.ets` / `PagedGridList.ets` / `PageNavigationBar.ets`                                                      | 漫画网格、pageN 长列表容器与通用分页器                                  |
-| `JmAlbumCard.ets` / `CoverContentCardView.ets` / `CoverInfoView.ets` / `CoverRowCardView.ets` / `CoverImageView.ets` | 列表卡片与封面视图                                               |
-| `FavoriteFolderDialog.ets` / `FolderSelectDialog.ets`                                                                | 漫画 / 小说收藏夹选择弹窗                                          |
-| `ShareSheet.ets` / `NewTopicSheet.ets` / `LoadingDialog.ets` / `SmartSideBar.ets` / `ThemeSetting.ets`               | 分享、新话题、加载提示、侧边栏与主题设置组件                                  |
+| 文件                                                                                                                   | 职责                                                         |
+|----------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------|
+| `CommentItem.ets`                                                                                                    | 漫画 / 小说共用的评论项，以 `@BuilderParam` 插槽区分各页右上角动作、页脚、正文与回复附加区    |
+| `AlbumList.ets` / `PagedGridList.ets` / `PageNavigationBar.ets`                                                      | 漫画网格、pageN 长列表容器与通用分页器                                     |
+| `JmAlbumCard.ets` / `CoverContentCardView.ets` / `CoverInfoView.ets` / `CoverRowCardView.ets` / `CoverImageView.ets` | 列表卡片与封面视图                                                  |
+| `FavoriteFolderDialog.ets` / `FolderSelectDialog.ets`                                                                | 漫画 / 小说收藏夹选择弹窗                                             |
+| `ShareSheet.ets` / `NewTopicSheet.ets` / `LoadingDialog.ets` / `SmartSideBar.ets` / `ThemeSetting.ets`               | 分享、新话题、加载提示、侧边栏与主题设置组件                                     |
+| `BackTopButton.ets`                                                                                                  | 通用回顶按钮（对齐官方模块 77397），页面按滚动偏移 > 500 控制显隐；首页 5169 浮层按钮保留自身实现 |
 
 ### utils/ — 工具层
 

@@ -203,10 +203,12 @@ export struct PagedGridList {
 
         this.footerBuilder()
 
-        if (!this.scrollMode && this.totalPages > 1) {
+        if (!this.scrollMode) {
+          // 官方翻页模式：不足一页仍显示分页器（仅页码 1，跳页组件禁用置灰）
           PageNavigationBar({
             currentPage: this.currentPage,
             totalPages: this.totalPages,
+            loading: this.loadMoreLocked,
             onPageChange: (page: number): void => {
               if (this.onPageChange !== undefined) {
                 this.onPageChange(page);
