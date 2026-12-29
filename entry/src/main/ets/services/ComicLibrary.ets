@@ -122,6 +122,15 @@ export class ComicLibrary {
     return lib;
   }
 
+  /** 路径是否存在（异步 access；异常按不存在处理，避免把正常缺省文件打成错误） */
+  private static async pathExists(path: string): Promise<boolean> {
+    try {
+      return await fileIo.access(path);
+    } catch (e) {
+      return false;
+    }
+  }
+
   static sanitizeFileName(name: string): string {
     return name.replace(/[\/\\:*?"<>|]/g, '_').trim();
   }
@@ -292,17 +301,17 @@ export class ComicLibrary {
   }
 
   /** 旧版本的 cover{size}.name 索引：已无任何读取方，扫到就删 */
-  private static removeLegacyCoverNames(albumRoot: string): void {
+  private static async removeLegacyCoverNames(albumRoot: string): Promise<void> {
     let names: string[] = [];
     try {
-      names = fileIo.listFileSync(albumRoot);
+      names = await fileIo.listFile(albumRoot);
     } catch (e) {
       return;
     }
     for (let name of names) {
       if (!name.startsWith('cover') || !name.endsWith('.name')) continue;
       try {
-        fileIo.unlinkSync(`${albumRoot}/${name}`);
+        await fileIo.unlink(`${albumRoot}/${name}`);
       } catch (e) {
         console.warn(`[ComicLibrary] remove legacy cover name failed ${name}: ${JSON.stringify(e)}`);
       }
@@ -314,17 +323,17 @@ export class ComicLibrary {
    * atomicWrite 先写 .tmp 再 rename，进程若死在两者之间就会留下半份文件；
    * 读取方从不看 .tmp，所以留在盘上只会白占体积。
    */
-  private static removeTmpFiles(dir: string): void {
+  private static async removeTmpFiles(dir: string): Promise<void> {
     let names: string[] = [];
     try {
-      names = fileIo.listFileSync(dir);
+      names = await fileIo.listFile(dir);
     } catch (e) {
       return;
     }
     for (let name of names) {
       if (!name.endsWith('.tmp')) continue;
       try {
-        fileIo.unlinkSync(`${dir}/${name}`);
+        await fileIo.unlink(`${dir}/${name}`);
       } catch (e) {
         console.warn(`[ComicLibrary] remove tmp failed ${name}: ${JSON.stringify(e)}`);
       }
@@ -370,37 +379,53 @@ export class ComicLibrary {
     } as ChapterMeta;
   }
 
+  /** 旧版本的原始图目录在章节目录下，已迁到 cacheDir */
+  private static async removeLegacyOriginals(chapterDir: string): Promise<void> {
+    let dir = `${chapterDir}/originals`;
+    try {
+      if (await ComicLibrary.pathExists(dir)) {
+        await fileIo.rmdir(dir);
+      }
+    } catch (e) {
+      console.warn(`[ComicLibrary] remove legacy originals failed: ${JSON.stringify(e)}`);
+    }
+  }
+
   /**
    * 启动时扫 chapters 目录重建索引。
    * meta.json 是唯一记录来源；目录存在但没有 meta.json 的，按目录名建一条未提交记录。
    */
   private async scanLibrary(): Promise<void> {
     try {
-      if (!fileIo.accessSync(this.baseDir)) return;
+      if (!await ComicLibrary.pathExists(this.baseDir)) {
+        return;
+      }
       let albumDirs = await fileIo.listFile(this.baseDir);
       for (let albumDirName of albumDirs) {
         let albumId = Number(albumDirName);
         if (Number.isNaN(albumId)) continue;
         let albumRoot = `${this.baseDir}/${albumDirName}`;
         // 崩溃残留的 .tmp、旧版封面索引：都不是最终产物，扫到就清
-        ComicLibrary.removeTmpFiles(albumRoot);
-        ComicLibrary.removeLegacyCoverNames(albumRoot);
-        let legacy = this.readLegacyManifests(albumRoot);
+        await ComicLibrary.removeTmpFiles(albumRoot);
+        await ComicLibrary.removeLegacyCoverNames(albumRoot);
+        let legacy = await this.readLegacyManifests(albumRoot);
         let chaptersDir = `${albumRoot}/chapters`;
-        if (fileIo.accessSync(chaptersDir)) {
+        if (await ComicLibrary.pathExists(chaptersDir)) {
           let dirs = await fileIo.listFile(chaptersDir);
           for (let dirName of dirs) {
             let dir = `${chaptersDir}/${dirName}`;
             try {
-              if (!fileIo.statSync(dir).isDirectory()) continue;
+              if (!(await fileIo.stat(dir)).isDirectory()) {
+                continue;
+              }
             } catch (e) {
               continue;
             }
             let photoId = ComicLibrary.photoIdOfDir(dirName);
             if (!photoId) continue;
             // 旧版本把原始图放在 filesDir，现已移到 cacheDir：扫到就清，避免仓库体积虚高
-            ComicLibrary.removeLegacyOriginals(dir);
-            ComicLibrary.removeTmpFiles(dir);
+            await ComicLibrary.removeLegacyOriginals(dir);
+            await ComicLibrary.removeTmpFiles(dir);
             await this.indexChapter(albumId, photoId, dirName, dir, legacy.get(photoId));
           }
         }
@@ -412,17 +437,28 @@ export class ComicLibrary {
     }
   }
 
+  private static removeLegacyDir(albumRoot: string): void {
+    let dir = `${albumRoot}/manifests`;
+    try {
+      if (fileIo.accessSync(dir)) fileIo.rmdirSync(dir);
+    } catch (e) {
+      console.warn(`[ComicLibrary] remove legacy manifests failed: ${JSON.stringify(e)}`);
+    }
+  }
+
   /** 读旧版 manifests 目录（仅迁移时用来补 albumName / downloadedAt，读完即删） */
-  private readLegacyManifests(albumRoot: string): Map<string, ChapterMeta> {
+  private async readLegacyManifests(albumRoot: string): Promise<Map<string, ChapterMeta>> {
     let map: Map<string, ChapterMeta> = new Map<string, ChapterMeta>();
     let dir = `${albumRoot}/manifests`;
-    if (!fileIo.accessSync(dir)) return map;
+    if (!await ComicLibrary.pathExists(dir)) {
+      return map;
+    }
     try {
-      let names = fileIo.listFileSync(dir);
+      let names = await fileIo.listFile(dir);
       for (let name of names) {
         if (!name.endsWith('.json')) continue;
         try {
-          let raw = JSON.parse(fileIo.readTextSync(`${dir}/${name}`)) as ChapterMeta;
+          let raw = JSON.parse(await fileIo.readText(`${dir}/${name}`)) as ChapterMeta;
           if (raw && raw.photoId) map.set(raw.photoId, ComicLibrary.normalizeMeta(raw));
         } catch (e) {
           console.warn(`[ComicLibrary] bad legacy manifest ${name}: ${JSON.stringify(e)}`);
@@ -434,25 +470,6 @@ export class ComicLibrary {
     return map;
   }
 
-  private static removeLegacyDir(albumRoot: string): void {
-    let dir = `${albumRoot}/manifests`;
-    try {
-      if (fileIo.accessSync(dir)) fileIo.rmdirSync(dir);
-    } catch (e) {
-      console.warn(`[ComicLibrary] remove legacy manifests failed: ${JSON.stringify(e)}`);
-    }
-  }
-
-  /** 旧版本的原始图目录在章节目录下，已迁到 cacheDir */
-  private static removeLegacyOriginals(chapterDir: string): void {
-    let dir = `${chapterDir}/originals`;
-    try {
-      if (fileIo.accessSync(dir)) fileIo.rmdirSync(dir);
-    } catch (e) {
-      console.warn(`[ComicLibrary] remove legacy originals failed: ${JSON.stringify(e)}`);
-    }
-  }
-
   /**
    * 索引一个章节目录。有 meta.json 就是提交记录；没有则是下载中断，
    * 只依据目录名建一条未提交记录（不写 meta.json，否则会伪造「已对齐」）。
@@ -461,13 +478,14 @@ export class ComicLibrary {
     dir: string, legacy: ChapterMeta | undefined): Promise<void> {
     let meta: ChapterMeta | null = null;
     let metaPath: string = `${dir}/meta.json`;
-    try {
-      if (await fileIo.access(metaPath)) {
+    // 没有 meta.json 属于下载中断的正常状态（建未提交记录），不视为坏 meta
+    if (await ComicLibrary.pathExists(metaPath)) {
+      try {
         let content: string = await fileIo.readText(metaPath);
         meta = ComicLibrary.normalizeMeta(JSON.parse(content) as ChapterMeta);
+      } catch (e) {
+        console.warn(`[ComicLibrary] bad meta ${dir}: ${JSON.stringify(e)}`);
       }
-    } catch (e) {
-      console.warn(`[ComicLibrary] bad meta ${dir}: ${JSON.stringify(e)}`);
     }
     if (meta === null || meta.fingerprint === '') {
       this.metaCache.set(photoId, {

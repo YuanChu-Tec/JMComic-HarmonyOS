@@ -31,27 +31,6 @@ const NOVEL_LANG_PREF: string = 'pref_novel_lang';
 const FONT_SIZES: number[] = [16, 18, 20, 24, 30];
 const FONT_LABELS: string[] = ['极小', '小', '一般', '大', '超大'];
 
-/** 官方按 </p> 切分正文并去 HTML 标签，逐段渲染 */
-function splitNovelParagraphs(html: string): string[] {
-  if (html.length === 0) {
-    return [];
-  }
-  let parts: string[] = html.split(/(<\/p>)/i);
-  let out: string[] = [];
-  for (let part of parts) {
-    let text: string = part.replace(/<[^>]*>/g, '')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .trim();
-    if (text.length > 0) {
-      out.push(text);
-    }
-  }
-  return out;
-}
-
 /** 官方 /novels/detail/read（模块 36193）：小说阅读页 */
 @Component
 struct NovelReaderPage {
@@ -96,6 +75,11 @@ struct NovelReaderPage {
   /** 评论区入口定位：用于点击底部「评论区」时滚到正文末尾（对齐官方 scrollIntoView） */
   private scrollViewportY: number = 0;
   private tabRowGlobalY: number = 0;
+  /** 正文 HTML 渲染：TextController + StyledString.fromHtml（官方 dangerouslySetInnerHTML 的鸿蒙等价） */
+  private bodyController: TextController = new TextController();
+  private styledBody: StyledString | null = null;
+  private bodyTextMounted: boolean = false;
+  private bodySeq: number = 0;
 
   // ─── 辅助 ───
 
@@ -288,15 +272,21 @@ struct NovelReaderPage {
                     .width('100%')
                     .padding({ top: 20, bottom: 20 })
 
-                  ForEach(splitNovelParagraphs(this.chapter?.content ?? ''),
-                    (para: string, idx: number) => {
-                      Text(para)
-                        .fontSize(this.fontSize())
-                        .lineHeight(Math.round(this.fontSize() * 1.6))
-                        .fontColor($r('app.color.fg_tgy'))
-                        .width('100%')
-                        .margin({ bottom: 8 })
-                    }, (para: string, idx: number) => `novel_para_${idx}`)
+                  // 官方 dangerouslySetInnerHTML 的鸿蒙等价：fromHtml 自动解析标签与 HTML 实体
+                  Text('', { controller: this.bodyController })
+                    .fontSize(this.fontSize())
+                    .lineHeight(Math.round(this.fontSize() * 1.6))
+                    .fontColor($r('app.color.fg_tgy'))
+                    .width('100%')
+                    .onAppear(() => {
+                      this.bodyTextMounted = true;
+                      if (this.styledBody !== null) {
+                        this.bodyController.setStyledString(this.styledBody);
+                      }
+                    })
+                    .onDisAppear(() => {
+                      this.bodyTextMounted = false;
+                    })
                 }
                 .width('100%')
                 .padding(16)
@@ -607,8 +597,38 @@ struct NovelReaderPage {
         DataResource.novelChapterText(Number(this.nid) || 0, this.ncid, this.lang),
         refresh ? DataPolicy.RefreshBlocking : DataPolicy.LoadIfMissing);
       this.chapter = snap !== null ? snap.chapter : null;
+      this.prepareBody();
     } catch (err) {
       ErrorCenter.reportSilent(err, '小说章节加载失败');
+    }
+  }
+
+  /** 官方 dangerouslySetInnerHTML 的鸿蒙等价：StyledString.fromHtml 渲染正文 */
+  private async prepareBody(): Promise<void> {
+    let seq: number = ++this.bodySeq;
+    let html: string = this.chapter !== null ? this.chapter.content : '';
+    if (html.trim().length === 0) {
+      this.styledBody = null;
+      if (this.bodyTextMounted) {
+        this.bodyController.setStyledString(new StyledString(''));
+      }
+      return;
+    }
+    try {
+      let styled: StyledString = await StyledString.fromHtml(html);
+      if (seq !== this.bodySeq) {
+        return;
+      }
+      this.styledBody = styled;
+      if (this.bodyTextMounted) {
+        this.bodyController.setStyledString(styled);
+      }
+    } catch (err) {
+      if (seq !== this.bodySeq) {
+        return;
+      }
+      this.styledBody = null;
+      console.warn(`[NovelReaderPage] StyledString.fromHtml failed: ${JSON.stringify(err)}`);
     }
   }
 
