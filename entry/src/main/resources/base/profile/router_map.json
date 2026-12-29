@@ -54,6 +54,11 @@
       "name": "NovelDetailPage",
       "pageSourceFile": "src/main/ets/pages/NovelDetailPage.ets",
       "buildFunction": "NovelDetailPageBuilder"
+    },
+    {
+      "name": "NovelReaderPage",
+      "pageSourceFile": "src/main/ets/pages/NovelReaderPage.ets",
+      "buildFunction": "NovelReaderPageBuilder"
     }
   ]
 }

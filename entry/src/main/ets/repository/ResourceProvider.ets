@@ -10,12 +10,13 @@ import { AlbumDao } from '../storage/AlbumDao';
 import { NovelDao } from '../storage/NovelDao';
 import { MemoryCache } from '../services/MemoryCache';
 import { ComicAlbum, CommentInfo, parseCommentRaw } from '../models/ComicAlbum';
-import { Novel, novelPatchFromDetail } from '../models/Novel';
+import { Novel, NovelChapterText, novelChapterTextPatchFromRaw, novelPatchFromDetail } from '../models/Novel';
 import {
   CommentInfoRaw,
   FavoriteAlbumItem,
   JmAlbumDetail,
   JmPromoteSection,
+  NovelChapterTextRaw,
   NovelDetailRaw,
   NovelItemRaw,
   NovelListData,
@@ -65,6 +66,11 @@ export interface NovelDetailSnapshot extends DataEntry {
   novel: Novel;
 }
 
+/** 小说单章正文快照（正文走 novel_chapter_text 表） */
+export interface NovelChapterTextSnapshot extends DataEntry {
+  chapter: NovelChapterText;
+}
+
 /** 论坛评论固定 ownerId */
 export const FORUM_OWNER_ID: string = 'forum';
 
@@ -93,6 +99,10 @@ export class ResourceProvider implements DataProvider {
       case ResourceType.NovelDetail: {
         let novel: Novel | null = (await NovelDao.getInstance()).get(resource.novelId);
         return novel === null ? null : { novel: novel } as NovelDetailSnapshot;
+      }
+      case ResourceType.NovelChapterText: {
+        let chapter = (await NovelDao.getInstance()).getChapterText(resource.novelId, resource.ncid);
+        return chapter === null ? null : { chapter: chapter } as NovelChapterTextSnapshot;
       }
       case ResourceType.NovelList:
       case ResourceType.NovelSearch: {
@@ -131,6 +141,9 @@ export class ResourceProvider implements DataProvider {
         return;
       case ResourceType.NovelDetail:
         await this.fetchNovelDetail(resource);
+        return;
+      case ResourceType.NovelChapterText:
+        await this.fetchNovelChapterText(resource);
         return;
       case ResourceType.NovelList:
       case ResourceType.NovelSearch:
@@ -310,6 +323,24 @@ export class ResourceProvider implements DataProvider {
     let dto = data as Object as NovelDetailRaw;
     let dao = await NovelDao.getInstance();
     dao.updateNovel(resource.novelId, novelPatchFromDetail(dto));
+  }
+
+  /** 单章正文接口 /novelchapters?ncid=&lang= → 列级增量落 novel_chapter_text 表 */
+  private async fetchNovelChapterText(resource: DataResource): Promise<void> {
+    if (resource.novelId <= 0 || resource.ncid.length === 0) {
+      return;
+    }
+    let params: Record<string, string> = {
+      'ncid': resource.ncid,
+      'lang': resource.novelLang
+    };
+    let data = dataOf(await this.api.novelChapters(params));
+    if (data === null) {
+      return;
+    }
+    let raw = data as Object as NovelChapterTextRaw;
+    let dao = await NovelDao.getInstance();
+    dao.updateChapterText(resource.novelId, resource.ncid, novelChapterTextPatchFromRaw(raw));
   }
 
   // ─── 评论 ───

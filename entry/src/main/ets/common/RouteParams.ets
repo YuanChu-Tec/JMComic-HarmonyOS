@@ -44,3 +44,11 @@ export interface NovelDetailParams {
   filter: string;
 }
 
+/** 官方 /novels/detail/read?nid=&ncid=&title=&filter= 页：小说阅读 */
+export interface NovelReaderParams {
+  nid: string;
+  ncid: string;
+  title: string;
+  filter: string;
+}
+

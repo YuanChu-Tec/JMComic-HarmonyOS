@@ -1,8 +1,8 @@
 import { ApiService } from '../network/ApiService';
 import { CacheManager } from '../services/CacheManager';
 import { ErrorCenter } from '../common/ErrorCenter';
-import { navPop, navPush, openInBrowser } from '../common/NavHelper';
-import { NovelDetailParams } from '../common/RouteParams';
+import { navPop, navPush } from '../common/NavHelper';
+import { NovelDetailParams, NovelReaderParams } from '../common/RouteParams';
 import {
   FavoriteFolderItem, NovelActionData, NovelFavoritesData,
 } from '../models/dto/ApiDto';
@@ -55,6 +55,10 @@ struct NovelDetailPage {
   private buyDialogController: CustomDialogController | null = null;
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
+  /** 官方评论按钮 scrollIntoView 锚点：排序切换行 */
+  private scroller: Scroller = new Scroller();
+  private scrollViewportY: number = 0;
+  private sortRowGlobalY: number = 0;
 
   // ─── 纯展示辅助 ───
 
@@ -220,7 +224,7 @@ struct NovelDetailPage {
           .backgroundColor($r('app.color.bbk'))
 
           Refresh({ refreshing: $$this.isRefreshing }) {
-            Scroll() {
+            Scroll(this.scroller) {
               Column() {
                 if (this.novel !== null) {
                   // ── 详情主卡 ──
@@ -338,7 +342,7 @@ struct NovelDetailPage {
                       }
                       .layoutWeight(1)
                       .onClick(() => {
-                        this.tab = 2;
+                        this.jumpToComments();
                       })
                     }
                     .width('100%')
@@ -383,6 +387,9 @@ struct NovelDetailPage {
                     .margin({ top: 12 })
                     .onClick(() => {
                       this.sortAsc = !this.sortAsc;
+                    })
+                    .onAreaChange((_oldArea: Area, newArea: Area) => {
+                      this.sortRowGlobalY = Number(newArea.globalPosition.y);
                     })
 
                     Scroll() {
@@ -570,6 +577,9 @@ struct NovelDetailPage {
             .width('100%')
             .height('100%')
             .scrollBar(BarState.Off)
+            .onAreaChange((_oldArea: Area, newArea: Area) => {
+              this.scrollViewportY = Number(newArea.globalPosition.y);
+            })
           }
           .onRefreshing(() => {
             this.pullRefresh();
@@ -792,14 +802,12 @@ struct NovelDetailPage {
       return;
     }
     this.saveReadingNcid(ncid);
-    let host: string = this.api.getMainWebHost();
-    if (host.length === 0) {
-      return;
-    }
-    let query: string = `nid=${this.nid}&ncid=${ncid}`
-      + `&title=${encodeURIComponent(this.novel.name)}`
-      + `&filter=${encodeURIComponent(this.filter)}`;
-    openInBrowser(`${host}/novels/detail/read?${query}`);
+    navPush('NovelReaderPage', {
+      nid: this.nid,
+      ncid: ncid,
+      title: this.novel.name,
+      filter: this.filter
+    } as NovelReaderParams);
   }
 
   /** 官方购买弹窗确认：POST /coin_buy_nc，成功后重新拉详情 */
@@ -943,6 +951,20 @@ struct NovelDetailPage {
     }
   }
 
+  /** 官方 5988 评论按钮：scrollIntoView(排序切换行) + setTab(2) */
+  private jumpToComments(): void {
+    let targetY: number = this.sortRowGlobalY - this.scrollViewportY
+      + this.scroller.currentOffset().yOffset;
+    this.tab = 2;
+    if (targetY > 0) {
+      this.scroller.scrollTo({
+        xOffset: 0,
+        yOffset: targetY,
+        animation: { duration: 300, curve: Curve.EaseInOut }
+      });
+    }
+  }
+
   /** 标签 / 作者点击：回到小说 Tab 并搜索该关键字 */
   private jumpToNovelsFilter(keyword: string): void {
     AppStorage.setOrCreate('novelsTabFilter', keyword);
@@ -1017,7 +1039,7 @@ struct NovelDetailPage {
 
 /** 官方购买确认弹窗（59297 的 buyNovel 分支） */
 @CustomDialog
-struct NovelBuyDialog {
+export struct NovelBuyDialog {
   controller?: CustomDialogController;
   onConfirm: () => void = () => {
   };
