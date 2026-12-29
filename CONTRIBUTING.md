@@ -18,6 +18,7 @@
 | 小说列表页 | `entry/src/main/ets/pages/NovelsView.ets`       |
 | 小说详情页 | `entry/src/main/ets/pages/NovelDetailPage.ets`  |
 | 小说阅读页 | `entry/src/main/ets/pages/NovelReaderPage.ets`  |
+| 每周必看页 | `entry/src/main/ets/pages/WeekPage.ets`         |
 | 评论组件  | `entry/src/main/ets/components/CommentItem.ets` |
 | 搜索页   | `entry/src/main/ets/pages/SearchPage.ets`       |
 | 防失联页  | `entry/src/main/ets/pages/AboutPage.ets`        |

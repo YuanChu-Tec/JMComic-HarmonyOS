@@ -62,6 +62,15 @@ class GridIndexDataSource implements IDataSource {
     }
   }
 
+  /**
+   * 整批替换数据源：LazyForEach 的 RELOAD 通知本身不带数量，
+   * 重载时框架会重新调用 totalCount() 与 getData()，所以替换必须同时切 count 并发 RELOAD。
+   */
+  replaceAll(count: number): void {
+    this.count = count;
+    this.reload();
+  }
+
   /** 槽位不变、内容变化时逐项通知，避免整页 RELOAD 重建 */
   changeItems(count: number): void {
     if (count <= 0) {
@@ -140,6 +149,8 @@ export struct PagedGridList {
   private source: GridIndexDataSource = new GridIndexDataSource();
   /** 一次触底只触发一次；离开底部后重新解锁 */
   private loadMoreArmed: boolean = true;
+  /** 上一次整批数据的首项 key：数量相同但整批换数据时用于区分 CHANGE 与 RELOAD */
+  private lastFirstKey: string = '';
 
   onScrollOffset: (offset: number) => void = () => {
   };
@@ -154,6 +165,7 @@ export struct PagedGridList {
 
   aboutToAppear(): void {
     this.source.setCount(this.itemCount, this.shiftOnCountChange);
+    this.lastFirstKey = this.itemCount > 0 ? this.keyBuilder(0) : '';
   }
 
   @Builder
@@ -249,10 +261,17 @@ export struct PagedGridList {
   }
 
   private onDataChanged(): void {
-    if (this.itemCount === this.source.totalCount()) {
-      this.source.changeItems(this.itemCount);
-    } else {
+    let countChanged: boolean = this.itemCount !== this.source.totalCount();
+    let firstKey: string = this.itemCount > 0 ? this.keyBuilder(0) : '';
+    // 首项 key 变化 = 整批换了数据（筛选 / 搜索 / 刷新）：整批替换数据源，不能按尾部追加只 ADD
+    if (!this.shiftOnCountChange && firstKey !== this.lastFirstKey) {
+      this.lastFirstKey = firstKey;
+      this.source.replaceAll(this.itemCount);
+    } else if (countChanged) {
       this.source.setCount(this.itemCount, this.shiftOnCountChange);
+      this.lastFirstKey = firstKey;
+    } else {
+      this.source.changeItems(this.itemCount);
     }
   }
 

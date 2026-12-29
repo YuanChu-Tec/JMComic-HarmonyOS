@@ -20,7 +20,9 @@ export enum ResourceType {
   NovelSearch = 11,
   NovelDetail = 12,
   NovelComments = 13,
-  NovelChapterText = 14
+  NovelChapterText = 14,
+  WeekMeta = 15,
+  WeekList = 16
 }
 
 export class DataResource {
@@ -64,6 +66,9 @@ export class DataResource {
   /** NovelChapterText */
   ncid: string = '';
   novelLang: string = '';
+  /** WeekList：期数 id 与分类 type */
+  weekId: string = '';
+  weekType: string = '';
 
   static album(albumId: number): DataResource {
     let r = new DataResource();
@@ -188,6 +193,21 @@ export class DataResource {
     return r;
   }
 
+  static weekMeta(): DataResource {
+    let r = new DataResource();
+    r.type = ResourceType.WeekMeta;
+    return r;
+  }
+
+  static weekList(weekId: string, weekType: string, page: number): DataResource {
+    let r = new DataResource();
+    r.type = ResourceType.WeekList;
+    r.weekId = weekId;
+    r.weekType = weekType;
+    r.page = page;
+    return r;
+  }
+
   /** 缓存 key 的唯一生成入口 */
   cacheKey(): string {
     switch (this.type) {
@@ -222,6 +242,10 @@ export class DataResource {
         return `comments:novel:${this.ownerId}:p${this.page}`;
       case ResourceType.NovelChapterText:
         return `novel:chapter:${this.novelId}:${this.ncid}:${this.novelLang}`;
+      case ResourceType.WeekMeta:
+        return 'week:meta';
+      case ResourceType.WeekList:
+        return `week:list:${this.weekId}:${this.weekType}:p${this.page}`;
       default:
         return 'unknown';
     }

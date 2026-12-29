@@ -1,13 +1,14 @@
 # 所有 PR 由维护者审阅；提交前须先绑定已讨论通过的 Issue（见 CONTRIBUTING.md）
 * @YuanChu-Tec
 
-# UI 可安全重新设计的稳定页面：首页、分类、漫画详情、小说三页、评论组件、搜索、防失联
+# UI 可安全重新设计的稳定页面：首页、分类、漫画详情、小说三页、每周必看、评论组件、搜索、防失联
 # /entry/src/main/ets/pages/HomeView.ets
 # /entry/src/main/ets/pages/CategoryView.ets
 # /entry/src/main/ets/pages/AlbumDetailPage.ets
 # /entry/src/main/ets/pages/NovelsView.ets
 # /entry/src/main/ets/pages/NovelDetailPage.ets
 # /entry/src/main/ets/pages/NovelReaderPage.ets
+# /entry/src/main/ets/pages/WeekPage.ets
 # /entry/src/main/ets/components/CommentItem.ets
 # /entry/src/main/ets/pages/SearchPage.ets
 # /entry/src/main/ets/pages/AboutPage.ets

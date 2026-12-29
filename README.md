@@ -107,7 +107,7 @@ JMComic/
 │   │   │   └── EntryAbility.ets           # UIAbility 生命周期、沉浸式窗口、安全区
 │   │   ├── entrybackupability/
 │   │   │   └── EntryBackupAbility.ets     # 应用备份扩展
-│   │   ├── pages/                         # 5 个 Tab 视图 + 1 个 @Entry + 11 个路由 NavDestination
+│   │   ├── pages/                         # 5 个 Tab 视图 + 1 个 @Entry + 12 个路由 NavDestination
 │   │   │   ├── Index.ets                  # 唯一 @Entry：Navigation 根容器 + 五 Tab + 顶部栏
 │   │   │   ├── HomeView / CategoryView / NovelsView / ForumView / ProfileView.ets
 │   │   │   ├── SearchPage.ets             # 搜索页
@@ -115,6 +115,7 @@ JMComic/
 │   │   │   ├── ImageViewerPage.ets        # 漫画图片阅读器
 │   │   │   ├── NovelDetailPage.ets        # 小说详情页
 │   │   │   ├── NovelReaderPage.ets        # 小说阅读页
+│   │   │   ├── WeekPage.ets               # 每周必看
 │   │   │   └── LoginPage / DownloadPage / AboutPage / SettingsPage / AccountManagePage / SectionMorePage.ets
 │   │   ├── components/                    # 通用 UI：卡片 / 列表与分页 / 评论项插槽 / 弹窗浮层
 │   │   ├── models/                        # 纯数据与 DTO→实体转换：ComicAlbum / Novel / Album / dto/ApiDto
@@ -190,12 +191,12 @@ JMComic/
 
 ## 模块目录说明
 
-### pages/ — 页面层（5 个 Tab 视图 + 1 个 @Entry + 11 个路由 NavDestination）
+### pages/ — 页面层（5 个 Tab 视图 + 1 个 @Entry + 12 个路由 NavDestination）
 
 | 文件                      | 功能                                                                                  |
 |-------------------------|-------------------------------------------------------------------------------------|
 | `Index.ets`             | 唯一 @Entry：Navigation 根容器 + HdsTabs 五个 Tab（首页 / 分类 / 小说 / 讨论区 / 个人中心）；沉浸式顶部栏；线路选择半模态 |
-| `HomeView.ets`          | 首页：最新上传 + 推荐分区横滑、功能胶囊、下拉刷新                                                          |
+| `HomeView.ets`          | 首页：最新上传 + 推荐分区横滑、功能胶囊、每周必看入口、下拉刷新                                                   |
 | `CategoryView.ets`      | 分类页：分类与排序筛选、分页网格与翻页                                                                 |
 | `NovelsView.ets`        | 小说列表 Tab：排序菜单、搜索、点赞 / 收藏夹选择、下拉刷新、分页网格                                               |
 | `ForumView.ets`         | 讨论区 Tab：评论浏览、多模式筛选、登录后回复                                                            |
@@ -205,6 +206,7 @@ JMComic/
 | `ImageViewerPage.ets`   | 图片阅读器：整本拼接滚动、缩放、scramble 解码、预加载、进度追踪、滑杆跳页                                           |
 | `NovelDetailPage.ets`   | 小说详情：元信息、章节排序与已读、购买弹窗、相关小说、评论与验证码发帖                                                 |
 | `NovelReaderPage.ets`   | 小说阅读：正文分段渲染、字号与繁简语系、下一话、收藏 / 喜欢、相关与评论、底部五按钮栏                                        |
+| `WeekPage.ets`          | 每周必看：期数下拉、类型 Tab、分页网格与翻页                                                            |
 | `LoginPage.ets`         | 账号密码登录、记住密码、跳转账号管理                                                                  |
 | `DownloadPage.ets`      | 下载管理：按专辑分组、已导出筛选、管理态批量导出 / 删除                                                       |
 | `AboutPage.ets`         | 关于 / 防失联 / 版本检查                                                                     |

@@ -357,3 +357,27 @@ export interface NovelDetailRaw {
   series?: NovelSeriesRaw[];
   related_list?: NovelRelatedRaw[];
 }
+
+/** 官方 /week 返回的分类项（type） */
+export interface WeekTypeRaw {
+  id: string;
+  title: string;
+}
+
+/** 官方 /week 返回的期数项（categories） */
+export interface WeekCategoryRaw {
+  id: string;
+  time: string;
+}
+
+/** 官方 /week 响应：每周必看分类与期数 */
+export interface WeekMetaRaw {
+  type?: WeekTypeRaw[];
+  categories?: WeekCategoryRaw[];
+}
+
+/** 官方 /week/filter 响应：每周必看列表与总数 */
+export interface WeekFilterData {
+  list?: RespJmAlbumInfo[];
+  total?: string | number;
+}

@@ -54,6 +54,11 @@
       "name": "NovelReaderPage",
       "pageSourceFile": "src/main/ets/pages/NovelReaderPage.ets",
       "buildFunction": "NovelReaderPageBuilder"
+    },
+    {
+      "name": "WeekPage",
+      "pageSourceFile": "src/main/ets/pages/WeekPage.ets",
+      "buildFunction": "WeekPageBuilder"
     }
   ]
 }

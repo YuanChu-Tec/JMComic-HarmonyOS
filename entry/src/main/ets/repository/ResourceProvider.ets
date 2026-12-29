@@ -21,7 +21,11 @@ import {
   NovelItemRaw,
   NovelListData,
   RespJmAlbumInfo,
-  SearchResultData
+  SearchResultData,
+  WeekCategoryRaw,
+  WeekFilterData,
+  WeekMetaRaw,
+  WeekTypeRaw
 } from '../models/dto/ApiDto';
 import { DataEntry, dataOf, DataProvider } from './DataRepository';
 import { DataResource, ResourceType } from './Resource';
@@ -71,6 +75,12 @@ export interface NovelChapterTextSnapshot extends DataEntry {
   chapter: NovelChapterText;
 }
 
+/** 官方 /week 快照：每周必看分类与期数 */
+export interface WeekMetaSnapshot extends DataEntry {
+  types: WeekTypeRaw[];
+  categories: WeekCategoryRaw[];
+}
+
 /** 论坛评论固定 ownerId */
 export const FORUM_OWNER_ID: string = 'forum';
 
@@ -103,6 +113,10 @@ export class ResourceProvider implements DataProvider {
       case ResourceType.NovelChapterText: {
         let chapter = (await NovelDao.getInstance()).getChapterText(resource.novelId, resource.ncid);
         return chapter === null ? null : { chapter: chapter } as NovelChapterTextSnapshot;
+      }
+      case ResourceType.WeekMeta: {
+        let meta = this.memory.get<WeekMetaSnapshot>(resource.cacheKey());
+        return meta === null ? null : meta;
       }
       case ResourceType.NovelList:
       case ResourceType.NovelSearch: {
@@ -149,6 +163,12 @@ export class ResourceProvider implements DataProvider {
       case ResourceType.NovelSearch:
         await this.fetchNovels(resource);
         return;
+      case ResourceType.WeekMeta:
+        await this.fetchWeekMeta(resource);
+        return;
+      case ResourceType.WeekList:
+        await this.fetchWeekList(resource);
+        return;
       default:
         await this.fetchFeed(resource);
     }
@@ -170,6 +190,40 @@ export class ResourceProvider implements DataProvider {
       return;
     }
     await AlbumDao.saveFromDetail(data as JmAlbumDetail);
+  }
+
+  // ─── 每周必看 ───
+
+  /** 官方 /week：分类与期数只落内存快照 */
+  private async fetchWeekMeta(resource: DataResource): Promise<void> {
+    let data = dataOf(await this.api.week());
+    if (data === null) {
+      return;
+    }
+    let raw = data as Object as WeekMetaRaw;
+    let snapshot: WeekMetaSnapshot = {
+      types: raw.type ?? [],
+      categories: raw.categories ?? []
+    };
+    this.memory.set(resource.cacheKey(), snapshot, FEED_TTL_MS);
+  }
+
+  /** 官方 /week/filter：按 id + type + page 分页，列表与漫画列表同构 */
+  private async fetchWeekList(resource: DataResource): Promise<void> {
+    if (resource.weekId.length === 0 || resource.weekType.length === 0) {
+      return;
+    }
+    let params: Record<string, string> = {
+      'id': resource.weekId,
+      'type': resource.weekType,
+      'page': `${resource.page}`
+    };
+    let data = dataOf(await this.api.weekFilter(params));
+    if (data === null) {
+      return;
+    }
+    let listData = data as Object as WeekFilterData;
+    await this.savePage(resource, listData.list ?? [], Number(listData.total) || -1);
   }
 
   // ─── 列表 ───

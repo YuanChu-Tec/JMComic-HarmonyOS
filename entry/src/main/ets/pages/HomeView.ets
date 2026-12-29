@@ -271,6 +271,7 @@ export struct HomeView {
       }
       .width('100%')
       .margin({ top: 12 })
+      .onClick(() => navPush('WeekPage'))
     }
     .width('100%')
     .margin({ top: 12 })
