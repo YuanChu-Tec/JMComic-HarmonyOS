@@ -296,3 +296,58 @@ export interface NovelFavoritesData {
   total?: number;
   count?: number;
 }
+
+/** 官方 /novels/detail（nid）：章节目录项 */
+export interface NovelSeriesRaw {
+  id?: string | number;
+  NCID: string;
+  title: string;
+  sort: number | string;
+
+  /** 是否最新章节（列表展示「最新」角标） */
+  new?: boolean;
+
+  /** 是否需要购买（"1" 表示需要） */
+  is_need_buy_nc?: string | number;
+
+  /** 是否已购买解锁（"1" 表示已解锁） */
+  is_buy_ok?: string | number;
+}
+
+/** 官方 related_list 项（小说详情/阅读页） */
+export interface NovelRelatedRaw {
+  id: string | number;
+  name: string;
+  image: string;
+  author: string;
+}
+
+/** 官方 /novelchapters?ncid=&lang= 单章正文响应 */
+export interface NovelChapterTextRaw {
+  name: string;
+
+  /** 章节正文 HTML（按 </p> 分段渲染） */
+  content: string;
+  related_list?: NovelRelatedRaw[];
+}
+
+/** 官方 /novels/detail（nid）详情响应 */
+export interface NovelDetailRaw {
+  id: string | number;
+  name: string;
+  author: string;
+
+  /** 详情封面（列表接口同字段为 image） */
+  images?: string;
+  tags?: string[];
+
+  /** 连载状态："Ongoing" 表示连载中，其余为完结 */
+  serial_status?: string;
+  addtime?: string;
+  update_time?: string;
+  total_views?: string | number;
+  likes?: string | number;
+  description?: string;
+  series?: NovelSeriesRaw[];
+  related_list?: NovelRelatedRaw[];
+}

@@ -3,12 +3,12 @@ import { CacheManager } from '../services/CacheManager';
 import { ErrorCenter } from '../common/ErrorCenter';
 import { navPush, openInBrowser } from '../common/NavHelper';
 import {
-  FavoriteFolderItem,
-  NovelActionData,
-  NovelFavoritesData,
-  NovelItemRaw,
-  NovelListData,
+  FavoriteFolderItem, NovelActionData, NovelFavoritesData,
 } from '../models/dto/ApiDto';
+import { Novel } from '../models/Novel';
+import { DataPolicy, DataRepository } from '../repository/DataRepository';
+import { NovelPage } from '../repository/ResourceProvider';
+import { DataResource } from '../repository/Resource';
 import { CoverContentCardView } from '../components/CoverContentCardView';
 import { FolderSelectDialog } from '../components/FolderSelectDialog';
 import { LoadingDialog } from '../components/LoadingDialog';
@@ -42,7 +42,7 @@ const NOVEL_SORT_ITEMS: NovelSortItem[] = [
  */
 @Component
 export struct NovelsView {
-  @State books: NovelItemRaw[] = [];
+  @State books: Novel[] = [];
   /** 同名页数不变但内容替换时，通知 PagedGridList 刷新槽内内容 */
   @State dataVersion: number = 0;
   @State total: number = 0;
@@ -60,10 +60,6 @@ export struct NovelsView {
 
   private api: ApiService = ApiService.getInstance();
   private cache: CacheManager | null = null;
-  /** 官方 novelList 缓存：清除搜索时直接复用，不重新请求 */
-  private defaultBooks: NovelItemRaw[] = [];
-  private defaultTotal: number = 0;
-  private defaultLoaded: boolean = false;
   /** 下拉刷新是否已有一轮在跑：Refresh 只管指示器，挡不住重复触发 */
   private isPulling: boolean = false;
   /** 小说收藏夹列表（点收藏成功打开选择弹窗前拉取） */
@@ -74,7 +70,7 @@ export struct NovelsView {
 
   /** 左下点赞 / 右下收藏覆盖层：与首页 AlbumList.CardOverlay 同一形态，经 coverOverlay 挂载 */
   @Builder
-  NovelActions(item: NovelItemRaw) {
+  NovelActions(item: Novel) {
     Stack({ alignContent: Alignment.BottomStart }) {
       Stack() {
         Image($r('app.media.cover_favorite'))
@@ -114,7 +110,7 @@ export struct NovelsView {
 
   /** 官方作者按钮：点击按作者搜索 */
   @Builder
-  NovelAuthor(item: NovelItemRaw) {
+  NovelAuthor(item: Novel) {
     Text(item.author)
       .fontSize(12)
       .fontColor($r('app.color.og'))
@@ -125,15 +121,15 @@ export struct NovelsView {
   }
 
   @Builder
-  NovelCard(item: NovelItemRaw) {
+  NovelCard(item: Novel) {
     Column() {
       CoverContentCardView({
         src: this.novelImage(item),
         viewWidth: '100%',
         viewHeight: 230,
         title: item.name,
-        description: item.last_chapter_title,
-        imageAlt: String(item.id),
+        description: item.lastChapterTitle,
+        imageAlt: `${item.id}`,
         // 官方书名 text-gy dark:text-white；最新章节 text-gy dark:text-lgy
         titleColor: $r('app.color.gy_white'),
         descriptionColor: $r('app.color.gy_lgy'),
@@ -375,7 +371,7 @@ export struct NovelsView {
     await this.loadList();
   }
 
-  private novelImage(item: NovelItemRaw): string {
+  private novelImage(item: Novel): string {
     let raw: string = item.image ?? '';
     if (raw.length === 0) {
       return '';
@@ -431,34 +427,26 @@ export struct NovelsView {
     }
   }
 
-  private async loadList(showLoading: boolean = true): Promise<void> {
+  /**
+   * 唯一取数入口：页面只给资源与策略，网络/落库/内存缓存全由 DataRepository 负责。
+   * force=false 走 LoadIfMissing（命中内存快照即复用，不重新请求）；
+   * force=true 走 RefreshBlocking（强制联网，先写 novel 表再读表展示）。
+   */
+  private async loadList(showLoading: boolean = true, force: boolean = true): Promise<void> {
     if (showLoading) {
       this.isLoading = true;
     }
     try {
-      if (this.isSearchMode) {
-        let resp = await this.api.novelSearch({ 'search_query': this.query });
-        if (resp.code === 200) {
-          let data = resp.data as Object as NovelListData;
-          this.books = data?.list ?? [];
-          this.dataVersion++;
-          this.total = Number(data?.total ?? 0);
-        } else if (resp.message.length > 0) {
-          ErrorCenter.toast(resp.message);
-        }
-      } else {
-        let resp = await this.api.novel({ 'o': this.sortOrder, 't': this.sortDate });
-        if (resp.code === 200) {
-          let data = resp.data as Object as NovelListData;
-          this.defaultBooks = data?.list ?? [];
-          this.defaultTotal = Number(data?.total ?? 0);
-          this.defaultLoaded = true;
-          this.books = this.defaultBooks;
-          this.dataVersion++;
-          this.total = this.defaultTotal;
-        } else if (resp.message.length > 0) {
-          ErrorCenter.toast(resp.message);
-        }
+      let resource: DataResource = this.isSearchMode
+        ? DataResource.novelSearch(this.query)
+        : DataResource.novelList(this.sortOrder, this.sortDate);
+      let policy: DataPolicy = force ? DataPolicy.RefreshBlocking : DataPolicy.LoadIfMissing;
+      let page: NovelPage | null = await DataRepository.getInstance()
+        .get<NovelPage>(resource, policy);
+      if (page !== null) {
+        this.books = page.list;
+        this.total = page.total;
+        this.dataVersion++;
       }
     } catch (err) {
       ErrorCenter.reportSilent(err, '小说列表加载失败');
@@ -475,25 +463,19 @@ export struct NovelsView {
     }
     this.isPulling = true;
     this.isRefreshing = true;
-    await this.loadList(false);
+    await this.loadList(false, true);
     this.isPulling = false;
   }
 
   /**
    * 官方 re()：恢复默认列表并清空筛选。
-   * force=true（切换排序）才重新请求；清除搜索时若已有默认列表缓存则直接复用。
+   * 清除搜索时不强刷（复用仓库内存快照）；切换排序时 force=true 重新拉取。
    */
   private async resetList(force: boolean = false): Promise<void> {
     this.isSearchMode = false;
     this.query = '';
     this.filter = '';
-    if (!force && this.defaultLoaded) {
-      this.books = this.defaultBooks;
-      this.total = this.defaultTotal;
-      this.dataVersion++;
-      return;
-    }
-    await this.loadList();
+    await this.loadList(false, force);
   }
 
   /** 官方 ce()：搜索模式并保留 ?filter= 参数 */
@@ -508,7 +490,7 @@ export struct NovelsView {
     await this.loadList();
   }
 
-  private async onLike(item: NovelItemRaw): Promise<void> {
+  private async onLike(item: Novel): Promise<void> {
     let id: string = String(item.id);
     if (this.likedIds.has(id)) {
       ErrorCenter.toast(this.resText('snack_already_rated'));
@@ -527,7 +509,7 @@ export struct NovelsView {
     }
   }
 
-  private async onMark(item: NovelItemRaw): Promise<void> {
+  private async onMark(item: Novel): Promise<void> {
     let id: string = String(item.id);
     if (!this.loggedIn) {
       // 官方未登录点收藏：提示请先登录并打开登录弹窗；本端登录弹窗即 LoginPage
@@ -617,7 +599,7 @@ export struct NovelsView {
   }
 
   /** 官方卡片跳转 /novels/detail?nid=&filter=：本端未迁详情页，交系统浏览器打开官方网页 */
-  private openDetail(item: NovelItemRaw): void {
+  private openDetail(item: Novel): void {
     let host: string = this.api.getMainWebHost();
     if (host.length === 0) {
       return;

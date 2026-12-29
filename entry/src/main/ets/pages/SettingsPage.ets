@@ -615,6 +615,7 @@ struct SettingsPage {
       let context = getContext() as common.UIAbilityContext;
       let freed = await this.clearDirChildren(context.cacheDir);
       await AppDatabase.clearAlbumCache();
+      await AppDatabase.clearNovelCache();
       // 库里的缓存列已清空，统一内存层同步失效
       MemoryCache.getInstance().clear();
       this.getUIContext().getPromptAction().showToast({

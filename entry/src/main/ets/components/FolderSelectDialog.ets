@@ -1,5 +1,4 @@
 import { FavoriteFolderItem } from '../models/dto/ApiDto';
-import { HAIRLINE_BORDER } from '../utils/UiEffects';
 
 /**
  * 官方收藏夹选择弹窗（模块 35685，小说页以 type="move" 打开）：
@@ -74,12 +73,10 @@ export struct FolderSelectDialog {
           this.onConfirm(id, name);
         })
     }
+    // 背景与圆角由系统 CustomDialog 容器统一提供，内容层不再叠加底色
     .width('90%')
     .constraintSize({ maxWidth: 380 })
     .padding(20)
-    .backgroundColor($r('app.color.white_bbk'))
-    .borderRadius(16)
-    .border(HAIRLINE_BORDER)
     .alignItems(HorizontalAlign.Center)
   }
 

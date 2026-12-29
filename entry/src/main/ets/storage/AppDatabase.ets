@@ -4,6 +4,12 @@ import { common } from '@kit.AbilityKit';
 /** 表名常量，DAO 统一引用，避免手写字符串拼错 */
 export const TABLE_ALBUM: string = 'album';
 export const TABLE_CHAPTER: string = 'chapter';
+
+export const TABLE_NOVEL: string = 'novel';
+
+export const TABLE_NOVEL_CHAPTER: string = 'novel_chapter';
+
+export const TABLE_NOVEL_CHAPTER_TEXT: string = 'novel_chapter_text';
 export const TABLE_COMMENT: string = 'comment';
 export const TABLE_PREF: string = 'pref';
 export const TABLE_PAGE_CACHE: string = 'page_cache';
@@ -118,22 +124,6 @@ export class AppDatabase {
         'related = NULL, fetched_at = 0, comment_page = 0, comment_fetched_at = 0');
   }
 
-  // ─── 建表 ───
-
-  private static async createSchema(store: relationalStore.RdbStore): Promise<void> {
-    for (let sql of AppDatabase.DDL) {
-      await store.executeSql(sql);
-    }
-    await AppDatabase.dropLegacyFeedTables(store);
-  }
-
-  /** 旧版本遗留的列表顺序表：只存顺序、不再使用，开库时删除 */
-  private static async dropLegacyFeedTables(store: relationalStore.RdbStore): Promise<void> {
-    for (let table of ['feed_item', 'feed_section', 'feed']) {
-      await store.executeSql(`DROP TABLE IF EXISTS ${table}`);
-    }
-  }
-
   /**
    * 全部建表语句，幂等，每次开库都跑一遍。
    * album 的缓存列允许 NULL（表示从未拉取），不能用 DEFAULT ''。
@@ -199,6 +189,49 @@ export class AppDatabase {
 
     `CREATE INDEX IF NOT EXISTS idx_chapter_order ON ${TABLE_CHAPTER} (album_id, sort)`,
     `CREATE INDEX IF NOT EXISTS idx_comment_parent ON ${TABLE_COMMENT} (album_id, parent_cid, sort)`,
+
+    `CREATE TABLE IF NOT EXISTS ${TABLE_NOVEL} (
+      id                 INTEGER PRIMARY KEY,
+      name               TEXT    NOT NULL DEFAULT '',
+      author             TEXT    NOT NULL DEFAULT '',
+      image              TEXT    NOT NULL DEFAULT '',
+      last_chapter_title TEXT    NOT NULL DEFAULT '',
+      description        TEXT    NOT NULL DEFAULT '',
+      tags               TEXT    NOT NULL DEFAULT '[]',
+      serial_status      TEXT    NOT NULL DEFAULT '',
+      add_time           TEXT    NOT NULL DEFAULT '',
+      update_time        TEXT    NOT NULL DEFAULT '',
+      related            TEXT    NOT NULL DEFAULT '[]',
+      total_views        TEXT,
+      likes              TEXT,
+      fetched_at         INTEGER NOT NULL DEFAULT 0,
+      updated_at         INTEGER NOT NULL DEFAULT 0
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS ${TABLE_NOVEL_CHAPTER} (
+      novel_id     INTEGER NOT NULL,
+      ncid         TEXT    NOT NULL,
+      id           INTEGER NOT NULL DEFAULT 0,
+      title        TEXT    NOT NULL DEFAULT '',
+      sort         INTEGER NOT NULL DEFAULT 0,
+      is_new       INTEGER NOT NULL DEFAULT 0,
+      need_buy_nc  INTEGER NOT NULL DEFAULT 0,
+      is_buy_ok    INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (novel_id, ncid)
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS ${TABLE_NOVEL_CHAPTER_TEXT} (
+      novel_id   INTEGER NOT NULL,
+      ncid       TEXT    NOT NULL,
+      name       TEXT    NOT NULL DEFAULT '',
+      content    TEXT,
+      related    TEXT,
+      fetched_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (novel_id, ncid)
+    )`,
+
+    `CREATE INDEX IF NOT EXISTS idx_novel_chapter_order ON ${TABLE_NOVEL_CHAPTER} (novel_id, sort)`,
+    `CREATE INDEX IF NOT EXISTS idx_novel_updated ON ${TABLE_NOVEL} (updated_at)`,
     `CREATE TABLE IF NOT EXISTS ${TABLE_PREF} (
       pref_key   TEXT PRIMARY KEY,
       pref_value TEXT NOT NULL DEFAULT ''
@@ -238,4 +271,28 @@ export class AppDatabase {
     `CREATE INDEX IF NOT EXISTS idx_album_favorite ON ${TABLE_ALBUM} (is_favorite)`,
     `CREATE INDEX IF NOT EXISTS idx_album_updated ON ${TABLE_ALBUM} (updated_at)`,
   ];
+
+  // ─── 建表 ───
+
+  private static async createSchema(store: relationalStore.RdbStore): Promise<void> {
+    for (let sql of AppDatabase.DDL) {
+      await store.executeSql(sql);
+    }
+    await AppDatabase.dropLegacyFeedTables(store);
+  }
+
+  /** 旧版本遗留的列表顺序表：只存顺序、不再使用，开库时删除 */
+  private static async dropLegacyFeedTables(store: relationalStore.RdbStore): Promise<void> {
+    for (let table of ['feed_item', 'feed_section', 'feed']) {
+      await store.executeSql(`DROP TABLE IF EXISTS ${table}`);
+    }
+  }
+
+  /**
+   * 清空 novel 上的缓存列：统计与关联推荐置空，固有字段、章节目录与正文一律不动。
+   */
+  static async clearNovelCache(): Promise<void> {
+    await AppDatabase.run(
+      'UPDATE novel SET total_views = NULL, likes = NULL, related = NULL, fetched_at = 0');
+  }
 }

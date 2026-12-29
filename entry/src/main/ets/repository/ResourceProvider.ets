@@ -7,13 +7,17 @@
 
 import { ApiService } from '../network/ApiService';
 import { AlbumDao } from '../storage/AlbumDao';
+import { NovelDao } from '../storage/NovelDao';
 import { MemoryCache } from '../services/MemoryCache';
 import { ComicAlbum, CommentInfo, parseCommentRaw } from '../models/ComicAlbum';
+import { Novel } from '../models/Novel';
 import {
   CommentInfoRaw,
   FavoriteAlbumItem,
   JmAlbumDetail,
   JmPromoteSection,
+  NovelItemRaw,
+  NovelListData,
   RespJmAlbumInfo,
   SearchResultData
 } from '../models/dto/ApiDto';
@@ -46,6 +50,15 @@ export interface CommentPageSnapshot extends DataEntry {
   page: number;
 }
 
+/** 一页小说列表（列表顺序只在内存快照里，小说实体落 novel 表） */
+export class NovelPage implements DataEntry {
+  list: Novel[] = [];
+  /** 服务器总数，-1 表示未知 */
+  total: number = -1;
+  /** 是否命中内存缓存 */
+  cached: boolean = false;
+}
+
 /** 论坛评论固定 ownerId */
 export const FORUM_OWNER_ID: string = 'forum';
 
@@ -70,6 +83,18 @@ export class ResourceProvider implements DataProvider {
       }
       case ResourceType.Comments:
         return await this.readCommentPage(resource);
+      case ResourceType.NovelList:
+      case ResourceType.NovelSearch: {
+        let page = this.memory.get<NovelPage>(resource.cacheKey());
+        if (page === null) {
+          return null;
+        }
+        let copy = new NovelPage();
+        copy.list = page.list;
+        copy.total = page.total;
+        copy.cached = true;
+        return copy;
+      }
       default: {
         let page = this.memory.get<AlbumPage>(resource.cacheKey());
         if (page === null) {
@@ -91,6 +116,10 @@ export class ResourceProvider implements DataProvider {
         return;
       case ResourceType.Comments:
         await this.fetchComments(resource);
+        return;
+      case ResourceType.NovelList:
+      case ResourceType.NovelSearch:
+        await this.fetchNovels(resource);
         return;
       default:
         await this.fetchFeed(resource);
@@ -219,6 +248,38 @@ export class ResourceProvider implements DataProvider {
     let page = new AlbumPage();
     page.list = list;
     page.total = total;
+    this.memory.set(resource.cacheKey(), page, FEED_TTL_MS);
+  }
+
+  // ─── 小说 ───
+
+  /** 先写 novel 表，再按服务端顺序读回实体，最后把列表快照放进内存缓存 */
+  private async fetchNovels(resource: DataResource): Promise<void> {
+    let isSearch: boolean = resource.type === ResourceType.NovelSearch;
+    let data = isSearch
+      ? dataOf(await this.api.novelSearch({ 'search_query': resource.keyword }))
+      : dataOf(await this.api.novel({ 'o': resource.order, 't': resource.novelDate }));
+    if (data === null) {
+      return;
+    }
+    let listData = data as Object as NovelListData;
+    let rawList: NovelItemRaw[] = listData.list ?? [];
+    await NovelDao.cacheList(rawList);
+    let dao: NovelDao = await NovelDao.getInstance();
+    let novels: Novel[] = [];
+    for (let raw of rawList) {
+      let novelId: number = Number(raw.id) || 0;
+      if (novelId <= 0) {
+        continue;
+      }
+      let novel: Novel | null = dao.get(novelId);
+      if (novel !== null) {
+        novels.push(novel);
+      }
+    }
+    let page = new NovelPage();
+    page.list = novels;
+    page.total = Number(listData.total ?? -1);
     this.memory.set(resource.cacheKey(), page, FEED_TTL_MS);
   }
 
