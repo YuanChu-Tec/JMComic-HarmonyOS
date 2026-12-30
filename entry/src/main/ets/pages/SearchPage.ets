@@ -357,8 +357,8 @@ struct SearchPage {
   build() {
     NavDestination() {
       Stack() {
-        // 首屏/换词加载：复用 LoadingDialog 覆盖层（对应官方 25764）
-        if (this.isLoading && this.visibleCount() === 0) {
+        // 首屏 / 翻页换页加载：复用 LoadingDialog 覆盖层（对应官方 25764，加载期间居中显示）
+        if (this.isLoading) {
           Column() {
             LoadingDialog()
           }
@@ -1044,8 +1044,10 @@ struct SearchPage {
    * 进入某一页：通过 DataRepository 读数据，写入按页分组。
    * 翻页 / 触顶 / 触底 / 跳转 / 刷新都是同一个事件。
    * @param scrollTop 是否把视口滚到顶部；滑动模式触边加载时必须为 false
+   * @param forceRefresh 是否绕过仓库缓存强制重拉（下拉刷新当前页时为 true）
    */
-  private async loadPage(page: number, scrollTop: boolean = true): Promise<void> {
+  private async loadPage(page: number, scrollTop: boolean = true,
+    forceRefresh: boolean = false): Promise<void> {
     let kw = this.keyword.trim();
     if (kw.length === 0) return;
     let limit = this.totalCount > 0 ? this.totalPages : Math.max(1, page);
@@ -1060,14 +1062,25 @@ struct SearchPage {
     if (!samePage || this.visibleCount() === 0) {
       this.resultLoaded = false;
     }
+    let pageSwitch = scrollTop && !samePage;
     this.isSearching = true;
-    this.isLoading = this.visibleCount() === 0;
+    // 官方 3045 Me()：换页立即回顶并置 isLoading=true，居中 LoadingDialog 直到请求完成
+    this.isLoading = this.visibleCount() === 0 || pageSwitch;
     this.searchFailed = false;
     // 统一把当前页推进到本次加载页；滑动模式下它表示最近加载的页
     this.currentPage = target;
+    if (pageSwitch) {
+      this.loadMoreLocked = true;
+      this.resultScroller.scrollTo({
+        xOffset: 0,
+        yOffset: 0,
+        animation: { duration: 300, curve: Curve.EaseInOut }
+      });
+    }
 
     let tStart = Date.now();
-    let pageData = await this.fetchSearchPage(kw, target, !this.shownPages.has(target));
+    let pageData = await this.fetchSearchPage(kw, target,
+      forceRefresh || !this.shownPages.has(target));
     let albums = pageData.albums;
     let latestTotal = this.totalCount;
     if (pageData.total > latestTotal) {
@@ -1082,8 +1095,8 @@ struct SearchPage {
     }
     this.shownPages.add(target);
 
-    if (scrollTop && !samePage) {
-      this.resultScroller.scrollTo({ xOffset: 0, yOffset: 0 });
+    if (pageSwitch) {
+      this.loadMoreLocked = false;
     }
     this.isSearching = false;
     this.isLoading = false;
@@ -1091,32 +1104,20 @@ struct SearchPage {
       `count=${albums.length}`);
   }
 
-  /** 下拉刷新：官方 onRefresh → 回到第 1 页重新拉取（两种分页模式一致） */
+  /** 下拉刷新：强制重拉当前页，保留当前页码与已加载的其它页 */
   private async pullRefresh(): Promise<void> {
     let kw = this.keyword.trim();
     if (this.isPulling || !this.hasSearched || kw.length === 0 || /^\d+$/.test(kw)) {
       this.isRefreshing = false;
       return;
     }
+    let target = Math.max(1, this.currentPage);
     this.isPulling = true;
     try {
-      // 官方 Me(false,true,1,0)：保留现有列表，只强制重拉第 1 页，避免顶部 Refresh 与列表加载态重复
-      this.shownPages.clear();
-      this.currentPage = 1;
-      this.totalCount = 0;
-      this.totalPages = 1;
-      await this.loadPage(1);
-      // 成功后只保留第 1 页（滑动模式下丢弃已加载的后续页，与官方重置一致）
-      let first = this.pageAlbums.get(1);
-      if (first !== undefined && !this.searchFailed) {
-        this.pageAlbums.clear();
-        this.pageAlbums.set(1, first);
-        this.syncLoadedRange();
-        this.rebuildVisibleAlbums();
-      }
-      if (this.searchFailed) {
-        this.showToast('刷新失败，已保留本地内容');
-      }
+      await this.loadPage(target, false, true);
+    } catch (err) {
+      console.error('[SearchPage] pull refresh error:', JSON.stringify(err));
+      this.showToast('刷新失败，已保留本地内容');
     } finally {
       this.isPulling = false;
       this.isRefreshing = false;

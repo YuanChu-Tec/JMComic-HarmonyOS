@@ -149,8 +149,6 @@ export struct PagedGridList {
   private source: GridIndexDataSource = new GridIndexDataSource();
   /** 一次触底只触发一次；离开底部后重新解锁 */
   private loadMoreArmed: boolean = true;
-  /** 上一次整批数据的首项 key：数量相同但整批换数据时用于区分 CHANGE 与 RELOAD */
-  private lastFirstKey: string = '';
 
   onScrollOffset: (offset: number) => void = () => {
   };
@@ -165,7 +163,6 @@ export struct PagedGridList {
 
   aboutToAppear(): void {
     this.source.setCount(this.itemCount, this.shiftOnCountChange);
-    this.lastFirstKey = this.itemCount > 0 ? this.keyBuilder(0) : '';
   }
 
   @Builder
@@ -262,19 +259,13 @@ export struct PagedGridList {
     }
   }
 
+  /**
+   * dataVersion 由父组件在整批 items 替换后递增：此时必须 RELOAD 整个 LazyForEach，
+   * 让每个槽位重新执行 itemBuilder 读取当前 items。只看首项 key 或只发 CHANGE 事件
+   * 会让 key 与 getData(index) 均不变的旧节点跳过重建，导致同页残留两套显示数据。
+   */
   private onDataChanged(): void {
-    let countChanged: boolean = this.itemCount !== this.source.totalCount();
-    let firstKey: string = this.itemCount > 0 ? this.keyBuilder(0) : '';
-    // 首项 key 变化 = 整批换了数据（筛选 / 搜索 / 刷新）：整批替换数据源，不能按尾部追加只 ADD
-    if (!this.shiftOnCountChange && firstKey !== this.lastFirstKey) {
-      this.lastFirstKey = firstKey;
-      this.source.replaceAll(this.itemCount);
-    } else if (countChanged) {
-      this.source.setCount(this.itemCount, this.shiftOnCountChange);
-      this.lastFirstKey = firstKey;
-    } else {
-      this.source.changeItems(this.itemCount);
-    }
+    this.source.replaceAll(this.itemCount);
   }
 
 }

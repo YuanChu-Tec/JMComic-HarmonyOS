@@ -81,7 +81,6 @@ export struct AlbumList {
         this.SearchMeta(album)
       }
     })
-      .reuseId('CoverContentCardView')
   }
 
   @Builder
@@ -129,7 +128,6 @@ export struct AlbumList {
         this.CardOverlay(album);
       }
     })
-      .reuseId('CoverInfoView')
   }
 
   /** 覆盖层：点赞（左下）、收藏（右下） */
@@ -183,48 +181,50 @@ export struct AlbumList {
     }
   }
 
-  /** 官方列表块外底部：加载中 / 加载失败重试 / 没有更多了（翻页模式交给分页器） */
+  /** 官方列表块外底部：仅滑动模式显示加载按钮；翻页模式由 94544 分页器的 loading 承担 */
   @Builder
   FooterLoading() {
-    if (this.footerLoading) {
-      Row() {
-        LoadingProgress()
-          .width(12)
-          .height(12)
-          .color($r('app.color.lgy'))
-        Text($r('app.string.comic_pull_to_load'))
-          .fontSize(12)
-          .fontColor($r('app.color.lgy'))
-          .margin({ left: 8 })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-      .padding({ top: 8, bottom: 8 })
-    } else if (this.footerFailed) {
-      Row() {
-        Text('加载失败')
-          .fontSize(12)
-          .fontColor($r('app.color.gy'))
-        Text($r('app.string.crash_reload'))
-          .fontSize(12)
-          .fontColor($r('app.color.og'))
-          .margin({ left: 12 })
-      }
-      .width('100%')
-      .height(48)
-      .justifyContent(FlexAlign.Center)
-      .onClick(() => {
-        if (this.onFooterRetry !== undefined) {
-          this.onFooterRetry();
+    if (this.scrollMode) {
+      if (this.footerLoading) {
+        Row() {
+          LoadingProgress()
+            .width(12)
+            .height(12)
+            .color($r('app.color.lgy'))
+          Text($r('app.string.comic_pull_to_load'))
+            .fontSize(12)
+            .fontColor($r('app.color.lgy'))
+            .margin({ left: 8 })
         }
-      })
-    } else if (this.scrollMode && this.totalPages > 0 && this.currentPage >= this.totalPages) {
-      Text($r('app.string.comic_no_more'))
-        .fontSize(12)
-        .fontColor($r('app.color.fg'))
         .width('100%')
-        .textAlign(TextAlign.Center)
-        .padding({ top: 12, bottom: 12 })
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 8, bottom: 8 })
+      } else if (this.footerFailed) {
+        Row() {
+          Text('加载失败')
+            .fontSize(12)
+            .fontColor($r('app.color.gy'))
+          Text($r('app.string.crash_reload'))
+            .fontSize(12)
+            .fontColor($r('app.color.og'))
+            .margin({ left: 12 })
+        }
+        .width('100%')
+        .height(48)
+        .justifyContent(FlexAlign.Center)
+        .onClick(() => {
+          if (this.onFooterRetry !== undefined) {
+            this.onFooterRetry();
+          }
+        })
+      } else if (this.totalPages > 0 && this.currentPage >= this.totalPages) {
+        Text($r('app.string.comic_no_more'))
+          .fontSize(12)
+          .fontColor($r('app.color.fg'))
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .padding({ top: 12, bottom: 12 })
+      }
     }
   }
 

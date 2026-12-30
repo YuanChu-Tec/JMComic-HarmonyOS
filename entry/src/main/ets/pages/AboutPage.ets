@@ -334,6 +334,7 @@ struct AboutPage {
     .backgroundColor($r('app.color.default_bg'))
     }
     .hideTitleBar(true)
+    .onShown(() => this.loadVersions())
   }
 
   /** 读取当前版本 + 拉取最新版本 */

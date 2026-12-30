@@ -1,4 +1,5 @@
 import { curves, uiMaterial } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { HoldingHandleUtil } from '../utils/HoldingHandleUtil';
 import { getDialogMaterial } from '../utils/UiEffects';
@@ -557,6 +558,37 @@ struct Index {
   private disableAboutHint(): void {
     this.showAboutHint = false;
     this.cacheManager?.markAboutHintSeen();
+  }
+
+  /** 系统返回：二级页交给 Navigation；根页非首页先切回首页，首页再按弹出退出确认 */
+  onBackPress(): boolean {
+    if (this.pathStack.size() > 0) {
+      return false;
+    }
+    if (this.currentIndex !== 0) {
+      // 必须走 changeIndex 才有切换动画；currentIndex 由 HdsTabs.onChange 回填
+      this.controller.changeIndex(0);
+      return true;
+    }
+    this.getUIContext()
+      .getPromptAction()
+      .showDialog({
+        title: '退出应用',
+        message: '确定要退出 JMComic 吗？',
+        buttons: [
+          { text: '取消', color: '#999999' },
+          { text: '退出', color: $r('app.color.og') }
+        ]
+      })
+      .then((result) => {
+        if (result.index === 1) {
+          (getContext() as common.UIAbilityContext).terminateSelf();
+        }
+      })
+      .catch((err: Error) => {
+        console.error('[Index] show exit dialog error: ' + JSON.stringify(err));
+      });
+    return true;
   }
 }
 
